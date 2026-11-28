@@ -59,32 +59,19 @@ sees new or changed secrets after you stop and restart it.
 | `ANTHROPIC_API_KEY` | Claude without AWS | <https://console.anthropic.com> → API keys |
 | `BUSINESS_NAME`, `VITE_BUSINESS_NAME` | Shop name the agent and web app show | Your choice |
 
-In production these move to AWS Secrets Manager; `.env` and Codespaces secrets are for
-development only.
+Deployed, these live in SSM Parameter Store in each AWS account ([AWS.md](AWS.md)); `.env`
+and Codespaces secrets are for development only.
 
 ## 5. Model access (for Chat)
 
 Pick one.
 
-**Claude on AWS Bedrock** (same account the app will deploy to)
+**Claude on AWS Bedrock** (recommended; the same accounts the app deploys to): follow
+[AWS.md](AWS.md) parts 1–5. In short: sign in once with `aws configure sso
+--use-device-code`, then set `MODEL_PROVIDER=bedrock` and `AWS_PROFILE=beta`. When the
+sign-in expires: `aws sso login --sso-session shop --use-device-code`.
 
-1. Create an AWS account and a user with the `AmazonBedrockFullAccess` policy (IAM
-   Identity Center recommended).
-2. In the Bedrock console, open **Model catalog**, choose an Anthropic Claude model and
-   submit the one-time use-case form if it asks. Access can take up to 15 minutes.
-3. In the codespace terminal, sign in. The `--use-device-code` flag lets you approve the
-   sign-in in your own browser, which a remote codespace needs:
-
-   ```bash
-   aws configure sso --use-device-code      # first time; name the profile, e.g. "dev"
-   aws sso login --profile dev --use-device-code   # when the session expires
-   ```
-
-4. Set `AWS_PROFILE=dev` (and `AWS_REGION` if not `us-west-2`) in `.env` or as a
-   Codespaces secret. The sign-in itself is stored in the codespace (`~/.aws`), so a new
-   codespace needs step 3 again.
-
-**Anthropic API key** (no AWS): set `MODEL_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`
+**Anthropic API key** (no AWS, quickest): set `MODEL_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`
 as Codespaces secrets.
 
 ## 6. Square sandbox (for real Square data)
