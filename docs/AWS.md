@@ -81,19 +81,18 @@ Admin access is fine for a one-person shop. Narrower roles can come later.
 
 ## 4. Claude on Bedrock
 
-Bedrock enables models on first use, but Claude models before Opus 4.7, including the
-app's default Sonnet 4.6, need a one-time Anthropic use-case form per account.
+The app uses **Claude Sonnet 5.5** (`global.anthropic.claude-sonnet-5-5`). Claude models
+from Opus 4.7 on need no Anthropic use-case form. Bedrock turns a model on for an account
+the first time an admin uses it, which the app's own role isn't allowed to do, so do it
+once by hand.
 
 For **beta**, then again for **prod**:
 
 1. Access portal → the account → **AdministratorAccess** → console, region **us-west-2**.
-2. **Amazon Bedrock → Model catalog → Claude Sonnet 4.6 → Open in playground**.
-3. Fill in the form when it appears:
-   - Company: the shop's name; website: the shop's site (or the domain you'll use).
-   - Intended users: **External**.
-   - Use case: "Front desk assistant for a one-person barbershop: answers client questions
-     and books appointments by web chat and SMS."
-4. Send a message in the playground. If it says access is pending, wait 15 minutes.
+2. **Amazon Bedrock → Model catalog → Claude Sonnet 5.5 → Open in playground**.
+3. Send any message. If it says access is pending, wait 15 minutes and try again.
+
+(Older models such as Sonnet 4.6 would still ask for a one-time use-case form here.)
 
 ## 5. Use it from the codespace
 
@@ -148,7 +147,7 @@ Develop against `beta`. Use `prod` only for deliberate checks; the pipeline depl
 - Planned names: the site on the root domain, the API on `api.`, beta on `beta.` and
   `api.beta.`.
 
-## 7. Deploying (lands with the infra PR)
+## 7. Deploying
 
 **Pipeline**: GitHub Actions, not CodePipeline. It's free for this public repo, the CI
 already runs there, and approvals use GitHub environments.
@@ -171,7 +170,8 @@ merge to main
 - **Cost**: idle beta is cents a month (Lambda, DynamoDB on demand and S3 charge for use,
   plus $0.50 per hosted zone). Prod is the same plus Bedrock per conversation.
 
-One-time steps, with exact commands in the infra PR:
+The pipeline lands in its own PR. The first deploy is by hand, with exact commands in
+[infra/README.md](../infra/README.md). One-time steps:
 
 1. `cdk bootstrap` each account (`--profile beta`, `--profile prod`).
 2. Deploy the small GitHub-access stack to each account by hand. It creates GitHub's OIDC
