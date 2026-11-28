@@ -72,9 +72,9 @@ def create_app(
     app.include_router(booking_router)
 
     @app.get("/", include_in_schema=False)
-    def root() -> RedirectResponse:
+    def root(request: Request) -> RedirectResponse:
         """The API has no page of its own; send people to its interactive docs."""
-        return RedirectResponse("/docs")
+        return RedirectResponse(f"{request.scope.get('root_path', '')}/docs")
 
     @app.get("/health")
     def health() -> dict[str, str]:
