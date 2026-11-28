@@ -82,7 +82,8 @@ Each line is roughly one small PR.
 - [x] Booking calendar: pick a service, day and time without chatting
 
 **Deploy**
-- [ ] Infra: Lambda + API Gateway + DynamoDB + Secrets Manager + S3/CloudFront (CDK)
+- [ ] Infra: Lambda + API Gateway + DynamoDB + Parameter Store + S3/CloudFront (CDK), beta and prod accounts
+- [ ] Deploy pipeline: merge → beta → integration tests → approve → prod (GitHub Actions)
 - [ ] Conversations kept across restarts (DynamoDB)
 - [ ] Square webhook endpoint with signature verification
 
@@ -108,7 +109,8 @@ Each line is roughly one small PR.
 
 No local setup: everything runs in a cloud Linux machine and opens in your browser.
 
-Full step-by-step, what's testable at each stage and where keys go: [docs/DEVELOPING.md](docs/DEVELOPING.md).
+Full step-by-step, what's testable at each stage and where keys go: [docs/DEVELOPING.md](docs/DEVELOPING.md). AWS accounts and
+sign-in: [docs/AWS.md](docs/AWS.md). Texting: [docs/TWILIO.md](docs/TWILIO.md).
 
 1. On GitHub: **Code → Codespaces → Create codespace on main**. The first start installs
    everything (a few minutes).

@@ -3,7 +3,7 @@
 ## Ground rules
 - Square is the system of record for bookings, customers and payments. Never store a second copy of a booking as truth; read it from Square.
 - All slot times are shown and parsed in `BUSINESS_TIMEZONE` and sent to Square as UTC (RFC 3339). Test any time handling with a fixed timezone.
-- Secrets come from environment variables (locally `.env`, deployed from Secrets Manager). Never hardcode keys.
+- Secrets come from environment variables (locally `.env`, deployed from SSM Parameter Store). Never hardcode keys.
 - Twilio webhooks must return within 15 seconds: acknowledge, queue, reply via the API.
 - Keep the repo anonymous: never name the business, its site or the barber in code, docs or tests. Business details come from config at runtime.
 
@@ -16,7 +16,7 @@
 - One focused commit per PR where possible; squash fixups before pushing.
 
 ## Layout
-- `scripts/dev.sh`: starts the API (:8000) and web app (:5173) together. `.devcontainer/` sets up Codespaces. `docs/DEVELOPING.md` is the developer SOP; keep it in sync with settings and setup changes.
+- `scripts/dev.sh`: starts the API (:8000) and web app (:5173) together. `.devcontainer/` sets up Codespaces. `docs/DEVELOPING.md` is the developer SOP, `docs/AWS.md` and `docs/TWILIO.md` the account setup; keep them in sync with settings, setup and infra changes.
 - `services/agent/`: Python 3.13, FastAPI, Strands agents. Package `agent_service` under `src/`.
 - `apps/web/`: React + Vite + TypeScript + Tailwind + shadcn/ui (`components.json`; add components with `npx shadcn@latest add <name>`). Before pushing web changes: `npm run typecheck && npm test && npm run build` in `apps/web`.
 - `infra/`: AWS CDK in TypeScript (planned).
