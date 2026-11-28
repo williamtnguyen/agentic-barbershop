@@ -1,0 +1,72 @@
+# infra
+
+AWS CDK (TypeScript) for the deployed shop. Account setup comes first:
+[docs/AWS.md](../docs/AWS.md).
+
+| Stack | What | Deployed by |
+|---|---|---|
+| `Shop-<stage>` | Agent service on Lambda (arm64, Python 3.13) behind an HTTP API; web app on S3 + CloudFront, which also routes `/api/*` to the API | You at first, then the pipeline |
+| `GithubDeploy` | GitHub's OIDC provider and the `github-deploy` role the pipeline assumes; only this repo's GitHub environment of the same name can use it | You, once per account |
+
+`<stage>` is `beta` (Square sandbox) or `prod` (Square production), one per AWS account.
+Every command takes `-c stage=<stage>` and the matching `--profile`.
+
+## Settings and secrets
+
+The Lambda reads every parameter under `/agentic-barbershop/` in Parameter Store at cold
+start, named after the setting it sets. They override the stack's defaults
+(`SQUARE_MODE=live`, `SQUARE_ENVIRONMENT` per stage, `MODEL_PROVIDER=bedrock`).
+
+| Parameter | Type | Needed |
+|---|---|---|
+| `/agentic-barbershop/SQUARE_ACCESS_TOKEN` | SecureString | Yes |
+| `/agentic-barbershop/SQUARE_LOCATION_ID` | String | Only if the Square account has several locations |
+| `/agentic-barbershop/BUSINESS_NAME` | String | Recommended |
+| `/agentic-barbershop/BUSINESS_TIMEZONE` | String | If not `America/Los_Angeles` |
+
+In a codespace that already has the sandbox token as a Codespaces secret, nothing needs
+pasting:
+
+```bash
+aws ssm put-parameter --profile beta --type SecureString --overwrite \
+  --name /agentic-barbershop/SQUARE_ACCESS_TOKEN --value "$SQUARE_ACCESS_TOKEN"
+aws ssm put-parameter --profile beta --type String --overwrite \
+  --name /agentic-barbershop/BUSINESS_NAME --value "Your Shop"
+```
+
+A changed parameter is picked up on the function's next cold start; redeploying forces one.
+
+## First deploy to beta (from a codespace)
+
+After [docs/AWS.md](../docs/AWS.md) parts 1–5 (`aws sts get-caller-identity --profile beta`
+works):
+
+```bash
+cd infra
+npm ci
+npx cdk bootstrap -c stage=beta --profile beta       # once per account
+# put the parameters above, then:
+VITE_BUSINESS_NAME="Your Shop" npm run build         # Lambda bundle + web app
+npx cdk deploy Shop-beta -c stage=beta --profile beta
+```
+
+The deploy prints `SiteUrl` (the web app) and `ApiUrl`. Open `SiteUrl`; the Book tab
+should show the sandbox's services. `ApiUrl` + `/docs` is the API's interactive docs.
+
+For the pipeline, once per account:
+
+```bash
+npx cdk deploy GithubDeploy -c stage=beta --profile beta
+```
+
+Prod is the same with `prod`, once it has a Square production token.
+
+## Checks
+
+```bash
+npm run typecheck && npm test     # assertions on the synthesized templates
+npm run build && npx cdk synth -c stage=beta --quiet
+```
+
+`npm run build:api` alone rebuilds the Lambda bundle (`infra/build/api`, prebuilt Linux
+arm64 wheels, no Docker).

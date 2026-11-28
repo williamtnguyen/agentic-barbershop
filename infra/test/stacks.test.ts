@@ -1,0 +1,136 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { App } from "aws-cdk-lib";
+import { Match, Template } from "aws-cdk-lib/assertions";
+import { beforeAll, describe, expect, it } from "vitest";
+import { GithubDeployStack } from "../lib/github-deploy-stack";
+import { ShopStack } from "../lib/shop-stack";
+import { STAGES, stageFrom } from "../lib/stages";
+
+const env = { account: "111111111111", region: "us-west-2" };
+let apiBundle: string;
+let webDist: string;
+
+beforeAll(() => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "infra-test-"));
+  apiBundle = path.join(dir, "api");
+  webDist = path.join(dir, "web");
+  fs.mkdirSync(path.join(apiBundle, "agent_service"), { recursive: true });
+  fs.writeFileSync(path.join(apiBundle, "agent_service", "aws_lambda.py"), "handler = None\n");
+  fs.mkdirSync(webDist);
+  fs.writeFileSync(path.join(webDist, "index.html"), "<!doctype html>");
+});
+
+function shop(stage: "beta" | "prod") {
+  const app = new App();
+  return Template.fromStack(
+    new ShopStack(app, `Shop-${stage}`, { env, stage: STAGES[stage], apiBundle, webDist }),
+  );
+}
+
+describe("ShopStack", () => {
+  it("runs the agent service on arm64 Python with settings from Parameter Store", () => {
+    shop("beta").hasResourceProperties("AWS::Lambda::Function", {
+      Runtime: "python3.13",
+      Architectures: ["arm64"],
+      Handler: "agent_service.aws_lambda.handler",
+      Timeout: 29,
+      Environment: {
+        Variables: {
+          SETTINGS_PARAMETER_PATH: "/agentic-barbershop",
+          SQUARE_MODE: "live",
+          SQUARE_ENVIRONMENT: "sandbox",
+          MODEL_PROVIDER: "bedrock",
+        },
+      },
+    });
+  });
+
+  it("points prod at Square production", () => {
+    shop("prod").hasResourceProperties("AWS::Lambda::Function", {
+      Environment: { Variables: Match.objectLike({ SQUARE_ENVIRONMENT: "production" }) },
+    });
+  });
+
+  it("lets the API read its parameters and call Claude, nothing broader", () => {
+    const statements = Object.values(shop("beta").findResources("AWS::IAM::Policy")).flatMap(
+      (policy) => policy.Properties.PolicyDocument.Statement,
+    );
+    const ssm = statements.find((s) => s.Action === "ssm:GetParametersByPath");
+    expect(JSON.stringify(ssm.Resource)).toContain("parameter/agentic-barbershop");
+    const bedrock = statements.find((s) => JSON.stringify(s.Action).includes("bedrock:InvokeModel"));
+    expect(bedrock.Resource).toContain("arn:aws:bedrock:*::foundation-model/anthropic.*");
+  });
+
+  it("throttles the API and routes /api/* to the function", () => {
+    const template = shop("beta");
+    template.hasResourceProperties("AWS::ApiGatewayV2::Stage", {
+      StageName: "$default",
+      DefaultRouteSettings: { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 },
+    });
+    template.hasResourceProperties("AWS::ApiGatewayV2::Route", { RouteKey: "ANY /api/{proxy+}" });
+  });
+
+  it("serves the web app privately from S3 and sends /api/* uncached to the API", () => {
+    const template = shop("beta");
+    template.hasResourceProperties("AWS::S3::Bucket", {
+      PublicAccessBlockConfiguration: Match.objectLike({ BlockPublicAcls: true }),
+    });
+    template.hasResourceProperties("AWS::CloudFront::Distribution", {
+      DistributionConfig: Match.objectLike({
+        DefaultRootObject: "index.html",
+        CacheBehaviors: [
+          Match.objectLike({
+            PathPattern: "/api/*",
+            CachePolicyId: "4135ea2d-6df8-44a3-9df3-4b5a84be39ad", // CachingDisabled
+            AllowedMethods: Match.arrayWith(["POST"]),
+          }),
+        ],
+      }),
+    });
+    const distribution = Object.values(template.findResources("AWS::CloudFront::Distribution"))[0];
+    expect(distribution.Properties.DistributionConfig.CustomErrorResponses).toBeUndefined();
+  });
+});
+
+describe("GithubDeployStack", () => {
+  it("trusts only this repo's GitHub environment for the stage", () => {
+    const app = new App();
+    const template = Template.fromStack(
+      new GithubDeployStack(app, "GithubDeploy", { env, stage: STAGES.prod, repo: "owner/repo" }),
+    );
+    template.hasResourceProperties("AWS::IAM::OIDCProvider", {
+      Url: "https://token.actions.githubusercontent.com",
+      ClientIdList: ["sts.amazonaws.com"],
+    });
+    template.hasResourceProperties("AWS::IAM::Role", {
+      RoleName: "github-deploy",
+      AssumeRolePolicyDocument: {
+        Statement: [
+          Match.objectLike({
+            Condition: {
+              StringEquals: {
+                "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                "token.actions.githubusercontent.com:sub": "repo:owner/repo:environment:prod",
+              },
+            },
+          }),
+        ],
+      },
+    });
+    template.hasResourceProperties("AWS::IAM::Policy", {
+      PolicyDocument: {
+        Statement: [
+          { Action: "sts:AssumeRole", Effect: "Allow", Resource: "arn:aws:iam::111111111111:role/cdk-*" },
+        ],
+      },
+    });
+  });
+});
+
+describe("stageFrom", () => {
+  it("rejects a missing stage with the fix", () => {
+    expect(() => stageFrom(undefined)).toThrow("-c stage=beta");
+  });
+});

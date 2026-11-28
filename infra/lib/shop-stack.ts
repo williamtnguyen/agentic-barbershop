@@ -1,0 +1,128 @@
+import * as path from "node:path";
+import { CfnOutput, Duration, Fn, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
+import { HttpApi, HttpMethod } from "aws-cdk-lib/aws-apigatewayv2";
+import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
+import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
+import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
+import * as iam from "aws-cdk-lib/aws-iam";
+import * as lambda from "aws-cdk-lib/aws-lambda";
+import * as logs from "aws-cdk-lib/aws-logs";
+import * as s3 from "aws-cdk-lib/aws-s3";
+import * as s3deploy from "aws-cdk-lib/aws-s3-deployment";
+import type { Construct } from "constructs";
+import { SETTINGS_PARAMETER_PATH, type StageConfig } from "./stages";
+
+export interface ShopStackProps extends StackProps {
+  readonly stage: StageConfig;
+  /** Directory with the agent service's Lambda bundle (scripts/bundle-api.sh). */
+  readonly apiBundle: string;
+  /** Directory with the built web app (apps/web/dist). */
+  readonly webDist: string;
+}
+
+/**
+ * One environment of the shop: the agent service on Lambda behind an HTTP API, and the
+ * web app on S3 behind CloudFront, which also routes /api/* to the API so the browser
+ * talks to a single origin.
+ */
+export class ShopStack extends Stack {
+  constructor(scope: Construct, id: string, props: ShopStackProps) {
+    super(scope, id, props);
+    const { stage } = props;
+
+    // --- Agent service -------------------------------------------------------------
+    const logGroup = new logs.LogGroup(this, "ApiLogs", {
+      retention: logs.RetentionDays.TWO_WEEKS,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+
+    const fn = new lambda.Function(this, "Api", {
+      runtime: lambda.Runtime.PYTHON_3_13,
+      architecture: lambda.Architecture.ARM_64,
+      code: lambda.Code.fromAsset(path.resolve(props.apiBundle)),
+      handler: "agent_service.aws_lambda.handler",
+      memorySize: 1024,
+      // API Gateway gives up at 30 seconds, so finish (or fail) just before it.
+      timeout: Duration.seconds(29),
+      logGroup,
+      environment: {
+        SETTINGS_PARAMETER_PATH,
+        SQUARE_MODE: "live",
+        SQUARE_ENVIRONMENT: stage.squareEnvironment,
+        MODEL_PROVIDER: "bedrock",
+      },
+    });
+
+    fn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["ssm:GetParametersByPath"],
+        resources: [
+          this.formatArn({ service: "ssm", resource: "parameter", resourceName: SETTINGS_PARAMETER_PATH.slice(1) }),
+        ],
+      }),
+    );
+    fn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+        resources: [
+          // Cross-region and global inference profiles route to models in any region.
+          "arn:aws:bedrock:*::foundation-model/anthropic.*",
+          `arn:aws:bedrock:*:${this.account}:inference-profile/*`,
+        ],
+      }),
+    );
+
+    const api = new HttpApi(this, "HttpApi", { createDefaultStage: false });
+    api.addStage("Stage", {
+      stageName: "$default",
+      autoDeploy: true,
+      // Every chat turn costs model time; cap traffic well above one shop's needs.
+      throttle: { rateLimit: 5, burstLimit: 10 },
+    });
+    api.addRoutes({
+      path: "/api/{proxy+}",
+      methods: [HttpMethod.ANY],
+      integration: new HttpLambdaIntegration("ApiIntegration", fn),
+    });
+
+    // --- Web app ---------------------------------------------------------------------
+    const site = new s3.Bucket(this, "Site", {
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      enforceSSL: true,
+      // Built from the repo on every deploy, so nothing here needs keeping.
+      removalPolicy: RemovalPolicy.DESTROY,
+      autoDeleteObjects: true,
+    });
+
+    const apiDomain = Fn.select(2, Fn.split("/", api.apiEndpoint));
+    const distribution = new cloudfront.Distribution(this, "Cdn", {
+      comment: `agentic-barbershop ${stage.name}`,
+      defaultRootObject: "index.html",
+      priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
+      defaultBehavior: {
+        origin: origins.S3BucketOrigin.withOriginAccessControl(site),
+        viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+      },
+      additionalBehaviors: {
+        "/api/*": {
+          origin: new origins.HttpOrigin(apiDomain),
+          viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+          allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
+          cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
+          originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+        },
+      },
+      // No error-page rewrites: they would also replace the API's own 404 and 403 replies.
+    });
+
+    new s3deploy.BucketDeployment(this, "SiteFiles", {
+      sources: [s3deploy.Source.asset(path.resolve(props.webDist))],
+      destinationBucket: site,
+      distribution,
+      distributionPaths: ["/*"],
+    });
+
+    new CfnOutput(this, "SiteUrl", { value: `https://${distribution.distributionDomainName}` });
+    new CfnOutput(this, "ApiUrl", { value: `${api.apiEndpoint}/api` });
+  }
+}
