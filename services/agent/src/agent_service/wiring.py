@@ -39,5 +39,4 @@ def build_model(settings: Settings) -> Model:
             f"AWS profile '{settings.aws_profile}' not found. Run `aws configure sso` "
             "or fix AWS_PROFILE."
         ) from error
-    config = {"model_id": settings.bedrock_model_id} if settings.bedrock_model_id else {}
-    return BedrockModel(boto_session=session, **config)
+    return BedrockModel(boto_session=session, model_id=settings.bedrock_model_id)

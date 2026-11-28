@@ -50,3 +50,9 @@ def test_missing_aws_profile_gives_a_clear_error(settings):
     )
     with pytest.raises(ValueError, match="aws configure sso"):
         build_model(bedrock)
+
+
+def test_bedrock_defaults_to_claude_sonnet_5_5():
+    blank = Settings(_env_file=None, model_provider="bedrock", bedrock_model_id="")
+    model = build_model(blank)
+    assert model.config["model_id"] == "global.anthropic.claude-sonnet-5-5"

@@ -82,7 +82,7 @@ Each line is roughly one small PR.
 - [x] Booking calendar: pick a service, day and time without chatting
 
 **Deploy**
-- [ ] Infra: Lambda + API Gateway + DynamoDB + Parameter Store + S3/CloudFront (CDK), beta and prod accounts
+- [x] Infra: Lambda + HTTP API + Parameter Store + S3/CloudFront (CDK), beta and prod accounts
 - [ ] Deploy pipeline: merge → beta → integration tests → approve → prod (GitHub Actions)
 - [ ] Conversations kept across restarts (DynamoDB)
 - [ ] Square webhook endpoint with signature verification
@@ -130,11 +130,11 @@ Talk to the front desk with Claude on Bedrock and a fake shop (no Square account
 1. **Install** [uv](https://docs.astral.sh/uv/), Node 22 and the [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html), then `uv sync --all-packages` and `npm ci` in `apps/web`.
 2. **AWS access** (one time):
    - An AWS account with a payment method on file.
-   - A user with the `AmazonBedrockFullAccess` policy, signed in on your machine with
-     `aws configure sso` (gives you a named profile).
-   - In the Bedrock console, open **Model catalog**, pick an Anthropic Claude model and submit
-     the one-time use-case form if it asks. Claude is enabled on the first call; that can
-     take up to 15 minutes, during which calls may return `AccessDeniedException`.
+   - Sign-in set up as in [docs/AWS.md](docs/AWS.md) and `aws configure sso` on your
+     machine (gives you a named profile).
+   - In the Bedrock console, open **Model catalog → Claude Sonnet 5.5 → Open in playground**
+     and send a message. That turns the model on for the account; it can take up to 15
+     minutes, during which calls may return `AccessDeniedException`.
 3. **Configure:** `cp .env.example .env`, keep `SQUARE_MODE=fake`, set `AWS_PROFILE` to your
    profile name (and `AWS_REGION` if not `us-west-2`).
 4. **Run** `scripts/dev.sh` and open <http://localhost:5173> (web app). Or chat in the
