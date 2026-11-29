@@ -129,6 +129,15 @@ describe("GithubDeployStack", () => {
   });
 });
 
+describe("missing bundles", () => {
+  it("says which build to run", () => {
+    const app = new App();
+    expect(
+      () => new ShopStack(app, "Shop-beta", { env, stage: STAGES.beta, apiBundle: "/nope/api", webDist }),
+    ).toThrow("npm run build:api");
+  });
+});
+
 describe("stageFrom", () => {
   it("rejects a missing stage with the fix", () => {
     expect(() => stageFrom(undefined)).toThrow("-c stage=beta");

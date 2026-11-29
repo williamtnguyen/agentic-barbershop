@@ -1,3 +1,4 @@
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { CfnOutput, Duration, Fn, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
 import { HttpApi, HttpMethod } from "aws-cdk-lib/aws-apigatewayv2";
@@ -35,6 +36,13 @@ export class ShopStack extends Stack {
       retention: logs.RetentionDays.TWO_WEEKS,
       removalPolicy: RemovalPolicy.DESTROY,
     });
+
+    for (const [dir, how] of [
+      [props.apiBundle, "npm run build:api"],
+      [props.webDist, "npm run build:web"],
+    ]) {
+      if (!fs.existsSync(dir)) throw new Error(`${dir} doesn't exist yet. Run \`${how}\` in infra first.`);
+    }
 
     const fn = new lambda.Function(this, "Api", {
       runtime: lambda.Runtime.PYTHON_3_13,

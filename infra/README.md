@@ -34,7 +34,15 @@ aws ssm put-parameter --profile beta --type String --overwrite \
   --name /agentic-barbershop/BUSINESS_NAME --value "Your Shop"
 ```
 
-A changed parameter is picked up on the function's next cold start; redeploying forces one.
+A changed parameter is picked up on the function's next cold start. A deploy with no code
+changes doesn't restart it, so force one:
+
+```bash
+fn=$(aws lambda list-functions --profile beta \
+  --query "Functions[?starts_with(FunctionName,'Shop-beta')].FunctionName" --output text)
+aws lambda update-function-configuration --profile beta --function-name "$fn" \
+  --description "settings reloaded $(date -u +%FT%TZ)" >/dev/null
+```
 
 ## First deploy to beta (from a codespace)
 
@@ -44,11 +52,14 @@ works):
 ```bash
 cd infra
 npm ci
+VITE_BUSINESS_NAME="Your Shop" npm run build         # Lambda bundle + web app
 npx cdk bootstrap -c stage=beta --profile beta       # once per account
 # put the parameters above, then:
-VITE_BUSINESS_NAME="Your Shop" npm run build         # Lambda bundle + web app
 npx cdk deploy Shop-beta -c stage=beta --profile beta
 ```
+
+Build before bootstrapping: every `cdk` command synthesizes the app, which needs both
+bundles to exist.
 
 The deploy prints `SiteUrl` (the web app) and `ApiUrl`. Open `SiteUrl`; the Book tab
 should show the sandbox's services. `ApiUrl` + `/docs` is the API's interactive docs.
