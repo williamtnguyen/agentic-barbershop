@@ -52,7 +52,7 @@ def test_missing_aws_profile_gives_a_clear_error(settings):
         build_model(bedrock)
 
 
-def test_bedrock_defaults_to_claude_sonnet_5_5():
+def test_bedrock_defaults_to_claude_sonnet_4_6():
     blank = Settings(_env_file=None, model_provider="bedrock", bedrock_model_id="")
     model = build_model(blank)
-    assert model.config["model_id"] == "global.anthropic.claude-sonnet-5-5"
+    assert model.config["model_id"] == "global.anthropic.claude-sonnet-4-6"

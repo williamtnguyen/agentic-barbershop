@@ -81,18 +81,38 @@ Admin access is fine for a one-person shop. Narrower roles can come later.
 
 ## 4. Claude on Bedrock
 
-The app uses **Claude Sonnet 5.5** (`global.anthropic.claude-sonnet-5-5`). Claude models
-from Opus 4.7 on need no Anthropic use-case form. Bedrock turns a model on for an account
-the first time an admin uses it, which the app's own role isn't allowed to do, so do it
-once by hand.
+The app uses **Claude Sonnet 4.6** (`global.anthropic.claude-sonnet-4-6`). Two things to
+know about new accounts, which beta and prod are:
+
+- **Every Claude quota starts at 0.** The first call fails with `ThrottlingException: Too
+  many tokens per day`. Request the defaults (step 4 below). AWS answered in about a day.
+- **AWS grants new accounts a reduced access tier.** It excludes higher-tier models: Claude
+  Sonnet 5 and 5.5 return `not available for this account` even with quota. Sonnet 4.6
+  works. More access comes with account history, or through an AWS account manager.
 
 For **beta**, then again for **prod**:
 
 1. Access portal → the account → **AdministratorAccess** → console, region **us-west-2**.
-2. **Amazon Bedrock → Model catalog → Claude Sonnet 5.5 → Open in playground**.
-3. Send any message. If it says access is pending, wait 15 minutes and try again.
+2. **Amazon Bedrock → Model catalog → Claude Sonnet 4.6 → Open in playground**.
+3. Fill in Anthropic's one-time use-case form when it appears (it subscribes the account to
+   the model through AWS Marketplace; you'll get an email, and you pay only per token):
+   - Company: the shop's name; website: the shop's site.
+   - Intended users: **External**.
+   - Use case: "Front desk assistant for a barbershop: answers client questions and books
+     appointments by web chat and SMS."
+4. **Service Quotas → Amazon Bedrock**, request an account-level increase to the AWS
+   default for each (the form won't accept less):
 
-(Older models such as Sonnet 4.6 would still ask for a one-time use-case form here.)
+   | Quota | Code | Value |
+   |---|---|---|
+   | Global cross-region model inference tokens per minute for Anthropic Claude Sonnet 4.6 | `L-7BEE40FB` | 6,000,000 |
+   | Global cross-region model inference requests per minute for Anthropic Claude Sonnet 4.6 | `L-F6E116D7` | 10,000 |
+
+   Each request opens a support case. Once both are approved, send a message in the
+   playground; it should answer.
+
+The Anthropic API (`MODEL_PROVIDER=anthropic` with an API key) works immediately and
+offers newer models, if you need the app running before AWS replies.
 
 ## 5. Use it from the codespace
 
