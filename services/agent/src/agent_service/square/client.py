@@ -250,11 +250,25 @@ class SquareGateway:
 
         Square limits the range to 31 days.
         """
+        return self._list_bookings(start, end, customer_id=customer_id)
+
+    def list_bookings(self, start: datetime, end: datetime) -> list[Booking]:
+        """Every booking at this location starting in [start, end), any status.
+
+        Needs a token that can read the seller's bookings (APPOINTMENTS_ALL_READ), which a
+        personal access token can. Square limits the range to 31 days.
+        """
+        return self._list_bookings(start, end)
+
+    def _list_bookings(
+        self, start: datetime, end: datetime, customer_id: str | None = None
+    ) -> list[Booking]:
         if end - start > MAX_SEARCH_WINDOW:
             raise ValueError("booking search is limited to 31 days")
+        filters = {"customer_id": customer_id} if customer_id else {}
         try:
             pager = self._client.bookings.list(
-                customer_id=customer_id,
+                **filters,
                 location_id=self.location_id,
                 start_at_min=to_square_time(start),
                 start_at_max=to_square_time(end),
@@ -262,6 +276,22 @@ class SquareGateway:
             return [self._booking_from_square(b) for b in pager]
         except ApiError as error:
             raise _square_error(error) from error
+
+    def get_customers(self, customer_ids: list[str]) -> dict[str, Customer]:
+        """Customers by ID. IDs Square can't find are left out."""
+        found: dict[str, Customer] = {}
+        ids = list(dict.fromkeys(customer_ids))
+        for i in range(0, len(ids), 100):  # Square's limit per request
+            try:
+                response = self._client.customers.bulk_retrieve_customers(
+                    customer_ids=ids[i : i + 100]
+                )
+            except ApiError as error:
+                raise _square_error(error) from error
+            for customer_id, result in (response.responses or {}).items():
+                if result.customer:
+                    found[customer_id] = self._customer_from_square(result.customer)
+        return found
 
     def cancel_booking(self, booking: Booking) -> Booking:
         key = uuid.uuid5(_BOOKING_NAMESPACE, f"cancel|{booking.id}|{booking.version}")
@@ -311,6 +341,7 @@ class SquareGateway:
             service_variation_version=segment.service_variation_version if segment else None,
             team_member_id=segment.team_member_id if segment else None,
             duration_minutes=segment.duration_minutes if segment else None,
+            customer_note=booking.customer_note,
         )
 
     def find_customer_by_phone(self, phone: str) -> Customer | None:

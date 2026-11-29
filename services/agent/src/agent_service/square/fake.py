@@ -142,6 +142,7 @@ class FakeSquareGateway:
             service_variation_version=service.variation_version,
             team_member_id=slot.team_member_id,
             duration_minutes=service.duration_minutes,
+            customer_note=customer_note,
         )
         self.bookings.append(booking)
         return booking
@@ -157,6 +158,15 @@ class FakeSquareGateway:
             ),
             key=lambda b: b.start_at,
         )
+
+    def list_bookings(self, start: datetime, end: datetime) -> list[Booking]:
+        return sorted(
+            (b for b in self.bookings if start <= b.start_at < end), key=lambda b: b.start_at
+        )
+
+    def get_customers(self, customer_ids: list[str]) -> dict[str, Customer]:
+        by_id = {c.id: c for c in self.customers.values()}
+        return {i: by_id[i] for i in customer_ids if i in by_id}
 
     def _replace(self, booking: Booking, **changes: object) -> Booking:
         index = next(i for i, b in enumerate(self.bookings) if b.id == booking.id)

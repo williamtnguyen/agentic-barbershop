@@ -1,0 +1,171 @@
+"""Admin API for the owner: sign-in, the shop's schedule, and the owner's assistant.
+
+Sign-in exchanges ADMIN_PASSWORD for a session token that expires after 12 hours. The
+token is an HMAC keyed by the password, so changing the password signs everyone out, and
+nothing needs storing server-side. Admin is off until a password of 12+ characters is set.
+"""
+
+import hashlib
+import hmac
+import logging
+import time
+from datetime import date, timedelta
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from pydantic import BaseModel, Field, field_validator
+
+from agent_service.booking import service_for, shop_bookings
+from agent_service.booking_api import SQUARE_DOWN, Backend
+from agent_service.conversations import ConversationStore
+from agent_service.square.client import SquareError
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/admin")
+
+MIN_PASSWORD_LENGTH = 12
+SESSION_SECONDS = 12 * 60 * 60
+NOT_SET_UP = "Admin isn't set up. Set ADMIN_PASSWORD (12+ characters) and restart."
+SIGNED_OUT = "Your admin session ended. Sign in again."
+
+
+def _key(password: str) -> bytes:
+    return hashlib.sha256(f"admin-session|{password}".encode()).digest()
+
+
+def issue_token(password: str, now: float) -> tuple[str, int]:
+    expires = int(now) + SESSION_SECONDS
+    signature = hmac.new(_key(password), str(expires).encode(), hashlib.sha256).hexdigest()
+    return f"{expires}.{signature}", expires
+
+
+def token_is_valid(password: str, token: str, now: float) -> bool:
+    expires, _, signature = token.partition(".")
+    if not expires.isdigit() or int(expires) <= now:
+        return False
+    expected = hmac.new(_key(password), expires.encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(signature, expected)
+
+
+def admin_password(request: Request) -> str:
+    password = request.app.state.get_admin_password()
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_SET_UP)
+    return password
+
+
+Password = Annotated[str, Depends(admin_password)]
+
+
+def require_admin(password: Password, authorization: Annotated[str, Header()] = "") -> None:
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token_is_valid(password, token, time.time()):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, SIGNED_OUT)
+
+
+Admin = Depends(require_admin)
+
+
+class SignIn(BaseModel):
+    password: str = Field(min_length=1, max_length=200)
+
+
+class Session(BaseModel):
+    token: str
+    expires_at: int
+
+
+@router.post("/session")
+def sign_in(body: SignIn, password: Password) -> Session:
+    if not hmac.compare_digest(body.password.encode(), password.encode()):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "That password isn't right.")
+    token, expires = issue_token(password, time.time())
+    return Session(token=token, expires_at=expires)
+
+
+class ScheduledBooking(BaseModel):
+    reference: str
+    start: str  # YYYY-MM-DDTHH:MM, shop-local
+    time: str  # "12:00 PM – 12:55 PM"
+    service: str
+    client: str
+    phone: str | None
+    note: str | None
+
+
+class ScheduleDay(BaseModel):
+    date: date
+    bookings: list[ScheduledBooking]
+
+
+class Schedule(BaseModel):
+    days: list[ScheduleDay]
+
+
+def _clock(value) -> str:
+    return value.strftime("%-I:%M %p")
+
+
+@router.get("/schedule", dependencies=[Admin])
+def schedule(
+    backend: Backend, start: date, days: Annotated[int, Query(ge=1, le=14)] = 1
+) -> Schedule:
+    """Booked appointments for `days` days from `start`, grouped by day."""
+    last = start + timedelta(days=days - 1)
+    try:
+        rows = shop_bookings(backend, start, last)
+    except SquareError as error:
+        logger.exception("schedule failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error
+
+    by_day: dict[date, list[ScheduledBooking]] = {start + timedelta(i): [] for i in range(days)}
+    tz = backend.tz
+    for booking, customer in rows:
+        local = booking.start_at.astimezone(tz)
+        service = service_for(backend, booking)
+        minutes = booking.duration_minutes or (service.duration_minutes if service else 0)
+        by_day.setdefault(local.date(), []).append(
+            ScheduledBooking(
+                reference=booking.reference,
+                start=local.strftime("%Y-%m-%dT%H:%M"),
+                time=f"{_clock(local)} – {_clock(local + timedelta(minutes=minutes))}",
+                service=service.name if service else "Appointment",
+                client=customer.display_name if customer else "Unknown client",
+                phone=customer.phone_number if customer else None,
+                note=booking.customer_note,
+            )
+        )
+    return Schedule(days=[ScheduleDay(date=d, bookings=b) for d, b in sorted(by_day.items())])
+
+
+class AdminChat(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    conversation_id: str | None = Field(default=None, min_length=1, max_length=100)
+
+    @field_validator("message")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("message is blank")
+        return value
+
+
+class AdminReply(BaseModel):
+    conversation_id: str
+    reply: str
+
+
+def get_owner_store(request: Request) -> ConversationStore:
+    return request.app.state.get_owner_store()
+
+
+@router.post("/chat", dependencies=[Admin])
+async def chat(
+    body: AdminChat, store: Annotated[ConversationStore, Depends(get_owner_store)]
+) -> AdminReply:
+    try:
+        conversation_id, reply = await store.send(body.message, body.conversation_id)
+    except Exception as error:
+        logger.exception("owner chat failed")
+        raise HTTPException(502, "The assistant couldn't respond. Try again.") from error
+    return AdminReply(conversation_id=conversation_id, reply=reply)

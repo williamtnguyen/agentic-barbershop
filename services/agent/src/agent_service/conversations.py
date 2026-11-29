@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import Any, Protocol
 
 from agent_service.agents.front_desk import create_front_desk_agent
+from agent_service.agents.owner_desk import create_owner_agent
 from agent_service.settings import Settings
 from agent_service.square.backend import BookingBackend
 from agent_service.wiring import build_backend, build_model
@@ -69,3 +70,12 @@ def build_conversation_store(
         return create_front_desk_agent(backend, settings, model, client_phone=phone)
 
     return ConversationStore(factory)
+
+
+def build_owner_store(
+    settings: Settings, backend: BookingBackend | None = None
+) -> ConversationStore:
+    """Conversations with the owner's assistant (admin page). Kept apart from clients'."""
+    backend = backend or build_backend(settings)
+    model = build_model(settings)
+    return ConversationStore(lambda _phone: create_owner_agent(backend, settings, model), 50)

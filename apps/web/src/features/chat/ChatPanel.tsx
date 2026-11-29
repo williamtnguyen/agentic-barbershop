@@ -9,9 +9,22 @@ import { cn } from "@/lib/utils";
 import type { Message, useChat } from "./useChat";
 
 const QUICK_REPLIES = ["Book a haircut", "What do you offer?", "Any openings this Saturday?"];
+
+interface Voice {
+  /** Screen-reader name for the other side, e.g. "Front desk". */
+  name: string;
+  placeholder: string;
+  quickReplies: string[];
+}
+
+const FRONT_DESK: Voice = {
+  name: "Front desk",
+  placeholder: "Message the front desk",
+  quickReplies: QUICK_REPLIES,
+};
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
-function Bubble({ message, lastInRun }: { message: Message; lastInRun: boolean }) {
+function Bubble({ message, lastInRun, name }: { message: Message; lastInRun: boolean; name: string }) {
   const mine = message.from === "client";
   return (
     <li className={cn("flex flex-col gap-1", mine ? "items-end" : "items-start")}>
@@ -25,7 +38,7 @@ function Bubble({ message, lastInRun }: { message: Message; lastInRun: boolean }
             lastInRun && (mine ? "rounded-br-sm" : "rounded-bl-sm"),
           )}
         >
-          <span className="sr-only">{mine ? "You: " : "Front desk: "}</span>
+          <span className="sr-only">{mine ? "You: " : `${name}: `}</span>
           {message.text}
         </div>
       </div>
@@ -47,11 +60,13 @@ export function ChatPanel({
   draft,
   setDraft,
   inputRef,
+  voice = FRONT_DESK,
 }: {
   chat: ReturnType<typeof useChat>;
   draft: string;
   setDraft: (value: string) => void;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
+  voice?: Voice;
 }) {
   const { messages, pending, error, send, retry } = chat;
   const threadEnd = useRef<HTMLDivElement>(null);
@@ -90,10 +105,11 @@ export function ChatPanel({
               key={m.id}
               message={m}
               lastInRun={i === messages.length - 1 || messages[i + 1].from !== m.from}
+              name={voice.name}
             />
           ))}
           {pending && (
-            <li className="mt-1.5 flex items-end gap-2" aria-label="Front desk is typing">
+            <li className="mt-1.5 flex items-end gap-2" aria-label={`${voice.name} is typing`}>
               <DeskAvatar className="size-7" />
               <div className="flex gap-1 rounded-2xl rounded-bl-sm bg-muted px-3.5 py-3">
                 {[0, 1, 2].map((i) => (
@@ -106,7 +122,7 @@ export function ChatPanel({
 
         {!started && !pending && (
           <div className="mt-4 flex flex-wrap gap-2 pl-9" aria-label="Suggestions">
-            {QUICK_REPLIES.map((text) => (
+            {voice.quickReplies.map((text) => (
               <Button
                 key={text}
                 variant="outline"
@@ -148,7 +164,7 @@ export function ChatPanel({
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={onKeyDown}
             maxLength={2000}
-            placeholder="Message the front desk"
+            placeholder={voice.placeholder}
             className="max-h-36 min-h-11 resize-none rounded-xl py-2.5 pr-12"
           />
           <Button

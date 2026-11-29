@@ -96,7 +96,8 @@ Each line is roughly one small PR.
 - [ ] Running-late check-ins: confirm timing with the barber mid-cut, warn the next client
 
 **Admin and door access**
-- [ ] Admin area: sign-in, approvals, today's schedule
+- [x] Admin page (`/#admin`): owner sign-in, day schedule, booking assistant that books, moves and cancels for clients
+- [ ] Approvals and takeover from the admin page
 - [ ] Smart lock: a door code per booking sent by text, unlock from the admin area
 
 **Consultation**

@@ -190,3 +190,51 @@ export function cancelBooking(phone: string, reference: string) {
 export function rescheduleBooking(phone: string, reference: string, start: string) {
   return manage("/bookings/reschedule", { phone, reference, start });
 }
+
+// --- Admin (owner) --------------------------------------------------------------
+
+export interface AdminSession {
+  token: string;
+  expiresAt: number; // seconds since epoch
+}
+
+export interface ScheduledBooking {
+  reference: string;
+  start: string;
+  time: string;
+  service: string;
+  client: string;
+  phone: string | null;
+  note: string | null;
+}
+
+export interface ScheduleDay {
+  date: string;
+  bookings: ScheduledBooking[];
+}
+
+const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+
+export async function adminSignIn(password: string): Promise<AdminSession> {
+  const body = await request<{ token: string; expires_at: number }>("/admin/session", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ password }),
+  });
+  return { token: body.token, expiresAt: body.expires_at };
+}
+
+export async function getSchedule(token: string, start: string, days = 1): Promise<ScheduleDay[]> {
+  const q = new URLSearchParams({ start, days: String(days) });
+  return (await request<{ days: ScheduleDay[] }>(`/admin/schedule?${q}`, { headers: bearer(token) })).days;
+}
+
+/** Talk to the owner's assistant. A 401 means the session ended (status kept on the error). */
+export async function sendAdminChat(token: string, message: string, conversationId?: string): Promise<ChatReply> {
+  const body = await request<{ conversation_id: string; reply: string }>("/admin/chat", {
+    method: "POST",
+    headers: { "content-type": "application/json", ...bearer(token) },
+    body: JSON.stringify(conversationId ? { message, conversation_id: conversationId } : { message }),
+  });
+  return { conversationId: body.conversation_id, reply: body.reply };
+}

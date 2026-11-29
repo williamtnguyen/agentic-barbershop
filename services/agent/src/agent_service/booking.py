@@ -149,8 +149,40 @@ def reschedule(
     new_start: datetime,
     now: Clock = utc_now,
 ) -> Booking:
+    """Move a client's booking to another open time for the same service."""
+    return move(backend, find_booking(backend, phone, reference, now), new_start, now)
+
+
+# --- For the owner: any booking at the shop, no client check ------------------------
+
+
+def shop_bookings(
+    backend: BookingBackend, first: date, last: date
+) -> list[tuple[Booking, Customer | None]]:
+    """Active bookings from the start of `first` to the end of `last` (local days), with
+    their clients, soonest first."""
+    start, end = day_range(first, backend.tz)[0], day_range(last, backend.tz)[1]
+    bookings = sorted(
+        (b for b in backend.list_bookings(start, end) if b.is_active), key=lambda b: b.start_at
+    )
+    customers = backend.get_customers([b.customer_id for b in bookings if b.customer_id])
+    return [(b, customers.get(b.customer_id or "")) for b in bookings]
+
+
+def find_shop_booking(backend: BookingBackend, reference: str, now: Clock = utc_now) -> Booking:
+    """Any upcoming booking at the shop with this reference."""
+    wanted = normalize_reference(reference)
+    start = now()
+    for booking in backend.list_bookings(start, start + UPCOMING_WINDOW):
+        if wanted and booking.is_active and booking.reference == wanted:
+            return booking
+    raise BookingError("not_found", "No upcoming booking has that reference.")
+
+
+def move(
+    backend: BookingBackend, booking: Booking, new_start: datetime, now: Clock = utc_now
+) -> Booking:
     """Move a booking to another open time for the same service."""
-    booking = find_booking(backend, phone, reference, now)
     if booking.start_at == new_start:
         raise BookingError("same_time", "The booking is already at that time.")
     service = service_for(backend, booking)
