@@ -55,7 +55,7 @@ sees new or changed secrets after you stop and restart it.
 | `SQUARE_LOCATION_ID` | Optional; which location to book into. Leave empty if the account has one location | Square Developer Console → your app → **Locations** |
 | `MODEL_PROVIDER` | `bedrock` (default) or `anthropic` | Your choice |
 | `AWS_PROFILE`, `AWS_REGION` | Which AWS sign-in and region to use for Bedrock | Section 5 |
-| `BEDROCK_MODEL_ID` | Optional; default `global.anthropic.claude-sonnet-5-5` (Claude Sonnet 5.5) | Bedrock console → **Model catalog** |
+| `BEDROCK_MODEL_ID` | Optional; default `global.anthropic.claude-sonnet-4-6` (Claude Sonnet 4.6) | Bedrock console → **Model catalog** |
 | `ANTHROPIC_API_KEY` | Claude without AWS | <https://console.anthropic.com> → API keys |
 | `BUSINESS_NAME`, `VITE_BUSINESS_NAME` | Shop name the agent and web app show | Your choice |
 

@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-DEFAULT_BEDROCK_MODEL_ID = "global.anthropic.claude-sonnet-5-5"
+DEFAULT_BEDROCK_MODEL_ID = "global.anthropic.claude-sonnet-4-6"
 
 
 class Settings(BaseSettings):
@@ -27,8 +27,8 @@ class Settings(BaseSettings):
     model_provider: Literal["bedrock", "anthropic"] = "bedrock"
     aws_profile: str = ""  # named AWS CLI profile; empty = default credential chain
     aws_region: str = "us-west-2"
-    # Claude Sonnet 5.5 through Bedrock's global routing. Newer Claude models need no
-    # Anthropic use-case form; enable once per account by sending one playground message.
+    # Claude Sonnet 4.6 through Bedrock's global routing. New AWS accounts get a reduced
+    # Bedrock access tier that excludes Sonnet 5 and later; see docs/AWS.md part 4.
     bedrock_model_id: str = DEFAULT_BEDROCK_MODEL_ID
     anthropic_api_key: str = ""
     anthropic_model_id: str = "claude-sonnet-5-5"

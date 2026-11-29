@@ -132,8 +132,8 @@ Talk to the front desk with Claude on Bedrock and a fake shop (no Square account
    - An AWS account with a payment method on file.
    - Sign-in set up as in [docs/AWS.md](docs/AWS.md) and `aws configure sso` on your
      machine (gives you a named profile).
-   - In the Bedrock console, open **Model catalog → Claude Sonnet 5.5 → Open in playground**
-     and send a message. That turns the model on for the account; it can take up to 15
+   - In the Bedrock console, open **Model catalog → Claude Sonnet 4.6 → Open in playground**,
+     fill in the one-time use-case form and send a message. That turns the model on for the account; it can take up to 15
      minutes, during which calls may return `AccessDeniedException`.
 3. **Configure:** `cp .env.example .env`, keep `SQUARE_MODE=fake`, set `AWS_PROFILE` to your
    profile name (and `AWS_REGION` if not `us-west-2`).
