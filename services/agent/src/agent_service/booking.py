@@ -5,11 +5,11 @@ re-checked right before booking.
 """
 
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 from agent_service.square.backend import BookingBackend
-from agent_service.square.models import Booking, Customer, Service, Slot
+from agent_service.square.models import Booking, Customer, Service, Slot, booking_reference
 from agent_service.square.times import day_range
 
 Clock = Callable[[], datetime]
@@ -22,7 +22,11 @@ def utc_now() -> datetime:
 class BookingError(Exception):
     """A problem the client can fix (not a Square or server failure)."""
 
-    def __init__(self, code: Literal["slot_taken", "name_required", "bad_time"], message: str):
+    def __init__(
+        self,
+        code: Literal["slot_taken", "name_required", "bad_time", "not_found", "same_time"],
+        message: str,
+    ):
         super().__init__(message)
         self.code = code
 
@@ -60,6 +64,10 @@ def book(
 ) -> tuple[Booking, Customer]:
     """Re-check the slot, find or create the client, then book.
 
+    Asking again for a time the client already holds returns that booking instead of an
+    error, so a repeated request (an agent retrying a tool call, a double-tapped button)
+    never books twice.
+
     Raises BookingError for problems the client can fix, SquareError for Square failures
     and ValueError for an invalid phone number.
     """
@@ -67,12 +75,91 @@ def book(
     slot = next(
         (s for s in open_slots(backend, service, day, day, now) if s.start_at == start), None
     )
+    customer = backend.find_customer_by_phone(phone)
     if slot is None:
+        held = customer and next(
+            (
+                b
+                for b in upcoming_bookings(backend, phone, now)
+                if b.start_at == start and b.service_variation_id == service.variation_id
+            ),
+            None,
+        )
+        if held:
+            return held, customer
         raise BookingError("slot_taken", "That time isn't open.")
 
-    customer = backend.find_customer_by_phone(phone)
     if customer is None:
         if not first_name:
             raise BookingError("name_required", "A first name is needed for a new client.")
         customer = backend.create_customer(phone, first_name, last_name)
     return backend.create_booking(slot, customer.id, note), customer
+
+
+# Square lists at most 31 days of bookings per request, which is also as far ahead as
+# clients can manage their bookings online.
+UPCOMING_WINDOW = timedelta(days=31)
+
+
+def normalize_reference(reference: str) -> str:
+    """Accept '#7kq2xd', '7KQ2XD ' or the full booking ID."""
+    return booking_reference(reference)
+
+
+def upcoming_bookings(backend: BookingBackend, phone: str, now: Clock = utc_now) -> list[Booking]:
+    """The client's active bookings from now on, soonest first. Empty for an unknown phone."""
+    customer = backend.find_customer_by_phone(phone)
+    if customer is None:
+        return []
+    start = now()
+    bookings = backend.list_customer_bookings(customer.id, start, start + UPCOMING_WINDOW)
+    return sorted((b for b in bookings if b.is_active), key=lambda b: b.start_at)
+
+
+def find_booking(
+    backend: BookingBackend, phone: str, reference: str, now: Clock = utc_now
+) -> Booking:
+    """The client's upcoming booking with this reference.
+
+    Both must match: the phone finds the client, the reference picks one of their bookings.
+    Someone who only knows a phone number can't see or change that person's bookings.
+    """
+    wanted = normalize_reference(reference)
+    for booking in upcoming_bookings(backend, phone, now):
+        if wanted and booking.reference == wanted:
+            return booking
+    raise BookingError("not_found", "No upcoming booking matches that phone number and reference.")
+
+
+def service_for(backend: BookingBackend, booking: Booking) -> Service | None:
+    return next(
+        (s for s in backend.list_services() if s.variation_id == booking.service_variation_id),
+        None,
+    )
+
+
+def cancel(backend: BookingBackend, phone: str, reference: str, now: Clock = utc_now) -> Booking:
+    return backend.cancel_booking(find_booking(backend, phone, reference, now))
+
+
+def reschedule(
+    backend: BookingBackend,
+    phone: str,
+    reference: str,
+    new_start: datetime,
+    now: Clock = utc_now,
+) -> Booking:
+    """Move a booking to another open time for the same service."""
+    booking = find_booking(backend, phone, reference, now)
+    if booking.start_at == new_start:
+        raise BookingError("same_time", "The booking is already at that time.")
+    service = service_for(backend, booking)
+    if service is None:
+        raise BookingError("not_found", "That booking's service is no longer offered.")
+    day = new_start.astimezone(backend.tz).date()
+    slot = next(
+        (s for s in open_slots(backend, service, day, day, now) if s.start_at == new_start), None
+    )
+    if slot is None:
+        raise BookingError("slot_taken", "That time isn't open.")
+    return backend.reschedule_booking(booking, slot)

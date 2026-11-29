@@ -13,7 +13,6 @@ from agent_service.booking_api import router as booking_router
 from agent_service.conversations import ConversationStore, build_conversation_store
 from agent_service.settings import get_settings
 from agent_service.square.backend import BookingBackend
-from agent_service.square.client import normalize_phone
 from agent_service.wiring import build_backend
 
 logger = logging.getLogger(__name__)
@@ -22,7 +21,8 @@ logger = logging.getLogger(__name__)
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     conversation_id: str | None = Field(default=None, min_length=1, max_length=100)
-    phone: str | None = None
+    # No phone number here: anyone can call this endpoint, so a number they type isn't
+    # proof of who they are. Channels that verify the sender (SMS) pass it internally.
 
     @field_validator("message")
     @classmethod
@@ -30,11 +30,6 @@ class ChatRequest(BaseModel):
         if not value.strip():
             raise ValueError("message is blank")
         return value
-
-    @field_validator("phone")
-    @classmethod
-    def _valid_phone(cls, value: str | None) -> str | None:
-        return normalize_phone(value) if value else None
 
 
 class ChatResponse(BaseModel):
@@ -86,7 +81,7 @@ def create_app(
     ) -> ChatResponse:
         try:
             conversation_id, reply = await store.send(
-                body.message, conversation_id=body.conversation_id, phone=body.phone
+                body.message, conversation_id=body.conversation_id
             )
         except Exception as error:
             logger.exception("chat failed")

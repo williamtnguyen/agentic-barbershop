@@ -57,6 +57,7 @@ export interface BookingInput {
 
 export interface BookingResult {
   bookingId: string;
+  reference: string;
   service: string;
   start: string;
   when: string;
@@ -115,6 +116,7 @@ export async function getOpenTimes(serviceId: string, date: string): Promise<Tim
 export async function createBooking(input: BookingInput): Promise<BookingResult> {
   const body = await request<{
     booking_id: string;
+    reference: string;
     service: string;
     start: string;
     when: string;
@@ -133,9 +135,58 @@ export async function createBooking(input: BookingInput): Promise<BookingResult>
   });
   return {
     bookingId: body.booking_id,
+    reference: body.reference,
     service: body.service,
     start: body.start,
     when: body.when,
     client: body.client,
   };
+}
+
+// --- Managing a booking (phone number + booking reference) ----------------------
+
+export interface ManagedBooking {
+  reference: string;
+  serviceId: string | null;
+  service: string;
+  start: string;
+  when: string;
+  status: "booked" | "cancelled";
+}
+
+interface ManagedBookingBody {
+  reference: string;
+  service_id: string | null;
+  service: string;
+  start: string;
+  when: string;
+  status: "booked" | "cancelled";
+}
+
+async function manage(path: string, payload: Record<string, string>): Promise<ManagedBooking> {
+  const body = await request<ManagedBookingBody>(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return {
+    reference: body.reference,
+    serviceId: body.service_id,
+    service: body.service,
+    start: body.start,
+    when: body.when,
+    status: body.status,
+  };
+}
+
+export function lookupBooking(phone: string, reference: string) {
+  return manage("/bookings/lookup", { phone, reference });
+}
+
+export function cancelBooking(phone: string, reference: string) {
+  return manage("/bookings/cancel", { phone, reference });
+}
+
+export function rescheduleBooking(phone: string, reference: string, start: string) {
+  return manage("/bookings/reschedule", { phone, reference, start });
 }

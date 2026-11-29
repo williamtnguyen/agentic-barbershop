@@ -1,4 +1,4 @@
-"""The front desk agent: answers clients and books appointments."""
+"""The front desk agent: answers clients, books, reschedules and cancels appointments."""
 
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -25,6 +25,10 @@ Rules:
 - Turn relative dates ("this Saturday", "tomorrow afternoon") into dates using today's date.
 - Before booking, repeat the service, day and time and get a clear yes from the client.
 - To book you need the client's phone number, plus a first name if they're new.
+- After booking, give the client their booking reference (like #7KQ2XD).
+{manage_rules}- To reschedule, find open times for the same service, offer a few, and get a clear \
+yes before calling reschedule_booking. Before cancelling, say which booking and get a \
+clear yes.
 - If a tool returns an error, explain it simply and offer a next step.
 - For anything you can't handle (special requests, pricing questions beyond the menu, \
 complaints, times outside open hours), say you'll check with the barber and get back to them.
@@ -39,11 +43,20 @@ def build_prompt(settings: Settings, now: datetime, client_phone: str | None = N
         if client_phone
         else ""
     )
+    manage_rules = (
+        "- To check, change or cancel a booking, use find_my_bookings to see their "
+        "upcoming bookings.\n"
+        if client_phone
+        else "- Also tell them they'll need that reference to change or cancel online.\n"
+        "- To check, change or cancel a booking you need both the phone number it's under "
+        "and the booking reference. Never look up or change a booking without both.\n"
+    )
     return PROMPT.format(
         business_name=settings.business_name,
         today=local.strftime("%A, %B %-d, %Y"),
         timezone=settings.business_timezone,
         client_context=client_context,
+        manage_rules=manage_rules,
     )
 
 
@@ -57,7 +70,7 @@ def create_front_desk_agent(
     now = clock or (lambda: datetime.now(UTC))
     return Agent(
         model=model,
-        tools=build_tools(backend, clock=now),
+        tools=build_tools(backend, clock=now, verified_phone=client_phone),
         system_prompt=build_prompt(settings, now(), client_phone),
         callback_handler=None,
     )

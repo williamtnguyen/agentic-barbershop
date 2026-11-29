@@ -1,9 +1,10 @@
 """In-memory stand-in for Square, for local chat and tests (SQUARE_MODE=fake).
 
 It follows the same rules as the real client: slots fit inside opening hours, never
-overlap existing bookings, never start in the past, and booking is idempotent.
+overlap active bookings and never start in the past.
 """
 
+import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -51,6 +52,8 @@ DEFAULT_HOURS: dict[int, list[tuple[time, time]]] = {
 
 SLOT_STEP = timedelta(minutes=30)
 
+_FAKE_IDS = uuid.UUID("0b6c2f7e-3a1d-4e5f-8a9b-1c2d3e4f5a6b")
+
 
 class FakeSquareGateway:
     def __init__(
@@ -66,7 +69,6 @@ class FakeSquareGateway:
         self._clock = clock or (lambda: datetime.now(UTC))
         self.bookings: list[Booking] = []
         self.customers: dict[str, Customer] = {}
-        self._idempotency: dict[tuple[str, datetime, str], Booking] = {}
 
     # --- services and availability -----------------------------------------
 
@@ -82,6 +84,8 @@ class FakeSquareGateway:
     def _is_free(self, start: datetime, minutes: int) -> bool:
         end = start + timedelta(minutes=minutes)
         for booking in self.bookings:
+            if not booking.is_active:
+                continue
             b_end = booking.start_at + timedelta(minutes=booking.duration_minutes or 0)
             if start < b_end and booking.start_at < end:
                 return False
@@ -124,24 +128,63 @@ class FakeSquareGateway:
     def create_booking(
         self, slot: Slot, customer_id: str, customer_note: str | None = None
     ) -> Booking:
-        key = (customer_id, slot.start_at.astimezone(UTC), slot.service_variation_id)
-        if key in self._idempotency:
-            return self._idempotency[key]
         service = self._service(slot.service_variation_id)
         if not self._is_free(slot.start_at, service.duration_minutes):
-            raise SquareError("That time is no longer available.")
+            raise SquareError("That time is no longer available.", rejected=True)
         booking = Booking(
-            id=f"BK_{len(self.bookings) + 1}",
+            # Random-looking like Square's IDs, but repeatable, so references are stable.
+            id=uuid.uuid5(_FAKE_IDS, str(len(self.bookings) + 1)).hex[:13],
+            version=0,
             status="ACCEPTED",
             start_at=slot.start_at.astimezone(UTC),
             customer_id=customer_id,
             service_variation_id=service.variation_id,
+            service_variation_version=service.variation_version,
             team_member_id=slot.team_member_id,
             duration_minutes=service.duration_minutes,
         )
         self.bookings.append(booking)
-        self._idempotency[key] = booking
         return booking
+
+    def list_customer_bookings(
+        self, customer_id: str, start: datetime, end: datetime
+    ) -> list[Booking]:
+        return sorted(
+            (
+                b
+                for b in self.bookings
+                if b.customer_id == customer_id and start <= b.start_at < end
+            ),
+            key=lambda b: b.start_at,
+        )
+
+    def _replace(self, booking: Booking, **changes: object) -> Booking:
+        index = next(i for i, b in enumerate(self.bookings) if b.id == booking.id)
+        current = self.bookings[index]
+        if booking.version != current.version:
+            raise SquareError(
+                "The booking changed since it was read. Look it up again.", rejected=True
+            )
+        updated = current.model_copy(update=changes | {"version": (current.version or 0) + 1})
+        self.bookings[index] = updated
+        return updated
+
+    def cancel_booking(self, booking: Booking) -> Booking:
+        return self._replace(booking, status="CANCELLED_BY_CUSTOMER")
+
+    def reschedule_booking(self, booking: Booking, slot: Slot) -> Booking:
+        service = self._service(slot.service_variation_id)
+        others = [b for b in self.bookings if b.id != booking.id]
+        saved, self.bookings = self.bookings, others
+        try:
+            free = self._is_free(slot.start_at, service.duration_minutes)
+        finally:
+            self.bookings = saved
+        if not free:
+            raise SquareError("That time is no longer available.", rejected=True)
+        return self._replace(
+            booking, start_at=slot.start_at.astimezone(UTC), team_member_id=slot.team_member_id
+        )
 
     # --- customers ----------------------------------------------------------
 

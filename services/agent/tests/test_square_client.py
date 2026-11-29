@@ -7,6 +7,7 @@ from square.core.api_error import ApiError
 from square.types.appointment_segment import AppointmentSegment
 from square.types.availability import Availability
 from square.types.booking import Booking as SquareBooking
+from square.types.cancel_booking_response import CancelBookingResponse
 from square.types.catalog_item import CatalogItem
 from square.types.catalog_item_variation import CatalogItemVariation
 from square.types.catalog_object import CatalogObject_Item, CatalogObject_ItemVariation
@@ -18,10 +19,12 @@ from square.types.money import Money
 from square.types.search_availability_response import SearchAvailabilityResponse
 from square.types.search_catalog_items_response import SearchCatalogItemsResponse
 from square.types.search_customers_response import SearchCustomersResponse
+from square.types.update_booking_response import UpdateBookingResponse
 
 from agent_service.settings import Settings
 from agent_service.square import Service, Slot, SquareError, SquareGateway, normalize_phone
 from agent_service.square.client import resolve_location_id
+from agent_service.square.models import Booking
 
 LA = ZoneInfo("America/Los_Angeles")
 LOCATION = "LOC1"
@@ -189,7 +192,9 @@ def test_create_booking_sends_the_slots_exact_utc_time():
     assert booking.start_at.astimezone(LA).strftime("%H:%M") == "14:30"
 
 
-def test_create_booking_retries_reuse_the_idempotency_key():
+def test_create_booking_uses_a_fresh_idempotency_key_per_request():
+    # A key derived from client, time and service would make Square replay the first
+    # response, so rebooking a time after cancelling it would return the cancelled booking.
     gateway, client = make_gateway()
     client.bookings.create.return_value = booking_response("2026-11-14T22:30:00Z")
     slot = Slot(
@@ -198,15 +203,12 @@ def test_create_booking_retries_reuse_the_idempotency_key():
         service_variation_id="V1",
         service_variation_version=9,
     )
-    later = slot.model_copy(update={"start_at": slot.start_at + timedelta(hours=1)})
 
     gateway.create_booking(slot, customer_id="C1")
     gateway.create_booking(slot, customer_id="C1")
-    gateway.create_booking(later, customer_id="C1")
 
     keys = [c.kwargs["idempotency_key"] for c in client.bookings.create.call_args_list]
-    assert keys[0] == keys[1]
-    assert keys[2] != keys[0]
+    assert keys[0] != keys[1]
 
 
 # --- customers --------------------------------------------------------------
@@ -309,3 +311,99 @@ def test_from_settings_needs_a_token():
     settings = Settings(_env_file=None, square_access_token="")
     with pytest.raises(SquareError, match="SQUARE_ACCESS_TOKEN isn't set"):
         SquareGateway.from_settings(settings)
+
+
+# --- managing bookings ---------------------------------------------------------
+
+
+def square_booking(start="2026-11-19T20:00:00Z", status="ACCEPTED", version=3):
+    return SquareBooking(
+        id="BOOKING7KQ2XD",
+        version=version,
+        status=status,
+        start_at=start,
+        customer_id="C1",
+        appointment_segments=[
+            AppointmentSegment(
+                team_member_id="TM1",
+                service_variation_id="V1",
+                service_variation_version=7,
+                duration_minutes=55,
+            )
+        ],
+    )
+
+
+def test_list_customer_bookings_filters_by_client_location_and_time():
+    gateway, client = make_gateway()
+    client.bookings.list.return_value = iter([square_booking()])
+    start = datetime(2026, 11, 18, 12, tzinfo=LA)
+
+    bookings = gateway.list_customer_bookings("C1", start, start + timedelta(days=31))
+
+    kwargs = client.bookings.list.call_args.kwargs
+    assert kwargs == {
+        "customer_id": "C1",
+        "location_id": LOCATION,
+        "start_at_min": "2026-11-18T20:00:00Z",
+        "start_at_max": "2026-12-19T20:00:00Z",
+    }
+    assert bookings[0].reference == "7KQ2XD"
+    assert (bookings[0].version, bookings[0].service_variation_version) == (3, 7)
+    with pytest.raises(ValueError, match="31 days"):
+        gateway.list_customer_bookings("C1", start, start + timedelta(days=32))
+
+
+def test_cancel_sends_the_version_with_a_stable_idempotency_key():
+    gateway, client = make_gateway()
+    client.bookings.cancel.return_value = CancelBookingResponse(
+        booking=square_booking(status="CANCELLED_BY_CUSTOMER", version=4)
+    )
+    booking = Booking(id="BOOKING7KQ2XD", version=3, start_at=datetime(2026, 11, 19, 12, tzinfo=LA))
+
+    cancelled = gateway.cancel_booking(booking)
+    gateway.cancel_booking(booking)
+
+    calls = client.bookings.cancel.call_args_list
+    assert calls[0].kwargs["booking_version"] == 3
+    assert calls[0].kwargs["idempotency_key"] == calls[1].kwargs["idempotency_key"]
+    assert not cancelled.is_active
+
+
+def test_reschedule_updates_time_and_segment_at_the_current_version():
+    gateway, client = make_gateway()
+    client.bookings.update.return_value = UpdateBookingResponse(
+        booking=square_booking(start="2026-11-21T18:00:00Z", version=4)
+    )
+    booking = Booking(id="BOOKING7KQ2XD", version=3, start_at=datetime(2026, 11, 19, 12, tzinfo=LA))
+    slot = Slot(
+        start_at=datetime(2026, 11, 21, 10, tzinfo=LA),
+        team_member_id="TM1",
+        service_variation_id="V1",
+        service_variation_version=7,
+    )
+
+    moved = gateway.reschedule_booking(booking, slot)
+
+    kwargs = client.bookings.update.call_args.kwargs
+    assert kwargs["booking_id"] == "BOOKING7KQ2XD"
+    assert kwargs["booking"] == {
+        "version": 3,
+        "start_at": "2026-11-21T18:00:00Z",
+        "appointment_segments": [
+            {"team_member_id": "TM1", "service_variation_id": "V1", "service_variation_version": 7}
+        ],
+    }
+    assert moved.start_at.astimezone(LA).hour == 10
+
+
+@pytest.mark.parametrize(("status_code", "rejected"), [(400, True), (409, True), (503, False)])
+def test_square_errors_say_whether_square_refused(status_code, rejected):
+    gateway, client = make_gateway()
+    client.bookings.cancel.side_effect = ApiError(
+        status_code=status_code, body={"errors": [{"detail": "nope"}]}
+    )
+    booking = Booking(id="B", version=1, start_at=datetime(2026, 11, 19, 12, tzinfo=LA))
+    with pytest.raises(SquareError) as raised:
+        gateway.cancel_booking(booking)
+    assert raised.value.rejected is rejected

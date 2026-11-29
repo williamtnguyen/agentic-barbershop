@@ -67,8 +67,10 @@ def test_books_and_removes_the_time(client, fake_square):
     response = client.post("/bookings", json=BOOKING | {"note": "  low fade  "})
 
     assert response.status_code == 201
+    reference = fake_square.bookings[0].reference
     assert response.json() == {
-        "booking_id": "BK_1",
+        "booking_id": fake_square.bookings[0].id,
+        "reference": reference,
         "service": "Clipper Cut",
         "start": "2026-11-19T12:00",
         "when": "Thursday, November 19 at 12:00 PM",
@@ -124,3 +126,82 @@ def test_calendar_and_chat_share_one_backend(fake_square, clock, monkeypatch):
     TestClient(create_app(backend=fake_square, clock=clock)).post("/chat", json={"message": "hi"})
 
     assert seen["backend"] is fake_square
+
+
+# --- managing a booking -------------------------------------------------------
+
+
+@pytest.fixture
+def reference(client):
+    return client.post("/bookings", json=BOOKING).json()["reference"]
+
+
+def test_looks_up_a_booking_by_phone_and_reference(client, reference):
+    response = client.post(
+        "/bookings/lookup", json={"phone": "408 555 0123", "reference": f"#{reference.lower()}"}
+    )
+    assert response.status_code == 200
+    assert response.json() == {
+        "reference": reference,
+        "service_id": "SV_CLIPPER",
+        "service": "Clipper Cut",
+        "start": "2026-11-19T12:00",
+        "when": "Thursday, November 19 at 12:00 PM",
+        "status": "booked",
+    }
+
+
+@pytest.mark.parametrize("path", ["/bookings/lookup", "/bookings/cancel"])
+def test_wrong_phone_or_reference_is_404(client, reference, path):
+    for body in (
+        {"phone": "4085550199", "reference": reference},
+        {"phone": "4085550123", "reference": "ZZZZZZ"},
+    ):
+        response = client.post(path, json=body)
+        assert response.status_code == 404
+        assert "couldn't find" in response.json()["detail"]
+
+
+def test_cancel(client, reference, fake_square):
+    response = client.post("/bookings/cancel", json={"phone": "4085550123", "reference": reference})
+
+    assert response.json()["status"] == "cancelled"
+    assert not fake_square.bookings[0].is_active
+    again = client.post("/bookings/cancel", json={"phone": "4085550123", "reference": reference})
+    assert again.status_code == 404
+
+
+def test_reschedule(client, reference):
+    response = client.post(
+        "/bookings/reschedule",
+        json={"phone": "4085550123", "reference": reference, "start": "2026-11-21T10:00"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["when"] == "Saturday, November 21 at 10:00 AM"
+    times = client.get("/availability", params={"service_id": "SV_CLIPPER", "date": "2026-11-19"})
+    assert times.json()["slots"][0]["start"] == "2026-11-19T12:00"
+
+
+@pytest.mark.parametrize(
+    ("start", "status"),
+    [("2026-11-20T12:00", 409), ("2026-11-19T12:00", 409), ("soon", 422)],
+)
+def test_reschedule_errors(client, reference, start, status):
+    body = {"phone": "4085550123", "reference": reference, "start": start}
+    assert client.post("/bookings/reschedule", json=body).status_code == status
+
+
+def test_square_refusing_a_change_is_409_with_a_next_step(clock, fake_square):
+    class StrictSquare(type(fake_square)):
+        def cancel_booking(self, booking):
+            raise SquareError("Cancellation window has passed.", rejected=True)
+
+    strict = StrictSquare(fake_square.tz, clock=clock)
+    client = TestClient(create_app(backend=strict, clock=clock))
+    reference = client.post("/bookings", json=BOOKING).json()["reference"]
+
+    response = client.post("/bookings/cancel", json={"phone": "4085550123", "reference": reference})
+
+    assert response.status_code == 409
+    assert "Text or call the shop" in response.json()["detail"]

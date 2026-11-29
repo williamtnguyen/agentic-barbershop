@@ -1,4 +1,8 @@
-"""Booking API for the web app's calendar: services, open days and times, and booking."""
+"""Booking API for the web app: services, open days and times, booking, and managing a booking.
+
+Managing a booking needs the client's phone number and the booking reference from their
+confirmation. Phone numbers go in request bodies, never in URLs, so they stay out of logs.
+"""
 
 import calendar
 import logging
@@ -8,10 +12,20 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field, field_validator
 
-from agent_service.booking import BookingError, Clock, book, open_slots, parse_local_time
+from agent_service.booking import (
+    BookingError,
+    Clock,
+    book,
+    cancel,
+    find_booking,
+    open_slots,
+    parse_local_time,
+    reschedule,
+    service_for,
+)
 from agent_service.square.backend import BookingBackend
 from agent_service.square.client import SquareError, normalize_phone
-from agent_service.square.models import Service
+from agent_service.square.models import Booking, Service
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -21,7 +35,10 @@ API_MESSAGES = {
     "slot_taken": "That time was just taken. Pick another time.",
     "name_required": "Add your first name to book.",
     "bad_time": "That time isn't valid. Pick a time from the list.",
+    "not_found": "We couldn't find an upcoming booking with that phone number and reference.",
+    "same_time": "Your booking is already at that time.",
 }
+CANT_CHANGE = "This booking can't be changed online. Text or call the shop."
 
 
 def get_backend(request: Request) -> BookingBackend:
@@ -82,10 +99,34 @@ class BookingRequest(BaseModel):
 
 class BookingOut(BaseModel):
     booking_id: str
+    reference: str
     service: str
     start: str
     when: str
     client: str
+
+
+class ManageRequest(BaseModel):
+    phone: str
+    reference: str = Field(min_length=4, max_length=40)
+
+    @field_validator("phone")
+    @classmethod
+    def _valid_phone(cls, value: str) -> str:
+        return normalize_phone(value)
+
+
+class RescheduleRequest(ManageRequest):
+    start: str = Field(min_length=1)
+
+
+class ManagedBooking(BaseModel):
+    reference: str
+    service_id: str | None
+    service: str
+    start: str
+    when: str
+    status: str  # "booked" or "cancelled"
 
 
 def _service(backend: BookingBackend, service_id: str) -> Service:
@@ -98,6 +139,35 @@ def _service(backend: BookingBackend, service_id: str) -> Service:
         if service.variation_id == service_id:
             return service
     raise HTTPException(status.HTTP_404_NOT_FOUND, "That service isn't available.")
+
+
+def _managed(backend: BookingBackend, booking: Booking) -> ManagedBooking:
+    service = service_for(backend, booking)
+    local = booking.start_at.astimezone(backend.tz)
+    return ManagedBooking(
+        reference=booking.reference,
+        service_id=booking.service_variation_id,
+        service=service.name if service else "Appointment",
+        start=local.strftime("%Y-%m-%dT%H:%M"),
+        when=local.strftime("%A, %B %-d at %-I:%M %p"),
+        status="booked" if booking.is_active else "cancelled",
+    )
+
+
+def _booking_error(error: BookingError) -> HTTPException:
+    code = {
+        "slot_taken": status.HTTP_409_CONFLICT,
+        "same_time": status.HTTP_409_CONFLICT,
+        "not_found": status.HTTP_404_NOT_FOUND,
+    }.get(error.code, status.HTTP_422_UNPROCESSABLE_CONTENT)
+    return HTTPException(code, API_MESSAGES[error.code])
+
+
+def _square_failure(error: SquareError, action: str) -> HTTPException:
+    logger.exception("%s failed", action)
+    if error.rejected:
+        return HTTPException(status.HTTP_409_CONFLICT, CANT_CHANGE)
+    return HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN)
 
 
 def _time_label(slot_start) -> str:
@@ -186,12 +256,7 @@ def create_booking(body: BookingRequest, backend: Backend, now: Now) -> BookingO
             now=now,
         )
     except BookingError as error:
-        code = (
-            status.HTTP_409_CONFLICT
-            if error.code == "slot_taken"
-            else status.HTTP_422_UNPROCESSABLE_CONTENT
-        )
-        raise HTTPException(code, API_MESSAGES[error.code]) from error
+        raise _booking_error(error) from error
     except SquareError as error:
         logger.exception("booking failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error
@@ -199,8 +264,42 @@ def create_booking(body: BookingRequest, backend: Backend, now: Now) -> BookingO
     local = booking.start_at.astimezone(backend.tz)
     return BookingOut(
         booking_id=booking.id,
+        reference=booking.reference,
         service=service.name,
         start=local.strftime("%Y-%m-%dT%H:%M"),
         when=local.strftime("%A, %B %-d at %-I:%M %p"),
         client=customer.display_name,
     )
+
+
+@router.post("/bookings/lookup")
+def lookup_booking(body: ManageRequest, backend: Backend, now: Now) -> ManagedBooking:
+    """Find an upcoming booking by phone number and reference."""
+    try:
+        return _managed(backend, find_booking(backend, body.phone, body.reference, now))
+    except BookingError as error:
+        raise _booking_error(error) from error
+    except SquareError as error:
+        raise _square_failure(error, "booking lookup") from error
+
+
+@router.post("/bookings/cancel")
+def cancel_booking(body: ManageRequest, backend: Backend, now: Now) -> ManagedBooking:
+    try:
+        return _managed(backend, cancel(backend, body.phone, body.reference, now))
+    except BookingError as error:
+        raise _booking_error(error) from error
+    except SquareError as error:
+        raise _square_failure(error, "cancel") from error
+
+
+@router.post("/bookings/reschedule")
+def reschedule_booking(body: RescheduleRequest, backend: Backend, now: Now) -> ManagedBooking:
+    """Move a booking to another open time for the same service."""
+    try:
+        start = parse_local_time(body.start, backend)
+        return _managed(backend, reschedule(backend, body.phone, body.reference, start, now))
+    except BookingError as error:
+        raise _booking_error(error) from error
+    except SquareError as error:
+        raise _square_failure(error, "reschedule") from error

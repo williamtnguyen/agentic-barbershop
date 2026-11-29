@@ -1,75 +1,24 @@
-import { AlertCircle, CheckCircle2, Clock } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { CheckCircle2, Clock } from "lucide-react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Calendar, type DateString, monthKey } from "@/components/ui/calendar";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  ApiError,
-  type BookingResult,
-  createBooking,
-  getOpenDays,
-  getOpenTimes,
-  getServices,
-  type Service,
-  type TimeSlot,
-} from "@/lib/api";
+import { ApiError, type BookingResult, createBooking, getServices, type Service, type TimeSlot } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-const dayLabel = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "short", day: "numeric" });
-
-function formatDay(value: DateString) {
-  const [y, m, d] = value.split("-").map(Number);
-  return dayLabel.format(new Date(y, m - 1, d));
-}
-
-function validPhone(phone: string) {
-  const digits = phone.replace(/\D/g, "");
-  return digits.length === 10 || (digits.length === 11 && digits.startsWith("1"));
-}
-
-function messageOf(error: unknown) {
-  return error instanceof ApiError ? error.message : "Something went wrong. Try again.";
-}
-
-function Section({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
-  return (
-    <section aria-labelledby={id} className="space-y-3">
-      <h2 id={id} className="text-sm font-semibold">
-        {title}
-      </h2>
-      {children}
-    </section>
-  );
-}
-
-function Notice({ children, action }: { children: ReactNode; action?: ReactNode }) {
-  return (
-    <div
-      role="alert"
-      className="flex items-center gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm text-destructive"
-    >
-      <AlertCircle className="size-4 shrink-0" aria-hidden />
-      <span className="flex-1">{children}</span>
-      {action}
-    </div>
-  );
-}
+import { ManageBooking } from "./ManageBooking";
+import { formatDay, messageOf, Notice, Section, validPhone } from "./shared";
+import { SlotPicker } from "./SlotPicker";
 
 const EMPTY_FORM = { firstName: "", lastName: "", phone: "", note: "" };
 
 export function BookPanel() {
-  const thisMonth = useRef(new Date(new Date().getFullYear(), new Date().getMonth(), 1)).current;
-
+  const [managing, setManaging] = useState(false);
   const [services, setServices] = useState<Service[] | null>(null);
   const [servicesError, setServicesError] = useState<string | null>(null);
   const [service, setService] = useState<Service | null>(null);
-  const [month, setMonth] = useState(thisMonth);
-  const [openDays, setOpenDays] = useState<Set<string> | null>(null);
-  const [day, setDay] = useState<DateString | null>(null);
-  const [times, setTimes] = useState<TimeSlot[] | null>(null);
   const [time, setTime] = useState<TimeSlot | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [phoneTouched, setPhoneTouched] = useState(false);
@@ -78,7 +27,6 @@ export function BookPanel() {
   const [booked, setBooked] = useState<BookingResult | null>(null);
   const [reloadTimes, setReloadTimes] = useState(0);
 
-  const timesRef = useRef<HTMLDivElement>(null);
   const detailsRef = useRef<HTMLDivElement>(null);
 
   const loadServices = () => {
@@ -90,56 +38,12 @@ export function BookPanel() {
   useEffect(loadServices, []);
 
   useEffect(() => {
-    if (!service) return;
-    let current = true;
-    setOpenDays(null);
-    setError(null);
-    getOpenDays(service.id, monthKey(month))
-      .then((days) => current && setOpenDays(new Set(days)))
-      .catch((err) => {
-        if (!current) return;
-        setOpenDays(new Set());
-        setError(messageOf(err));
-      });
-    return () => {
-      current = false;
-    };
-  }, [service, month]);
-
-  useEffect(() => {
-    if (!service || !day) return;
-    let current = true;
-    setTimes(null);
-    getOpenTimes(service.id, day)
-      .then((slots) => current && setTimes(slots))
-      .catch((err) => {
-        if (!current) return;
-        setTimes([]);
-        setError(messageOf(err));
-      });
-    return () => {
-      current = false;
-    };
-  }, [service, day, reloadTimes]);
-
-  useEffect(() => {
-    if (day) timesRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
-  }, [day]);
-  useEffect(() => {
     if (time) detailsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
   }, [time]);
 
   function chooseService(next: Service) {
     if (next.id === service?.id) return;
     setService(next);
-    setMonth(thisMonth);
-    setDay(null);
-    setTime(null);
-    setTimes(null);
-  }
-
-  function chooseDay(next: DateString) {
-    setDay(next);
     setTime(null);
     setError(null);
   }
@@ -175,12 +79,14 @@ export function BookPanel() {
   function startOver() {
     setBooked(null);
     setService(null);
-    setDay(null);
     setTime(null);
-    setTimes(null);
     setForm(EMPTY_FORM);
     setPhoneTouched(false);
     setError(null);
+  }
+
+  if (managing) {
+    return <ManageBooking onDone={() => setManaging(false)} />;
   }
 
   if (booked) {
@@ -191,6 +97,13 @@ export function BookPanel() {
         <p className="mt-1 text-sm text-muted-foreground">
           {booked.service} on {booked.when}
         </p>
+        <div className="mt-6 rounded-lg border px-5 py-3">
+          <p className="text-xs text-muted-foreground">Booking reference</p>
+          <p className="font-mono text-xl font-semibold tracking-widest">#{booked.reference}</p>
+        </div>
+        <p className="mt-2 max-w-xs text-xs text-muted-foreground">
+          Keep it with your phone number to change or cancel online.
+        </p>
         <Button variant="outline" className="mt-6" onClick={startOver}>
           Book another appointment
         </Button>
@@ -199,6 +112,7 @@ export function BookPanel() {
   }
 
   const phoneInvalid = phoneTouched && !validPhone(form.phone);
+  const day = time?.start.slice(0, 10);
 
   return (
     <div className="space-y-7 px-4 py-5">
@@ -245,70 +159,35 @@ export function BookPanel() {
                     <Clock className="size-3.5" aria-hidden />
                     {s.minutes} min
                   </div>
-                  {s.description && (
-                    <p className="mt-1.5 text-sm text-muted-foreground">{s.description}</p>
-                  )}
+                  {s.description && <p className="mt-1.5 text-sm text-muted-foreground">{s.description}</p>}
                 </button>
               );
             })}
           </div>
         )}
+        {!service && (
+          <p className="text-center text-sm text-muted-foreground">
+            Already booked?{" "}
+            <button
+              type="button"
+              onClick={() => setManaging(true)}
+              className="font-medium text-foreground underline underline-offset-4 hover:text-primary"
+            >
+              Change or cancel
+            </button>
+          </p>
+        )}
       </Section>
 
       {service && (
-        <Section title="Day">
-          <Calendar
-            month={month}
-            onMonthChange={(m) => {
-              setMonth(m);
-              setDay(null);
-              setTime(null);
-            }}
-            minMonth={thisMonth}
-            selected={day ?? undefined}
-            onSelect={chooseDay}
-            isAvailable={(d) => openDays?.has(d) ?? false}
-            loading={openDays === null}
-          />
-          {openDays && openDays.size === 0 && !error && (
-            <p className="text-sm text-muted-foreground">
-              No openings this month. Try the next month.
-            </p>
-          )}
-        </Section>
-      )}
-
-      {service && day && (
-        <div ref={timesRef}>
-          <Section title={`Time on ${formatDay(day)}`}>
-            {times === null ? (
-              <div className="grid grid-cols-3 gap-2" aria-label="Loading times">
-                {Array.from({ length: 6 }, (_, i) => (
-                  <div key={i} className="h-9 animate-pulse rounded-md bg-muted" />
-                ))}
-              </div>
-            ) : times.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No open times left. Pick another day.</p>
-            ) : (
-              <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Times">
-                {times.map((t) => (
-                  <Button
-                    key={t.start}
-                    role="radio"
-                    aria-checked={t.start === time?.start}
-                    variant={t.start === time?.start ? "default" : "outline"}
-                    onClick={() => {
-                      setTime(t);
-                      setError(null);
-                    }}
-                  >
-                    {t.label}
-                  </Button>
-                ))}
-              </div>
-            )}
-          </Section>
-        </div>
+        <SlotPicker
+          key={service.id}
+          serviceId={service.id}
+          time={time}
+          onTimeChange={setTime}
+          onError={setError}
+          reload={reloadTimes}
+        />
       )}
 
       {error && <Notice>{error}</Notice>}
@@ -362,8 +241,7 @@ export function BookPanel() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="note">
-                  Note for the barber{" "}
-                  <span className="font-normal text-muted-foreground">(optional)</span>
+                  Note for the barber <span className="font-normal text-muted-foreground">(optional)</span>
                 </Label>
                 <Textarea
                   id="note"

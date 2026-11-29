@@ -2,6 +2,11 @@
 
 Tools return small dicts. Problems come back as {"error": ...} so the agent can explain
 or recover instead of crashing the conversation.
+
+Identity is enforced here, not left to the prompt. On a channel that has verified the
+client's number (SMS), `verified_phone` is used for every lookup and change. Elsewhere
+(web chat) a booking can only be seen or changed with the phone number and the booking's
+reference together.
 """
 
 from collections.abc import Callable
@@ -10,10 +15,21 @@ from typing import Any
 
 from strands import tool
 
-from agent_service.booking import BookingError, book, open_slots, parse_local_time, utc_now
+from agent_service.booking import (
+    BookingError,
+    book,
+    cancel,
+    find_booking,
+    open_slots,
+    parse_local_time,
+    reschedule,
+    service_for,
+    upcoming_bookings,
+    utc_now,
+)
 from agent_service.square.backend import BookingBackend
 from agent_service.square.client import SquareError
-from agent_service.square.models import Service
+from agent_service.square.models import Booking, Service
 
 MAX_SEARCH_DAYS = 14
 MAX_SLOTS_RETURNED = 40
@@ -23,7 +39,15 @@ TOOL_MESSAGES = {
     "slot_taken": "That time isn't open. Check find_open_slots again.",
     "name_required": "New client: ask for their first name before booking.",
     "bad_time": "start must be YYYY-MM-DDTHH:MM, as returned by find_open_slots.",
+    "not_found": "No upcoming booking matches. Check the phone number and reference with "
+    "the client.",
+    "same_time": "The booking is already at that time.",
 }
+NEED_PHONE = "Ask the client for the phone number the booking is under."
+NEED_REFERENCE = (
+    "Ask for the booking reference from their confirmation (like #7KQ2XD). "
+    "Bookings can't be looked up or changed here without it."
+)
 
 
 def _label(dt: datetime) -> str:
@@ -45,9 +69,26 @@ def resolve_service(services: list[Service], name: str) -> Service | str:
     return f"No service called '{name}'. Options: {options}"
 
 
-def build_tools(backend: BookingBackend, clock: Callable[[], datetime] | None = None) -> list[Any]:
+def build_tools(
+    backend: BookingBackend,
+    clock: Callable[[], datetime] | None = None,
+    verified_phone: str | None = None,
+) -> list[Any]:
     tz = backend.tz
     now = clock or utc_now
+
+    def describe(booking: Booking) -> dict:
+        service = service_for(backend, booking)
+        local = booking.start_at.astimezone(tz)
+        return {
+            "reference": booking.reference,
+            "service": service.name if service else "Appointment",
+            "start": local.strftime("%Y-%m-%dT%H:%M"),
+            "when": _label(local),
+        }
+
+    def client_phone(given: str | None) -> str | None:
+        return verified_phone or (given.strip() if given else None)
 
     @tool
     def list_services() -> list[dict]:
@@ -115,6 +156,9 @@ def build_tools(backend: BookingBackend, clock: Callable[[], datetime] | None = 
             return {"error": str(error)}
         if customer is None:
             return {"found": False}
+        if not verified_phone:
+            # Anyone can type a number into web chat; don't reveal whose it is.
+            return {"found": True}
         return {"found": True, "name": customer.display_name}
 
     @tool
@@ -131,7 +175,7 @@ def build_tools(backend: BookingBackend, clock: Callable[[], datetime] | None = 
         Args:
             service: Service name, e.g. "Full Service".
             start: Start time exactly as returned by find_open_slots, YYYY-MM-DDTHH:MM local.
-            phone: The client's phone number.
+            phone: The client's phone number (ignored when the channel already knows it).
             first_name: Required for a new client; optional for a returning one.
             last_name: Optional.
             note: Optional note for the barber, e.g. "low fade, keep length on top".
@@ -142,7 +186,14 @@ def build_tools(backend: BookingBackend, clock: Callable[[], datetime] | None = 
         try:
             wanted = parse_local_time(start, backend)
             booking, customer = book(
-                backend, found, wanted, phone, first_name, last_name, note, now=now
+                backend,
+                found,
+                wanted,
+                client_phone(phone) or "",
+                first_name,
+                last_name,
+                note,
+                now=now,
             )
         except BookingError as error:
             return {"error": TOOL_MESSAGES[error.code]}
@@ -151,10 +202,91 @@ def build_tools(backend: BookingBackend, clock: Callable[[], datetime] | None = 
 
         return {
             "booked": True,
-            "booking_id": booking.id,
+            "reference": booking.reference,
             "service": found.name,
             "when": _label(booking.start_at.astimezone(tz)),
             "client": customer.display_name,
         }
 
-    return [list_services, find_open_slots, lookup_client, book_appointment]
+    @tool
+    def find_my_bookings(phone: str | None = None, reference: str | None = None) -> dict:
+        """Look up a client's upcoming bookings, to tell them when they're booked or before
+        changing one.
+
+        Args:
+            phone: The phone number the booking is under (ignored when the channel already
+                knows it).
+            reference: The booking reference from their confirmation, like 7KQ2XD. Needed
+                unless the channel already knows the client's number.
+        """
+        number = client_phone(phone)
+        if not number:
+            return {"error": NEED_PHONE}
+        try:
+            if verified_phone:
+                bookings = upcoming_bookings(backend, number, now)
+                if reference:
+                    bookings = [find_booking(backend, number, reference, now)]
+                return {"bookings": [describe(b) for b in bookings]}
+            if not reference:
+                return {"error": NEED_REFERENCE}
+            return {"bookings": [describe(find_booking(backend, number, reference, now))]}
+        except BookingError as error:
+            return {"error": TOOL_MESSAGES[error.code]}
+        except (SquareError, ValueError) as error:
+            return {"error": str(error)}
+
+    @tool
+    def cancel_booking(reference: str, phone: str | None = None) -> dict:
+        """Cancel a booking. Only call this after the client has clearly confirmed which
+        booking to cancel.
+
+        Args:
+            reference: The booking reference, like 7KQ2XD.
+            phone: The phone number the booking is under (ignored when the channel already
+                knows it).
+        """
+        number = client_phone(phone)
+        if not number:
+            return {"error": NEED_PHONE}
+        try:
+            booking = cancel(backend, number, reference, now)
+        except BookingError as error:
+            return {"error": TOOL_MESSAGES[error.code]}
+        except (SquareError, ValueError) as error:
+            return {"error": str(error)}
+        return {"cancelled": True} | describe(booking)
+
+    @tool
+    def reschedule_booking(reference: str, new_start: str, phone: str | None = None) -> dict:
+        """Move a booking to another time for the same service. Only call this after
+        checking the time with find_open_slots and getting a clear yes from the client.
+
+        Args:
+            reference: The booking reference, like 7KQ2XD.
+            new_start: New start time exactly as returned by find_open_slots,
+                YYYY-MM-DDTHH:MM local.
+            phone: The phone number the booking is under (ignored when the channel already
+                knows it).
+        """
+        number = client_phone(phone)
+        if not number:
+            return {"error": NEED_PHONE}
+        try:
+            wanted = parse_local_time(new_start, backend)
+            booking = reschedule(backend, number, reference, wanted, now)
+        except BookingError as error:
+            return {"error": TOOL_MESSAGES[error.code]}
+        except (SquareError, ValueError) as error:
+            return {"error": str(error)}
+        return {"rescheduled": True} | describe(booking)
+
+    return [
+        list_services,
+        find_open_slots,
+        lookup_client,
+        book_appointment,
+        find_my_bookings,
+        cancel_booking,
+        reschedule_booking,
+    ]

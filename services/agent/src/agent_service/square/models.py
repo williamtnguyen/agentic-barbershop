@@ -44,11 +44,29 @@ class Customer(BaseModel):
         return " ".join(n for n in (self.given_name, self.family_name) if n) or "client"
 
 
+ACTIVE_BOOKING_STATUSES = frozenset({"ACCEPTED", "PENDING"})
+
+
+def booking_reference(booking_id: str) -> str:
+    """The short code clients quote to change a booking: the ID's last 6 letters/digits."""
+    return "".join(c for c in booking_id if c.isalnum())[-6:].upper()
+
+
 class Booking(BaseModel):
     id: str
+    version: int | None = None
     status: str | None = None
     start_at: AwareDatetime
     customer_id: str | None = None
     service_variation_id: str | None = None
+    service_variation_version: int | None = None
     team_member_id: str | None = None
     duration_minutes: int | None = None
+
+    @property
+    def reference(self) -> str:
+        return booking_reference(self.id)
+
+    @property
+    def is_active(self) -> bool:
+        return self.status in ACTIVE_BOOKING_STATUSES
