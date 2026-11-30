@@ -25,7 +25,15 @@ _BOOKING_NAMESPACE = uuid.UUID("6f1c2a3e-7d5b-4c8e-9a0f-2b3c4d5e6f70")
 
 
 class SquareError(Exception):
-    """A Square API call failed. The message is safe to show an agent."""
+    """A Square API call failed. The message is safe to show an agent.
+
+    `rejected` is True when Square refused the request itself (a 4xx, such as a booking
+    outside the seller's cancellation window), as opposed to Square being unreachable.
+    """
+
+    def __init__(self, message: str, rejected: bool = False):
+        super().__init__(message)
+        self.rejected = rejected
 
 
 def normalize_phone(phone: str) -> str:
@@ -46,6 +54,11 @@ def _error_message(error: ApiError) -> str:
     return "; ".join(d for d in details if d) or f"Square API error (HTTP {error.status_code})"
 
 
+def _square_error(error: ApiError) -> SquareError:
+    status_code = error.status_code or 0
+    return SquareError(_error_message(error), rejected=400 <= status_code < 500)
+
+
 def resolve_location_id(client: Any, configured: str = "") -> str:
     """Check SQUARE_LOCATION_ID against the account, or pick its only active location.
 
@@ -55,7 +68,7 @@ def resolve_location_id(client: Any, configured: str = "") -> str:
     try:
         locations = client.locations.list().locations or []
     except ApiError as error:
-        raise SquareError(_error_message(error)) from error
+        raise _square_error(error) from error
     active = [loc for loc in locations if loc.status in (None, "ACTIVE")]
     options = ", ".join(f"{loc.name} ({loc.id})" for loc in active) or "none"
 
@@ -110,7 +123,7 @@ class SquareGateway:
                     **({"cursor": cursor} if cursor else {}),
                 )
             except ApiError as error:
-                raise SquareError(_error_message(error)) from error
+                raise _square_error(error) from error
             for item in response.items or []:
                 services.extend(self._services_from_item(item))
             cursor = response.cursor
@@ -174,7 +187,7 @@ class SquareGateway:
         try:
             response = self._client.bookings.search_availability(query=query)
         except ApiError as error:
-            raise SquareError(_error_message(error)) from error
+            raise _square_error(error) from error
 
         slots = []
         for availability in response.availabilities or []:
@@ -202,13 +215,14 @@ class SquareGateway:
     ) -> Booking:
         """Book a slot for a customer.
 
-        The idempotency key is derived from the customer, time and service, so a retried
-        call (for example an agent repeating a tool call) cannot create a second booking.
+        Each request gets a fresh idempotency key, which the SDK reuses for its own retries
+        of that request. A key derived from the client, time and service would make Square
+        replay an earlier response: after a cancellation, rebooking the same time would
+        "succeed" with the cancelled booking. Repeated requests are handled by
+        `booking.book` instead, which returns a booking the client already holds.
         """
         start_at = to_square_time(slot.start_at)
-        key = uuid.uuid5(
-            _BOOKING_NAMESPACE, f"{customer_id}|{start_at}|{slot.service_variation_id}"
-        )
+        key = uuid.uuid4()
         booking: dict[str, Any] = {
             "location_id": self.location_id,
             "start_at": start_at,
@@ -226,7 +240,62 @@ class SquareGateway:
         try:
             response = self._client.bookings.create(booking=booking, idempotency_key=str(key))
         except ApiError as error:
-            raise SquareError(_error_message(error)) from error
+            raise _square_error(error) from error
+        return self._booking_from_square(response.booking)
+
+    def list_customer_bookings(
+        self, customer_id: str, start: datetime, end: datetime
+    ) -> list[Booking]:
+        """A client's bookings at this location starting in [start, end), any status.
+
+        Square limits the range to 31 days.
+        """
+        if end - start > MAX_SEARCH_WINDOW:
+            raise ValueError("booking search is limited to 31 days")
+        try:
+            pager = self._client.bookings.list(
+                customer_id=customer_id,
+                location_id=self.location_id,
+                start_at_min=to_square_time(start),
+                start_at_max=to_square_time(end),
+            )
+            return [self._booking_from_square(b) for b in pager]
+        except ApiError as error:
+            raise _square_error(error) from error
+
+    def cancel_booking(self, booking: Booking) -> Booking:
+        key = uuid.uuid5(_BOOKING_NAMESPACE, f"cancel|{booking.id}|{booking.version}")
+        try:
+            response = self._client.bookings.cancel(
+                booking_id=booking.id,
+                booking_version=booking.version,
+                idempotency_key=str(key),
+            )
+        except ApiError as error:
+            raise _square_error(error) from error
+        return self._booking_from_square(response.booking)
+
+    def reschedule_booking(self, booking: Booking, slot: Slot) -> Booking:
+        """Move a booking to another open slot for the same service."""
+        start_at = to_square_time(slot.start_at)
+        key = uuid.uuid5(_BOOKING_NAMESPACE, f"move|{booking.id}|{booking.version}|{start_at}")
+        update: dict[str, Any] = {
+            "version": booking.version,
+            "start_at": start_at,
+            "appointment_segments": [
+                {
+                    "team_member_id": slot.team_member_id,
+                    "service_variation_id": slot.service_variation_id,
+                    "service_variation_version": slot.service_variation_version,
+                }
+            ],
+        }
+        try:
+            response = self._client.bookings.update(
+                booking_id=booking.id, booking=update, idempotency_key=str(key)
+            )
+        except ApiError as error:
+            raise _square_error(error) from error
         return self._booking_from_square(response.booking)
 
     @staticmethod
@@ -234,10 +303,12 @@ class SquareGateway:
         segment = (booking.appointment_segments or [None])[0]
         return Booking(
             id=booking.id,
+            version=booking.version,
             status=booking.status,
             start_at=from_square_time(booking.start_at),
             customer_id=booking.customer_id,
             service_variation_id=segment.service_variation_id if segment else None,
+            service_variation_version=segment.service_variation_version if segment else None,
             team_member_id=segment.team_member_id if segment else None,
             duration_minutes=segment.duration_minutes if segment else None,
         )
@@ -249,7 +320,7 @@ class SquareGateway:
                 limit=1,
             )
         except ApiError as error:
-            raise SquareError(_error_message(error)) from error
+            raise _square_error(error) from error
         customers = response.customers or []
         return self._customer_from_square(customers[0]) if customers else None
 
@@ -265,7 +336,7 @@ class SquareGateway:
                 **{k: v for k, v in names.items() if v},
             )
         except ApiError as error:
-            raise SquareError(_error_message(error)) from error
+            raise _square_error(error) from error
         return self._customer_from_square(response.customer)
 
     @staticmethod

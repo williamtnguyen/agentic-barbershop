@@ -21,10 +21,16 @@ def test_agent_has_front_desk_tools_and_dated_prompt(settings, fake_square, cloc
 
     assert sorted(agent.tool_names) == [
         "book_appointment",
+        "cancel_booking",
+        "find_my_bookings",
         "find_open_slots",
         "list_services",
         "lookup_client",
+        "reschedule_booking",
     ]
+    assert "need both the phone number it's under and the booking reference" in (
+        agent.system_prompt
+    )
     assert "Test Shop" in agent.system_prompt
     assert "Wednesday, November 18, 2026" in agent.system_prompt
     assert "America/Los_Angeles" in agent.system_prompt

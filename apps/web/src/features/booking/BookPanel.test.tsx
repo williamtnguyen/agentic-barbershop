@@ -23,7 +23,8 @@ function mockApi(overrides: Partial<Record<"services" | "days" | "times" | "book
     book: () => ({
       status: 201,
       body: {
-        booking_id: "BK_1",
+        booking_id: "bk1a2b3c7kq2xd",
+        reference: "7KQ2XD",
         service: "Clipper Cut",
         start: "2026-11-19T12:00",
         when: "Thursday, November 19 at 12:00 PM",
@@ -145,9 +146,22 @@ describe("BookPanel", () => {
     await user.type(screen.getByLabelText("Mobile number"), "4085550123");
     await user.click(screen.getByRole("button", { name: /^Book Thursday/ }));
 
-    await user.click(await screen.findByRole("button", { name: "Book another appointment" }));
+    expect(await screen.findByText("#7KQ2XD")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Book another appointment" }));
 
     expect(screen.getByRole("radio", { name: /Clipper Cut/ })).toHaveAttribute("aria-checked", "false");
     expect(screen.queryByText(/^Time on/)).not.toBeInTheDocument();
+  });
+
+  it("opens change or cancel, and comes back", async () => {
+    mockApi();
+    render(<BookPanel />);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Change or cancel" }));
+    expect(screen.getByLabelText("Booking reference")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Book an appointment" }));
+    expect(await screen.findByRole("radio", { name: /Clipper Cut/ })).toBeInTheDocument();
   });
 });

@@ -90,7 +90,7 @@ def test_chat_endpoint_drives_a_real_agent(fake_square, clock, settings, scripte
         )
 
     client = TestClient(create_app(ConversationStore(factory)))
-    response = client.post("/chat", json={"message": "prices?", "phone": "4085550123"})
+    response = client.post("/chat", json={"message": "prices?"})
 
     assert response.status_code == 200
     assert response.json()["reply"] == "Full Service $40, Clipper Cut $30, Beard Trim $10."

@@ -66,11 +66,11 @@ def test_separate_conversations_get_separate_agents(client, agents):
     assert [a.messages for a in agents] == [["a"], ["b"]]
 
 
-def test_phone_is_normalized_and_bound_at_start(client, agents):
-    client.post("/chat", json={"message": "hi", "conversation_id": "c", "phone": "(408) 555-0123"})
-    client.post("/chat", json={"message": "again", "conversation_id": "c", "phone": "4085550199"})
-    assert len(agents) == 1
-    assert agents[0].phone == "+14085550123"
+def test_web_chat_never_trusts_a_typed_phone_number(client, agents):
+    # Anyone can call /chat, so a phone in the request must not make the agent treat the
+    # caller as that client (it could then see or cancel their bookings).
+    client.post("/chat", json={"message": "hi", "conversation_id": "c", "phone": "4085550123"})
+    assert agents[0].phone is None
 
 
 @pytest.mark.parametrize(
@@ -79,7 +79,6 @@ def test_phone_is_normalized_and_bound_at_start(client, agents):
         {"message": ""},
         {"message": "   "},
         {"message": "x" * 2001},
-        {"message": "hi", "phone": "555"},
         {"message": "hi", "conversation_id": ""},
     ],
 )

@@ -58,21 +58,35 @@ def test_book_appointment_creates_client_and_booking(tools, fake_square):
 
     assert result == {
         "booked": True,
-        "booking_id": "BK_1",
+        "reference": fake_square.bookings[0].reference,
         "service": "Clipper Cut",
         "when": "Thu Nov 19, 12:00 PM",
         "client": "Sam",
     }
-    assert tools["lookup_client"]("408-555-0123") == {"found": True, "name": "Sam"}
+    assert len(result["reference"]) == 6
+    # Web chat can't prove who's typing, so it doesn't reveal whose number this is.
+    assert tools["lookup_client"]("408-555-0123") == {"found": True}
     remaining = tools["find_open_slots"]("Clipper Cut", "2026-11-19")["slots"]
     assert remaining[0]["start"] == "2026-11-19T13:00"
 
 
-def test_repeated_booking_call_does_not_double_book(tools, fake_square):
+def test_repeated_booking_call_returns_the_same_booking(tools, fake_square):
     args = ("Clipper Cut", "2026-11-19T12:00", "4085550123")
-    tools["book_appointment"](*args, first_name="Sam")
-    tools["book_appointment"](*args)
+    first = tools["book_appointment"](*args, first_name="Sam")
+    again = tools["book_appointment"](*args)
+    assert again == first
     assert len(fake_square.bookings) == 1
+
+
+def test_rebooking_a_cancelled_time_makes_a_new_booking(tools, fake_square):
+    args = ("Clipper Cut", "2026-11-19T12:00", "4085550123")
+    first = tools["book_appointment"](*args, first_name="Sam")
+    tools["cancel_booking"](first["reference"], phone="4085550123")
+
+    again = tools["book_appointment"](*args)
+
+    assert again["booked"] and again["reference"] != first["reference"]
+    assert [b.is_active for b in fake_square.bookings] == [False, True]
 
 
 @pytest.mark.parametrize("start", ["2026-11-20T12:00", "2026-11-19T12:10", "tomorrow at noon"])
@@ -83,3 +97,101 @@ def test_book_appointment_rejects_times_that_are_not_open(tools, start):
 
 def test_lookup_unknown_client(tools):
     assert tools["lookup_client"]("4085550199") == {"found": False}
+
+
+# --- managing bookings --------------------------------------------------------
+
+PHONE = "4085550123"
+
+
+@pytest.fixture
+def booked(tools):
+    return tools["book_appointment"]("Clipper Cut", "2026-11-19T12:00", PHONE, first_name="Sam")
+
+
+@pytest.fixture
+def sms_tools(fake_square, clock):
+    """Tools for a channel that has verified the client's number (SMS)."""
+    return {t.tool_name: t for t in build_tools(fake_square, clock=clock, verified_phone=PHONE)}
+
+
+def test_web_lookup_needs_phone_and_reference(tools, booked):
+    assert "reference" in tools["find_my_bookings"](phone=PHONE)["error"]
+    assert "phone" in tools["find_my_bookings"](reference=booked["reference"])["error"]
+    assert "No upcoming booking" in tools["find_my_bookings"]("4085550199", "ABC123")["error"]
+
+    found = tools["find_my_bookings"](PHONE, "#" + booked["reference"].lower())
+    assert found == {
+        "bookings": [
+            {
+                "reference": booked["reference"],
+                "service": "Clipper Cut",
+                "start": "2026-11-19T12:00",
+                "when": "Thu Nov 19, 12:00 PM",
+            }
+        ]
+    }
+
+
+def test_web_cancel_with_someone_elses_number_does_nothing(tools, booked, fake_square):
+    result = tools["cancel_booking"](booked["reference"], phone="4085550199")
+    assert "No upcoming booking" in result["error"]
+    assert fake_square.bookings[0].is_active
+
+
+def test_cancel_frees_the_time(tools, booked, fake_square):
+    result = tools["cancel_booking"](booked["reference"], phone=PHONE)
+
+    assert result["cancelled"] is True
+    assert not fake_square.bookings[0].is_active
+    slots = tools["find_open_slots"]("Clipper Cut", "2026-11-19")["slots"]
+    assert slots[0]["start"] == "2026-11-19T12:00"
+    assert "No upcoming booking" in tools["find_my_bookings"](PHONE, booked["reference"])["error"]
+
+
+def test_reschedule_moves_the_booking(tools, booked, fake_square):
+    result = tools["reschedule_booking"](booked["reference"], "2026-11-21T10:00", phone=PHONE)
+
+    assert result == {
+        "rescheduled": True,
+        "reference": booked["reference"],
+        "service": "Clipper Cut",
+        "start": "2026-11-21T10:00",
+        "when": "Sat Nov 21, 10:00 AM",
+    }
+    assert len(fake_square.bookings) == 1
+    thursday = tools["find_open_slots"]("Clipper Cut", "2026-11-19")["slots"]
+    assert thursday[0]["start"] == "2026-11-19T12:00"
+
+
+@pytest.mark.parametrize(
+    ("new_start", "message"),
+    [
+        ("2026-11-20T12:00", "isn't open"),  # closed Friday
+        ("2026-11-19T12:00", "already at that time"),
+        ("Saturday morning", "YYYY-MM-DDTHH:MM"),
+    ],
+)
+def test_reschedule_errors(tools, booked, new_start, message):
+    result = tools["reschedule_booking"](booked["reference"], new_start, phone=PHONE)
+    assert message in result["error"]
+
+
+def test_sms_client_sees_all_their_bookings_without_a_reference(sms_tools, fake_square):
+    sms_tools["book_appointment"]("Beard Trim", "2026-11-21T10:00", "ignored", first_name="Sam")
+    sms_tools["book_appointment"]("Clipper Cut", "2026-11-19T12:00", "ignored")
+
+    bookings = sms_tools["find_my_bookings"]()["bookings"]
+
+    assert [b["start"] for b in bookings] == ["2026-11-19T12:00", "2026-11-21T10:00"]
+    assert fake_square.find_customer_by_phone(PHONE).given_name == "Sam"
+    assert sms_tools["lookup_client"](PHONE) == {"found": True, "name": "Sam"}
+
+
+def test_sms_tools_ignore_a_different_typed_number(sms_tools, tools, fake_square):
+    other = tools["book_appointment"](
+        "Clipper Cut", "2026-11-19T12:00", "4085550199", first_name="Jo"
+    )
+    result = sms_tools["cancel_booking"](other["reference"], phone="4085550199")
+    assert "No upcoming booking" in result["error"]
+    assert fake_square.bookings[0].is_active

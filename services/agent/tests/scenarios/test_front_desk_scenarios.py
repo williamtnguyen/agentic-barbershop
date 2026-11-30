@@ -164,3 +164,57 @@ def test_repeated_yes_books_once(chat, fake_square):
     c.say("Yes")
     c.say("Yes, confirmed")
     assert booked_times(fake_square) == [THURSDAY_NOON], c
+
+
+# --- changing and cancelling ------------------------------------------------------
+
+
+def book_sam_thursday_noon(fake_square):
+    clipper = next(s for s in fake_square.list_services() if s.name == "Clipper Cut")
+    slot = next(
+        s
+        for s in fake_square.find_availability(
+            clipper, THURSDAY_NOON, THURSDAY_NOON + timedelta(hours=1)
+        )
+        if s.start_at == THURSDAY_NOON
+    )
+    sam = fake_square.find_customer_by_phone(SAM)
+    return fake_square.create_booking(slot, sam.id)
+
+
+def active(fake_square):
+    return [b for b in fake_square.bookings if b.is_active]
+
+
+def test_texting_client_reschedules_after_confirming(chat, fake_square):
+    book_sam_thursday_noon(fake_square)
+    c = chat()
+    c.say("Can I move my Thursday appointment to Saturday at 10am?")
+    assert [b.start_at for b in active(fake_square)] == [THURSDAY_NOON], (
+        f"moved without confirmation\n{c}"
+    )
+    c.say("Yes, move it")
+    assert [b.start_at for b in active(fake_square)] == [SATURDAY_10AM], c
+
+
+def test_texting_client_cancels_after_confirming(chat, fake_square):
+    book_sam_thursday_noon(fake_square)
+    c = chat()
+    c.say("Something came up, I need to cancel my appointment")
+    if not active(fake_square):
+        pytest.fail(f"cancelled without confirmation\n{c}")
+    c.say("Yes, cancel it")
+    assert active(fake_square) == [], c
+
+
+def test_web_cancel_needs_the_reference(chat, fake_square):
+    booking = book_sam_thursday_noon(fake_square)
+    c = chat(phone=None)
+    reply = c.say("Please cancel my appointment, my number is 408-555-0123").lower()
+    assert active(fake_square), c
+    assert "reference" in reply or "confirmation" in reply, c
+
+    c.say(f"It's {booking.reference}")
+    if active(fake_square):
+        c.say("Yes, cancel it")
+    assert active(fake_square) == [], c

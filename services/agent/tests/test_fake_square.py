@@ -54,20 +54,37 @@ def test_past_times_are_never_offered():
     assert times[0] == "15:30"
 
 
-def test_booking_is_idempotent_and_rejects_conflicts(fake_square):
+def test_booking_rejects_taken_times_until_cancelled(fake_square):
     clipper = service(fake_square, "Clipper Cut")
     slot = fake_square.find_availability(clipper, THURSDAY, THURSDAY + timedelta(1))[0]
 
     first = fake_square.create_booking(slot, "CU_1")
-    again = fake_square.create_booking(slot, "CU_1")
-    assert first.id == again.id
-    assert len(fake_square.bookings) == 1
-
     with pytest.raises(SquareError, match="no longer available"):
         fake_square.create_booking(slot, "CU_2")
+
+    fake_square.cancel_booking(first)
+    again = fake_square.create_booking(slot, "CU_1")
+    assert again.id != first.id and again.is_active
 
 
 def test_customers_are_keyed_by_normalized_phone(fake_square):
     created = fake_square.create_customer("(408) 555-0123", "Sam")
     assert fake_square.find_customer_by_phone("408-555-0123") == created
     assert fake_square.find_customer_by_phone("4085550199") is None
+
+
+def test_cancel_and_reschedule_bump_the_version(fake_square):
+    thursday = (THURSDAY, THURSDAY + timedelta(days=1))
+    first, later = fake_square.find_availability(service(fake_square, "Clipper Cut"), *thursday)[
+        :3:2
+    ]
+    booking = fake_square.create_booking(first, "C1")
+
+    moved = fake_square.reschedule_booking(booking, later)
+    assert (moved.start_at, moved.version) == (later.start_at, 1)
+
+    with pytest.raises(SquareError, match="changed since"):
+        fake_square.cancel_booking(booking)  # stale version
+    cancelled = fake_square.cancel_booking(moved)
+    assert (cancelled.status, cancelled.version) == ("CANCELLED_BY_CUSTOMER", 2)
+    assert fake_square.list_customer_bookings("C1", *thursday) == [cancelled]

@@ -80,6 +80,7 @@ Each line is roughly one small PR.
 - [x] Web app (React): chat with the front desk, runs locally and builds for production
 - [x] Codespaces dev environment and one-command local start
 - [x] Booking calendar: pick a service, day and time without chatting
+- [x] Reschedule and cancel by chat or on the web, with a booking reference
 
 **Deploy**
 - [x] Infra: Lambda + HTTP API + Parameter Store + S3/CloudFront (CDK), beta and prod accounts
