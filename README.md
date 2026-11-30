@@ -56,7 +56,7 @@ Square as needed), then replies through the Twilio API. Twilio gives a webhook o
 | Path | What | Status |
 |---|---|---|
 | `services/agent/` | Python service: FastAPI app, Strands agents, Square/Twilio integrations | skeleton |
-| `apps/web/` | React web app (Vite + TypeScript + Tailwind + shadcn/ui): chat now; consult page and site later | chat |
+| `apps/web/` | React web app (Vite + TypeScript + Tailwind + shadcn/ui): Book, Chat and Consult tabs; owner page at `/#admin` | built |
 | `infra/` | AWS CDK (TypeScript): API on Lambda, web app on S3 + CloudFront, per account (beta, prod). See [infra/README.md](infra/README.md) | deployable |
 
 ## Stack
@@ -101,9 +101,10 @@ Each line is roughly one small PR.
 - [ ] Smart lock: a door code per booking sent by text, unlock from the admin area
 
 **Consultation**
-- [ ] Client profile memory
-- [ ] Consultation agent v2 (Claude vision + measurements + barber playbook)
-- [ ] Consult page: live face overlay, recommendation straight into booking
+- [x] Face analysis: live face guide in the browser, per-region face profile and hairline from measurements only
+- [ ] Style catalog (base cuts + side treatments) and researched, cited styling principles; scoring
+- [ ] Consultation agent: photo (opt-out) + profile + catalog, recommendations straight into booking with barber notes
+- [ ] Client profile memory; feedback after the cut ("clients with a similar face loved this")
 
 **Later:** payments ledger and reminders, dashboard, try-on images, full site and portfolio
 

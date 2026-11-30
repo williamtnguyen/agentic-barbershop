@@ -11,6 +11,7 @@ from agent_service import __version__
 from agent_service.admin_api import router as admin_router
 from agent_service.booking import Clock, utc_now
 from agent_service.booking_api import router as booking_router
+from agent_service.consult_api import router as consult_router
 from agent_service.conversations import (
     ConversationStore,
     build_conversation_store,
@@ -85,6 +86,7 @@ def create_app(
 
     app.include_router(booking_router)
     app.include_router(admin_router)
+    app.include_router(consult_router)
 
     @app.get("/", include_in_schema=False)
     def root(request: Request) -> RedirectResponse:
