@@ -23,6 +23,7 @@ start, named after the setting it sets. They override the stack's defaults
 | `/agentic-barbershop/SQUARE_LOCATION_ID` | String | Only if the Square account has several locations |
 | `/agentic-barbershop/BUSINESS_NAME` | String | Recommended |
 | `/agentic-barbershop/BUSINESS_TIMEZONE` | String | If not `America/Los_Angeles` |
+| `/agentic-barbershop/ADMIN_PASSWORD` | SecureString | For the owner's page at `/#admin` (12+ characters) |
 
 In a codespace that already has the sandbox token as a Codespaces secret, nothing needs
 pasting:

@@ -7,12 +7,14 @@ from square.core.api_error import ApiError
 from square.types.appointment_segment import AppointmentSegment
 from square.types.availability import Availability
 from square.types.booking import Booking as SquareBooking
+from square.types.bulk_retrieve_customers_response import BulkRetrieveCustomersResponse
 from square.types.cancel_booking_response import CancelBookingResponse
 from square.types.catalog_item import CatalogItem
 from square.types.catalog_item_variation import CatalogItemVariation
 from square.types.catalog_object import CatalogObject_Item, CatalogObject_ItemVariation
 from square.types.create_booking_response import CreateBookingResponse
 from square.types.customer import Customer as SquareCustomer
+from square.types.get_customer_response import GetCustomerResponse
 from square.types.list_locations_response import ListLocationsResponse
 from square.types.location import Location
 from square.types.money import Money
@@ -407,3 +409,42 @@ def test_square_errors_say_whether_square_refused(status_code, rejected):
     with pytest.raises(SquareError) as raised:
         gateway.cancel_booking(booking)
     assert raised.value.rejected is rejected
+
+
+def test_list_bookings_covers_the_whole_location():
+    gateway, client = make_gateway()
+    client.bookings.list.return_value = iter([square_booking()])
+    start = datetime(2026, 11, 18, 12, tzinfo=LA)
+
+    gateway.list_bookings(start, start + timedelta(days=7))
+
+    kwargs = client.bookings.list.call_args.kwargs
+    assert "customer_id" not in kwargs
+    assert kwargs["location_id"] == LOCATION
+
+
+def test_get_customers_batches_by_100_and_skips_missing():
+    gateway, client = make_gateway()
+
+    def bulk(customer_ids):
+        return BulkRetrieveCustomersResponse(
+            responses={
+                i: GetCustomerResponse(
+                    customer=None if i == "C7" else SquareCustomer(id=i, given_name=f"N{i}")
+                )
+                for i in customer_ids
+            }
+        )
+
+    client.customers.bulk_retrieve_customers.side_effect = bulk
+    ids = [f"C{i}" for i in range(150)] + ["C1"]
+
+    found = gateway.get_customers(ids)
+
+    sizes = [
+        len(c.kwargs["customer_ids"])
+        for c in client.customers.bulk_retrieve_customers.call_args_list
+    ]
+    assert sizes == [100, 50]
+    assert len(found) == 149 and "C7" not in found
+    assert found["C1"].given_name == "NC1"

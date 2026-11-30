@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     anthropic_model_id: str = "claude-sonnet-5-5"
 
+    # Admin page (/#admin): the owner's password, 12+ characters. Empty turns admin off.
+    admin_password: str = ""
+
     @field_validator("bedrock_model_id")
     @classmethod
     def _default_when_blank(cls, value: str) -> str:

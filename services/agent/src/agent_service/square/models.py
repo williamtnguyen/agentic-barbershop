@@ -62,6 +62,7 @@ class Booking(BaseModel):
     service_variation_version: int | None = None
     team_member_id: str | None = None
     duration_minutes: int | None = None
+    customer_note: str | None = None
 
     @property
     def reference(self) -> str:

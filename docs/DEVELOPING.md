@@ -28,10 +28,11 @@ scripts/dev.sh
 
 | Setup | What works | What doesn't |
 |---|---|---|
-| **Nothing configured** (default) | **Book** tab end to end against the practice shop (open Thursday 12–7, Saturday 10–4; bookings reset when the server restarts). All automated tests: `uv run pytest` and `cd apps/web && npm test`. API docs at `:8000/docs`. | **Chat** tab loads, but every message shows "The front desk didn't answer", because there's no AI model. |
+| **Nothing configured** (default) | **Book** tab end to end against the practice shop, including **Change or cancel** (open Thursday 12–7, Saturday 10–4; bookings reset when the server restarts). All automated tests: `uv run pytest` and `cd apps/web && npm test`. API docs at `:8000/docs`. | **Chat** tab loads, but every message shows "The front desk didn't answer", because there's no AI model. |
 | **+ model access** (section 5) | Chat replies from Claude, booking into the practice shop. Real-model scenario tests: `uv run pytest -m scenario -v`. Terminal chat: `uv run --package agent-service python -m agent_service.chat --phone 4085550123`. | Real services and calendar (still the practice shop). |
 | **+ Square sandbox** (section 6) | Both tabs use your Square sandbox: its services, hours and bookings, visible in the sandbox Square Dashboard. Read-only check: `uv run --package agent-service python -m agent_service.square.smoke`. | |
-| **Not built yet** | | Texting, deployed site, admin area, door lock, payments, consultation. |
+| **+ `ADMIN_PASSWORD`** | The owner's page at `/#admin` on the web app: day schedule from the practice shop or Square, and (with model access) the booking assistant: "book Marcus 408-555-0142 beard trim Saturday 10am", "move Sam's Thursday to 2pm", "cancel Jo's 3pm". | |
+| **Not built yet** | | Texting, deployed site, approvals, door lock, payments, consultation. |
 
 ## 4. Where keys go
 
@@ -58,6 +59,7 @@ sees new or changed secrets after you stop and restart it.
 | `BEDROCK_MODEL_ID` | Optional; default `global.anthropic.claude-sonnet-4-6` (Claude Sonnet 4.6) | Bedrock console → **Model catalog** |
 | `ANTHROPIC_API_KEY` | Claude without AWS | <https://console.anthropic.com> → API keys |
 | `BUSINESS_NAME`, `VITE_BUSINESS_NAME` | Shop name the agent and web app show | Your choice |
+| `ADMIN_PASSWORD` | Owner's sign-in for the admin page (`/#admin`), 12+ characters. Empty turns admin off | Your choice; a passphrase from your password manager |
 
 Deployed, these live in SSM Parameter Store in each AWS account ([AWS.md](AWS.md)); `.env`
 and Codespaces secrets are for development only.

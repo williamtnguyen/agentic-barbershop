@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 
-import { ChatError, sendChat } from "@/lib/api";
+import { type ChatReply, ChatError, sendChat } from "@/lib/api";
 
 export interface Message {
   id: number;
@@ -12,10 +12,11 @@ export interface Message {
 export const GREETING =
   "Hey! I can book you in or answer questions about cuts, prices and hours. What do you need?";
 
-const greeting = (): Message => ({ id: 0, from: "desk", text: GREETING, at: new Date() });
+type Send = (message: string, conversationId?: string) => Promise<ChatReply>;
 
-/** Conversation state for one chat with the front desk. */
-export function useChat() {
+/** Conversation state for one chat: the front desk by default, or another assistant. */
+export function useChat({ send: sendMessage = sendChat, greetingText = GREETING }: { send?: Send; greetingText?: string } = {}) {
+  const greeting = (): Message => ({ id: 0, from: "desk", text: greetingText, at: new Date() });
   const [messages, setMessages] = useState<Message[]>(() => [greeting()]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +31,7 @@ export function useChat() {
     setPending(true);
     setError(null);
     try {
-      const { conversationId: id, reply } = await sendChat(text, conversationId.current);
+      const { conversationId: id, reply } = await sendMessage(text, conversationId.current);
       if (gen !== generation.current) return;
       conversationId.current = id;
       lastFailed.current = null;
@@ -45,6 +46,7 @@ export function useChat() {
     } finally {
       if (gen === generation.current) setPending(false);
     }
+    // sendMessage is fixed for the life of the chat.
   }, []);
 
   const send = useCallback(
@@ -71,6 +73,7 @@ export function useChat() {
     setPending(false);
     setError(null);
     setMessages([greeting()]);
+    // greeting only depends on greetingText, which is fixed for the life of the chat.
   }, []);
 
   return { messages, pending, error, send, retry, reset };

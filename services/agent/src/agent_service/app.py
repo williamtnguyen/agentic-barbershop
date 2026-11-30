@@ -8,9 +8,14 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field, field_validator
 
 from agent_service import __version__
+from agent_service.admin_api import router as admin_router
 from agent_service.booking import Clock, utc_now
 from agent_service.booking_api import router as booking_router
-from agent_service.conversations import ConversationStore, build_conversation_store
+from agent_service.conversations import (
+    ConversationStore,
+    build_conversation_store,
+    build_owner_store,
+)
 from agent_service.settings import get_settings
 from agent_service.square.backend import BookingBackend
 from agent_service.wiring import build_backend
@@ -41,6 +46,8 @@ def create_app(
     store: ConversationStore | None = None,
     backend: BookingBackend | None = None,
     clock: Clock = utc_now,
+    owner_store: ConversationStore | None = None,
+    admin_password: str | None = None,
 ) -> FastAPI:
     """Build the app. Anything not passed in is built from settings on first use.
 
@@ -59,12 +66,25 @@ def create_app(
 
     app.state.get_backend = get_backend
 
+    def get_owner_store() -> ConversationStore:
+        if owner_store is not None:
+            return owner_store
+        if getattr(app.state, "owner_store", None) is None:
+            app.state.owner_store = build_owner_store(get_settings(), get_backend())
+        return app.state.owner_store
+
+    app.state.get_owner_store = get_owner_store
+    app.state.get_admin_password = lambda: (
+        admin_password if admin_password is not None else get_settings().admin_password
+    )
+
     def get_store(request: Request) -> ConversationStore:
         if request.app.state.store is None:
             request.app.state.store = build_conversation_store(get_settings(), get_backend())
         return request.app.state.store
 
     app.include_router(booking_router)
+    app.include_router(admin_router)
 
     @app.get("/", include_in_schema=False)
     def root(request: Request) -> RedirectResponse:
