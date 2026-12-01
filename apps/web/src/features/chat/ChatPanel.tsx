@@ -165,14 +165,14 @@ export function ChatPanel({
             onKeyDown={onKeyDown}
             maxLength={2000}
             placeholder={voice.placeholder}
-            className="max-h-36 min-h-11 resize-none rounded-xl py-2.5 pr-12"
+            className="max-h-36 min-h-11 resize-none rounded-xl py-2.5 pr-12 pointer-coarse:min-h-12 pointer-coarse:pr-14"
           />
           <Button
             type="submit"
             size="icon"
             aria-label="Send"
             disabled={!draft.trim() || pending}
-            className="absolute right-1.5 bottom-1.5 size-8 rounded-lg"
+            className="absolute right-1.5 bottom-1.5 size-8 rounded-lg pointer-coarse:size-9"
           >
             <ArrowUp />
           </Button>

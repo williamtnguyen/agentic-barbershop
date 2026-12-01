@@ -2,6 +2,7 @@ import { CalendarDays, LogOut, MessageCircle, RotateCcw } from "lucide-react";
 import { type FormEvent, useCallback, useRef, useState } from "react";
 
 import { DeskAvatar } from "@/components/brand";
+import { SHELL } from "@/components/shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -26,8 +27,6 @@ const OWNER_VOICE = {
   quickReplies: ["What's on today?", "Who's in tomorrow?", "What's open this Saturday?"],
 };
 
-const shell =
-  "relative h-dvh w-full gap-0 overflow-hidden rounded-none border-0 py-0 shadow-none sm:h-[min(52rem,calc(100dvh-3rem))] sm:max-w-xl sm:rounded-xl sm:border sm:shadow-sm";
 
 function SignIn({ onSignedIn }: { onSignedIn: (session: AdminSession) => void }) {
   const [password, setPassword] = useState("");
@@ -114,12 +113,12 @@ function Signed({ session, onSignOut }: { session: AdminSession; onSignOut: (exp
               disabled={!chatStarted}
             >
               <RotateCcw />
-              New chat
+              <span className="max-[400px]:sr-only">New chat</span>
             </Button>
           )}
           <Button variant="ghost" size="sm" onClick={() => onSignOut()}>
             <LogOut />
-            Sign out
+            <span className="max-[400px]:sr-only">Sign out</span>
           </Button>
         </div>
         <TabsList className="mt-3 w-full">
@@ -163,7 +162,7 @@ export default function AdminApp() {
 
   return (
     <div className="flex min-h-dvh justify-center bg-muted/50 sm:items-center sm:p-6">
-      <Card className={shell}>
+      <Card className={SHELL}>
         {session ? (
           <Signed session={session} onSignOut={signOut} />
         ) : (
