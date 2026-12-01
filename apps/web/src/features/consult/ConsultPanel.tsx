@@ -1,0 +1,285 @@
+import { Camera, Check, ClipboardCopy, RotateCcw, ScanFace } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { messageOf, Notice } from "@/features/booking/shared";
+import { type FaceProfile, type FaceProfileRequest, getFaceProfile } from "@/lib/api";
+import { cn } from "@/lib/utils";
+
+import type { Analyzer, Capture, FrameState } from "./analyzer";
+import type { Landmarks } from "./geometry";
+import { HOLD_STILL } from "./quality";
+
+type Step = "intro" | "starting" | "live" | "measuring" | "result" | "error";
+
+const REGION_LABELS: [string, string][] = [
+  ["forehead", "Forehead"],
+  ["cheekbones", "Cheekbones"],
+  ["jaw_width", "Jaw width"],
+  ["jaw_line", "Jaw line"],
+  ["chin", "Chin"],
+  ["length", "Face length"],
+  ["lower_face", "Lower face"],
+  ["hairline", "Hairline"],
+  ["temples", "Temples"],
+];
+
+export function toRequest(capture: Capture): FaceProfileRequest {
+  const m = capture.measurements;
+  return {
+    length_to_cheek_width: m.lengthToCheekWidth,
+    forehead_to_cheek_width: m.foreheadToCheekWidth,
+    jaw_to_cheek_width: m.jawToCheekWidth,
+    chin_to_jaw_width: m.chinToJawWidth,
+    temple_to_cheek_width: m.templeToCheekWidth,
+    jaw_angle_deg: m.jawAngleDeg,
+    chin_length_to_face_length: m.chinLengthToFaceLength,
+    lower_to_middle_third: m.lowerToMiddleThird,
+    hairline: capture.hairline
+      ? {
+          upper_third_of_face: capture.hairline.upperThirdOfFace,
+          temple_recession: capture.hairline.templeRecession,
+        }
+      : null,
+    hairline_hidden: capture.hairlineHidden,
+  };
+}
+
+function cameraError(error: unknown) {
+  const name = error instanceof DOMException ? error.name : "";
+  if (name === "NotAllowedError") return "Camera access is off. Allow the camera for this site in your browser, then try again.";
+  if (name === "NotFoundError") return "No camera found on this device.";
+  if (name === "NotReadableError") return "Another app is using the camera. Close it and try again.";
+  return "Face tracking couldn't start. Check your connection and try again.";
+}
+
+/** Draws the face outline: amber while adjusting, green when the frame is good. */
+function drawOverlay(
+  canvas: HTMLCanvasElement,
+  landmarks: Landmarks | null,
+  ok: boolean,
+  oval: { start: number; end: number }[],
+) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!landmarks) return;
+  ctx.lineWidth = Math.max(2, canvas.width / 240);
+  ctx.strokeStyle = ok ? "rgb(34 197 94)" : "rgb(245 158 11)";
+  ctx.beginPath();
+  for (const { start, end } of oval) {
+    ctx.moveTo(landmarks[start].x * canvas.width, landmarks[start].y * canvas.height);
+    ctx.lineTo(landmarks[end].x * canvas.width, landmarks[end].y * canvas.height);
+  }
+  ctx.stroke();
+}
+
+export function ConsultPanel() {
+  const [step, setStep] = useState<Step>("intro");
+  const [nudge, setNudge] = useState("");
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [capture, setCapture] = useState<Capture | null>(null);
+  const [profile, setProfile] = useState<FaceProfile | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const video = useRef<HTMLVideoElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const stream = useRef<MediaStream | null>(null);
+  const analyzer = useRef<Analyzer | null>(null);
+
+  const stopCamera = useCallback(() => {
+    analyzer.current?.stop();
+    stream.current?.getTracks().forEach((t) => t.stop());
+    stream.current = null;
+  }, []);
+
+  useEffect(
+    () => () => {
+      stopCamera();
+      analyzer.current?.close();
+    },
+    [stopCamera],
+  );
+
+  async function start() {
+    setStep("starting");
+    setError(null);
+    setProfile(null);
+    try {
+      const [{ createAnalyzer, FACE_OVAL }, media] = await Promise.all([
+        import("./analyzer"),
+        navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 960 } },
+          audio: false,
+        }),
+      ]);
+      stream.current = media;
+      analyzer.current ??= await createAnalyzer();
+      const el = video.current!;
+      el.srcObject = media;
+      await el.play();
+      if (canvas.current) {
+        canvas.current.width = el.videoWidth;
+        canvas.current.height = el.videoHeight;
+      }
+      setStep("live");
+      let lastNudge = "";
+      analyzer.current.start(
+        el,
+        (state: FrameState) => {
+          if (canvas.current) drawOverlay(canvas.current, state.landmarks, state.check.ok, FACE_OVAL);
+          if (state.check.nudge !== lastNudge) setNudge((lastNudge = state.check.nudge));
+          setProgress(Math.round(state.progress * 10) / 10);
+        },
+        (done) => void finish(done),
+      );
+    } catch (err) {
+      stopCamera();
+      setError(cameraError(err));
+      setStep("error");
+    }
+  }
+
+  async function finish(done: Capture) {
+    stopCamera();
+    setCapture(done);
+    setStep("measuring");
+    try {
+      setProfile(await getFaceProfile(toRequest(done)));
+      setStep("result");
+    } catch (err) {
+      setError(messageOf(err));
+      setStep("error");
+    }
+  }
+
+  async function copyMeasurements() {
+    if (!capture) return;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(toRequest(capture), null, 2));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError("Couldn't copy. Your browser blocked the clipboard.");
+    }
+  }
+
+  const showCamera = step === "starting" || step === "live";
+  const steady = nudge === HOLD_STILL;
+
+  return (
+    <div className="space-y-5 px-4 py-5">
+      {step === "intro" && (
+        <div className="space-y-4">
+          <div className="flex items-start gap-3">
+            <ScanFace className="mt-0.5 size-6 shrink-0 text-primary" aria-hidden />
+            <div>
+              <h2 className="font-semibold">Find your face shape</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Look at your camera for a second and we'll read your face shape, forehead to chin. It runs on
+                your device: only a few measurements are sent, never video.
+              </p>
+            </div>
+          </div>
+          <ul className="space-y-1.5 pl-9 text-sm text-muted-foreground">
+            <li>Face the light, not a window behind you</li>
+            <li>Push your hair off your forehead</li>
+            <li>Take off glasses and hats</li>
+          </ul>
+          <Button className="w-full" size="lg" onClick={start}>
+            <Camera />
+            Start camera
+          </Button>
+        </div>
+      )}
+
+      <div className={cn("relative mx-auto aspect-[3/4] w-full max-w-sm overflow-hidden rounded-2xl bg-black", !showCamera && "hidden")}>
+        <video ref={video} playsInline muted className="absolute inset-0 size-full -scale-x-100 object-cover" />
+        <canvas ref={canvas} className="absolute inset-0 size-full -scale-x-100 object-cover" aria-hidden />
+        {step === "starting" && (
+          <p className="absolute inset-0 flex items-center justify-center text-sm text-white/80">Starting face tracking…</p>
+        )}
+        {step === "live" && (
+          <div className="absolute inset-x-3 bottom-3">
+            <div
+              role="status"
+              aria-live="polite"
+              className={cn(
+                "rounded-full px-4 py-2 text-center text-sm font-medium shadow-sm backdrop-blur",
+                steady ? "bg-success/90 text-white" : "bg-black/60 text-white",
+              )}
+            >
+              {nudge || "Looking for your face"}
+            </div>
+            <div className="mx-6 mt-2 h-1 overflow-hidden rounded-full bg-white/25" aria-hidden>
+              <div className="h-full bg-white transition-[width] duration-100" style={{ width: `${progress * 100}%` }} />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {step === "measuring" && <p className="text-center text-sm text-muted-foreground">Reading your measurements…</p>}
+
+      {step === "error" && error && (
+        <div className="space-y-3">
+          <Notice>{error}</Notice>
+          <Button variant="outline" className="w-full" onClick={start}>
+            Try again
+          </Button>
+        </div>
+      )}
+
+      {step === "result" && profile && (
+        <div className="space-y-5">
+          <div>
+            <p className="text-xs text-muted-foreground">Your face shape</p>
+            <h2 className="mt-1 text-lg font-semibold capitalize">
+              {profile.shapes[0].confidence - profile.shapes[1].confidence > 0.15
+                ? profile.shapes[0].shape
+                : `${profile.shapes[0].shape} with ${profile.shapes[1].shape}`}
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">{profile.summary}</p>
+          </div>
+
+          <ul className="space-y-2" aria-label="Closest shapes">
+            {profile.shapes.slice(0, 3).map((s) => (
+              <li key={s.shape} className="grid grid-cols-[5rem_1fr_2.5rem] items-center gap-3 text-sm">
+                <span className="capitalize">{s.shape}</span>
+                <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                  <div className="h-full rounded-full bg-primary" style={{ width: `${Math.round(s.confidence * 100)}%` }} />
+                </div>
+                <span className="text-right text-xs text-muted-foreground tabular-nums">{Math.round(s.confidence * 100)}%</span>
+              </li>
+            ))}
+          </ul>
+
+          <dl className="divide-y rounded-lg border text-sm">
+            {REGION_LABELS.map(([key, label]) => (
+              <div key={key} className="flex justify-between gap-3 px-3 py-2">
+                <dt className="text-muted-foreground">{label}</dt>
+                <dd className="capitalize">{profile.regions[key]}</dd>
+              </div>
+            ))}
+          </dl>
+          {capture?.hairlineHidden && (
+            <p className="text-xs text-muted-foreground">Hair was covering your forehead, so the hairline wasn't measured.</p>
+          )}
+
+          <p className="text-sm text-muted-foreground">Style suggestions for your face are coming soon.</p>
+
+          <div className="grid grid-cols-2 gap-3">
+            <Button variant="outline" onClick={start}>
+              <RotateCcw />
+              Retake
+            </Button>
+            <Button variant="ghost" onClick={copyMeasurements}>
+              {copied ? <Check /> : <ClipboardCopy />}
+              {copied ? "Copied" : "Copy measurements"}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

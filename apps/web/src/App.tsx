@@ -1,4 +1,4 @@
-import { CalendarDays, MessageCircle, RotateCcw } from "lucide-react";
+import { CalendarDays, MessageCircle, RotateCcw, ScanFace } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { DeskAvatar } from "@/components/brand";
@@ -8,13 +8,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { config } from "@/config";
 import { BookPanel } from "@/features/booking/BookPanel";
 import { ChatPanel } from "@/features/chat/ChatPanel";
+import { ConsultPanel } from "@/features/consult/ConsultPanel";
 import { useChat } from "@/features/chat/useChat";
 import { cn } from "@/lib/utils";
 
-type Tab = "book" | "chat";
+type Tab = "book" | "chat" | "consult";
 
 function initialTab(): Tab {
-  return window.location.hash === "#chat" ? "chat" : "book";
+  const hash = window.location.hash.slice(1);
+  return hash === "chat" || hash === "consult" ? hash : "book";
 }
 
 export function App() {
@@ -26,7 +28,7 @@ export function App() {
 
   function changeTab(next: string) {
     setTab(next as Tab);
-    window.history.replaceState(null, "", next === "chat" ? "#chat" : window.location.pathname);
+    window.history.replaceState(null, "", next === "book" ? window.location.pathname : `#${next}`);
   }
 
   function newChat() {
@@ -65,6 +67,10 @@ export function App() {
                 <MessageCircle />
                 Chat
               </TabsTrigger>
+              <TabsTrigger value="consult">
+                <ScanFace />
+                Consult
+              </TabsTrigger>
             </TabsList>
             <div
               className={cn(
@@ -88,6 +94,10 @@ export function App() {
             className="min-h-0 data-[state=inactive]:hidden"
           >
             <ChatPanel chat={chat} draft={draft} setDraft={setDraft} inputRef={input} />
+          </TabsContent>
+          {/* Not kept mounted: leaving the tab unmounts it, which turns the camera off. */}
+          <TabsContent value="consult" className="min-h-0 overflow-y-auto">
+            <ConsultPanel />
           </TabsContent>
         </Tabs>
       </Card>

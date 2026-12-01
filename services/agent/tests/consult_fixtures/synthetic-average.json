@@ -1,0 +1,10 @@
+{
+  "face": "synthetic average face at four distances (from testFace.ts)",
+  "expect_top_shape": "oval",
+  "captures": [
+    {"length_to_cheek_width": 1.3, "forehead_to_cheek_width": 0.76, "jaw_to_cheek_width": 0.8, "chin_to_jaw_width": 0.375, "temple_to_cheek_width": 0.94, "jaw_angle_deg": 134.2, "chin_length_to_face_length": 0.192, "lower_to_middle_third": 1.0},
+    {"length_to_cheek_width": 1.31, "forehead_to_cheek_width": 0.765, "jaw_to_cheek_width": 0.805, "chin_to_jaw_width": 0.37, "temple_to_cheek_width": 0.938, "jaw_angle_deg": 133.5, "chin_length_to_face_length": 0.19, "lower_to_middle_third": 1.01},
+    {"length_to_cheek_width": 1.29, "forehead_to_cheek_width": 0.758, "jaw_to_cheek_width": 0.797, "chin_to_jaw_width": 0.38, "temple_to_cheek_width": 0.942, "jaw_angle_deg": 134.8, "chin_length_to_face_length": 0.194, "lower_to_middle_third": 0.99},
+    {"length_to_cheek_width": 1.305, "forehead_to_cheek_width": 0.762, "jaw_to_cheek_width": 0.8, "chin_to_jaw_width": 0.374, "temple_to_cheek_width": 0.94, "jaw_angle_deg": 134.0, "chin_length_to_face_length": 0.191, "lower_to_middle_third": 1.0}
+  ]
+}

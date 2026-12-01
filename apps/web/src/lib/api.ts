@@ -238,3 +238,33 @@ export async function sendAdminChat(token: string, message: string, conversation
   });
   return { conversationId: body.conversation_id, reply: body.reply };
 }
+
+// --- Consultation ------------------------------------------------------------------
+
+export interface FaceProfileRequest {
+  length_to_cheek_width: number;
+  forehead_to_cheek_width: number;
+  jaw_to_cheek_width: number;
+  chin_to_jaw_width: number;
+  temple_to_cheek_width: number;
+  jaw_angle_deg: number;
+  chin_length_to_face_length: number;
+  lower_to_middle_third: number;
+  hairline: { upper_third_of_face: number; temple_recession: number } | null;
+  hairline_hidden: boolean;
+}
+
+export interface FaceProfile {
+  shapes: { shape: string; confidence: number }[];
+  regions: Record<string, string>;
+  prototype_shape: string;
+  summary: string;
+}
+
+export async function getFaceProfile(body: FaceProfileRequest): Promise<FaceProfile> {
+  return request<FaceProfile>("/consult/profile", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
