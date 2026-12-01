@@ -58,7 +58,7 @@ export function Calendar({
         <Button
           variant="ghost"
           size="icon"
-          className="size-8"
+          className="size-8 pointer-coarse:size-11"
           aria-label="Previous month"
           disabled={atMin}
           onClick={() => onMonthChange(new Date(year, index - 1, 1))}
@@ -71,7 +71,7 @@ export function Calendar({
         <Button
           variant="ghost"
           size="icon"
-          className="size-8"
+          className="size-8 pointer-coarse:size-11"
           aria-label="Next month"
           onClick={() => onMonthChange(new Date(year, index + 1, 1))}
         >
@@ -100,7 +100,7 @@ export function Calendar({
               aria-label={`${dayTitle.format(new Date(year, index, i + 1))}${available ? "" : ", no openings"}`}
               onClick={() => onSelect(value)}
               className={cn(
-                "h-10 rounded-md text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                "h-10 rounded-md text-sm transition-colors pointer-coarse:h-11 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
                 available
                   ? "font-medium text-foreground hover:bg-accent"
                   : "text-muted-foreground/40",

@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 
 import { DeskAvatar } from "@/components/brand";
 import { Button } from "@/components/ui/button";
+import { SHELL } from "@/components/shell";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { config } from "@/config";
@@ -39,22 +40,22 @@ export function App() {
 
   return (
     <div className="flex min-h-dvh justify-center bg-muted/50 sm:items-center sm:p-6">
-      <Card className="relative h-dvh w-full gap-0 overflow-hidden rounded-none border-0 py-0 shadow-none sm:h-[min(52rem,calc(100dvh-3rem))] sm:max-w-xl sm:rounded-xl sm:border sm:shadow-sm">
+      <Card className={SHELL}>
         <Tabs value={tab} onValueChange={changeTab} className="h-full min-h-0 gap-0">
           <header className="relative border-b px-4 pt-3 pb-3">
             <div className="flex items-center gap-3">
               <DeskAvatar className="size-10" />
               <div className="min-w-0 flex-1">
                 <CardTitle className="truncate text-base">{config.businessName}</CardTitle>
-                <CardDescription className="mt-1 flex items-center gap-1.5 text-xs">
-                  <span className="size-1.5 rounded-full bg-success" aria-hidden />
-                  Open for online booking
+                <CardDescription className="mt-1 flex items-center gap-1.5 text-xs whitespace-nowrap">
+                  <span className="size-1.5 shrink-0 rounded-full bg-success" aria-hidden />
+                  <span className="truncate">Open for online booking</span>
                 </CardDescription>
               </div>
               {tab === "chat" && (
                 <Button variant="ghost" size="sm" onClick={newChat} disabled={!chatStarted}>
                   <RotateCcw />
-                  New chat
+                  <span className="max-[400px]:sr-only">New chat</span>
                 </Button>
               )}
             </div>
