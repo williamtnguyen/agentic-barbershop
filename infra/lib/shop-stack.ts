@@ -11,6 +11,7 @@ import * as logs from "aws-cdk-lib/aws-logs";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as s3deploy from "aws-cdk-lib/aws-s3-deployment";
 import type { Construct } from "constructs";
+import { compressEngine } from "./engine";
 import { SETTINGS_PARAMETER_PATH, type StageConfig } from "./stages";
 
 export interface ShopStackProps extends StackProps {
@@ -19,6 +20,8 @@ export interface ShopStackProps extends StackProps {
   readonly apiBundle: string;
   /** Directory with the built web app (apps/web/dist). */
   readonly webDist: string;
+  /** Where to stage generated files, such as the compressed engine. Defaults next to webDist. */
+  readonly buildDir?: string;
 }
 
 /**
@@ -126,9 +129,27 @@ export class ShopStack extends Stack {
     new s3deploy.BucketDeployment(this, "SiteFiles", {
       sources: [s3deploy.Source.asset(path.resolve(props.webDist))],
       destinationBucket: site,
+      // The face-tracking engine is uploaded pre-compressed below; excluded paths are also
+      // left alone when this deployment prunes old files.
+      exclude: ["mediapipe/*.wasm"],
       distribution,
       distributionPaths: ["/*"],
     });
+
+    const engineDir = path.join(props.buildDir ?? path.join(path.resolve(props.webDist), "..", ".engine"), "engine");
+    if (compressEngine(path.resolve(props.webDist), engineDir)) {
+      new s3deploy.BucketDeployment(this, "FaceTrackingEngine", {
+        sources: [s3deploy.Source.asset(engineDir)],
+        destinationBucket: site,
+        destinationKeyPrefix: "mediapipe/",
+        contentType: "application/wasm",
+        contentEncoding: "gzip",
+        // The path has the MediaPipe version in it, so a new version is a new file.
+        cacheControl: [s3deploy.CacheControl.fromString("public, max-age=31536000, immutable")],
+        // Old versions stay until the bucket is cleaned; the site files must not be pruned.
+        prune: false,
+      });
+    }
 
     new CfnOutput(this, "SiteUrl", { value: `https://${distribution.distributionDomainName}` });
     new CfnOutput(this, "ApiUrl", { value: `${api.apiEndpoint}/api` });

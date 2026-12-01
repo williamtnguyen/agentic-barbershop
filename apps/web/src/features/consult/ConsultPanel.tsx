@@ -6,7 +6,8 @@ import { messageOf, Notice } from "@/features/booking/shared";
 import { type FaceProfile, type FaceProfileRequest, getFaceProfile } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-import type { Analyzer, Capture, FrameState } from "./analyzer";
+import type { Capture, FrameState } from "./analyzer";
+import { loadFaceTracking, preloadFaceTracking } from "./faceTracking";
 import { drawFace } from "./overlay";
 import { HOLD_STILL } from "./quality";
 
@@ -50,8 +51,10 @@ function cameraError(error: unknown) {
   if (name === "NotAllowedError") return "Camera access is off. Allow the camera for this site in your browser, then try again.";
   if (name === "NotFoundError") return "No camera found on this device.";
   if (name === "NotReadableError") return "Another app is using the camera. Close it and try again.";
-  return "Face tracking couldn't start. Check your connection and try again.";
+  return "The camera couldn't start. Try again.";
 }
+
+const TRACKING_FAILED = "Face tracking couldn't load. Check your connection and try again.";
 
 export function ConsultPanel() {
   const [step, setStep] = useState<Step>("intro");
@@ -61,40 +64,40 @@ export function ConsultPanel() {
   const [capture, setCapture] = useState<Capture | null>(null);
   const [profile, setProfile] = useState<FaceProfile | null>(null);
   const [copied, setCopied] = useState(false);
+  const [tracking, setTracking] = useState(false);
 
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const stream = useRef<MediaStream | null>(null);
-  const analyzer = useRef<Analyzer | null>(null);
+  const stopTracking = useRef<() => void>(() => {});
 
   const stopCamera = useCallback(() => {
-    analyzer.current?.stop();
+    stopTracking.current();
     stream.current?.getTracks().forEach((t) => t.stop());
     stream.current = null;
   }, []);
 
-  useEffect(
-    () => () => {
-      stopCamera();
-      analyzer.current?.close();
-    },
-    [stopCamera],
-  );
+  // Opening the tab starts loading face tracking; leaving it turns the camera off.
+  useEffect(() => {
+    preloadFaceTracking();
+    return stopCamera;
+  }, [stopCamera]);
 
   async function start() {
     setStep("starting");
     setError(null);
     setProfile(null);
+    setNudge("");
+    setProgress(0);
+
+    // 1. The camera first, so the client sees themselves straight away.
+    let media: MediaStream;
     try {
-      const [{ createAnalyzer, FACE_CONNECTIONS }, media] = await Promise.all([
-        import("./analyzer"),
-        navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 960 } },
-          audio: false,
-        }),
-      ]);
+      media = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 960 } },
+        audio: false,
+      });
       stream.current = media;
-      analyzer.current ??= await createAnalyzer();
       const el = video.current!;
       el.srcObject = media;
       await el.play();
@@ -102,23 +105,40 @@ export function ConsultPanel() {
         canvas.current.width = el.videoWidth;
         canvas.current.height = el.videoHeight;
       }
-      setStep("live");
-      let lastNudge = "";
-      analyzer.current.start(
-        el,
-        (state: FrameState) => {
-          const ctx = canvas.current?.getContext("2d");
-          if (ctx) drawFace(ctx, state.landmarks, FACE_CONNECTIONS, { ok: state.check.ok, progress: state.progress });
-          if (state.check.nudge !== lastNudge) setNudge((lastNudge = state.check.nudge));
-          setProgress(Math.round(state.progress * 10) / 10);
-        },
-        (done) => void finish(done),
-      );
     } catch (err) {
       stopCamera();
       setError(cameraError(err));
       setStep("error");
+      return;
     }
+    setStep("live");
+    setTracking(false);
+
+    // 2. Face tracking, usually already loaded since the tab opened.
+    let loaded;
+    try {
+      loaded = await loadFaceTracking();
+    } catch {
+      stopCamera();
+      setError(TRACKING_FAILED);
+      setStep("error");
+      return;
+    }
+    if (stream.current !== media) return; // the client left or restarted meanwhile
+    setTracking(true);
+    const { analyzer, connections } = loaded;
+    stopTracking.current = analyzer.stop;
+    let lastNudge = "";
+    analyzer.start(
+      video.current!,
+      (state: FrameState) => {
+        const ctx = canvas.current?.getContext("2d");
+        if (ctx) drawFace(ctx, state.landmarks, connections, { ok: state.check.ok, progress: state.progress });
+        if (state.check.nudge !== lastNudge) setNudge((lastNudge = state.check.nudge));
+        setProgress(Math.round(state.progress * 10) / 10);
+      },
+      (done) => void finish(done),
+    );
   }
 
   async function finish(done: Capture) {
@@ -178,7 +198,7 @@ export function ConsultPanel() {
         <video ref={video} playsInline muted className="absolute inset-0 size-full -scale-x-100 object-cover" />
         <canvas ref={canvas} className="absolute inset-0 size-full -scale-x-100 object-cover" aria-hidden />
         {step === "starting" && (
-          <p className="absolute inset-0 flex items-center justify-center text-sm text-white/80">Starting face tracking…</p>
+          <p className="absolute inset-0 flex items-center justify-center text-sm text-white/80">Starting the camera…</p>
         )}
         {step === "live" && (
           <div className="absolute inset-x-3 bottom-3">
@@ -190,7 +210,7 @@ export function ConsultPanel() {
                 steady ? "bg-success/90 text-white" : "bg-black/60 text-white",
               )}
             >
-              {nudge || "Looking for your face"}
+              {!tracking ? "Starting face tracking…" : nudge || "Looking for your face"}
             </div>
             <div className="mx-6 mt-2 h-1 overflow-hidden rounded-full bg-white/25" aria-hidden>
               <div className="h-full bg-white transition-[width] duration-100" style={{ width: `${progress * 100}%` }} />
