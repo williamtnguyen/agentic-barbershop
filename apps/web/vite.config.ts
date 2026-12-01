@@ -1,40 +1,53 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
+const mediapipeDir = fileURLToPath(new URL("./node_modules/@mediapipe/tasks-vision/", import.meta.url));
+const MEDIAPIPE_VERSION: string = existsSync(mediapipeDir + "package.json")
+  ? JSON.parse(readFileSync(mediapipeDir + "package.json", "utf8")).version
+  : "0";
+
 /**
- * Serves MediaPipe's engine (WebAssembly) from our own site at /mediapipe instead of a
- * third-party CDN: from node_modules in development, copied into the build otherwise.
- * Only the variant FilesetResolver loads by default is included.
+ * Serves MediaPipe's engine (WebAssembly) from our own site at /mediapipe/<version>/
+ * instead of a third-party CDN: from node_modules in development (gzipped, which also
+ * helps over Codespaces port forwarding), copied into the build otherwise. The version in
+ * the path lets browsers cache it for good. Only the variant FilesetResolver loads by
+ * default is included. Deployed, infra uploads a pre-compressed copy (see infra/lib/engine.ts).
  */
 function mediapipeEngine(): Plugin {
-  const dir = fileURLToPath(new URL("./node_modules/@mediapipe/tasks-vision/wasm/", import.meta.url));
+  const dir = mediapipeDir + "wasm/";
   const files = ["vision_wasm_internal.js", "vision_wasm_internal.wasm"];
+  const prefix = `/mediapipe/${MEDIAPIPE_VERSION}/`;
+  const gzipped = new Map<string, Buffer>();
   return {
     name: "mediapipe-engine",
     configureServer(server) {
-      server.middlewares.use("/mediapipe/", (req, res, next) => {
+      server.middlewares.use(prefix, (req, res, next) => {
         const name = (req.url ?? "").split("?")[0].replace(/^\//, "");
         if (!files.includes(name) || !existsSync(dir + name)) return next();
         res.setHeader("content-type", name.endsWith(".wasm") ? "application/wasm" : "text/javascript");
-        res.end(readFileSync(dir + name));
+        res.setHeader("cache-control", "no-cache");
+        if (!/\bgzip\b/.test(String(req.headers["accept-encoding"] ?? ""))) return res.end(readFileSync(dir + name));
+        if (!gzipped.has(name)) gzipped.set(name, gzipSync(readFileSync(dir + name)));
+        res.setHeader("content-encoding", "gzip");
+        res.end(gzipped.get(name));
       });
     },
     generateBundle() {
       for (const name of files) {
-        this.emitFile({ type: "asset", fileName: `mediapipe/${name}`, source: readFileSync(dir + name) });
+        this.emitFile({ type: "asset", fileName: prefix.slice(1) + name, source: readFileSync(dir + name) });
       }
     },
   };
 }
 
-// In development, /api is proxied to the agent service on :8000 with the prefix removed.
-// In production the same /api path is routed to the API by the hosting layer.
 export default defineConfig({
   plugins: [react(), tailwindcss(), mediapipeEngine()],
+  define: { __MEDIAPIPE_VERSION__: JSON.stringify(MEDIAPIPE_VERSION) },
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: {
     port: 5173,

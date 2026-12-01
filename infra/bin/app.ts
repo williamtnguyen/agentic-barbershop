@@ -18,6 +18,7 @@ new ShopStack(app, `Shop-${stage.name}`, {
   stage,
   apiBundle: app.node.tryGetContext("apiBundle") ?? path.join(root, "build/api"),
   webDist: app.node.tryGetContext("webDist") ?? path.join(root, "../apps/web/dist"),
+  buildDir: path.join(root, "build"),
 });
 
 new GithubDeployStack(app, "GithubDeploy", {

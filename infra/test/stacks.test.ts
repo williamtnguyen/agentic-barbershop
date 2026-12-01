@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { gunzipSync } from "node:zlib";
 import { App } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -11,6 +12,7 @@ import { STAGES, stageFrom } from "../lib/stages";
 const env = { account: "111111111111", region: "us-west-2" };
 let apiBundle: string;
 let webDist: string;
+let buildDir: string;
 
 beforeAll(() => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "infra-test-"));
@@ -18,14 +20,17 @@ beforeAll(() => {
   webDist = path.join(dir, "web");
   fs.mkdirSync(path.join(apiBundle, "agent_service"), { recursive: true });
   fs.writeFileSync(path.join(apiBundle, "agent_service", "aws_lambda.py"), "handler = None\n");
-  fs.mkdirSync(webDist);
+  fs.mkdirSync(path.join(webDist, "mediapipe", "1.2.3"), { recursive: true });
   fs.writeFileSync(path.join(webDist, "index.html"), "<!doctype html>");
+  fs.writeFileSync(path.join(webDist, "mediapipe", "1.2.3", "vision_wasm_internal.js"), "engine();");
+  fs.writeFileSync(path.join(webDist, "mediapipe", "1.2.3", "vision_wasm_internal.wasm"), "\0asm".repeat(1000));
+  buildDir = path.join(dir, "build");
 });
 
 function shop(stage: "beta" | "prod") {
   const app = new App();
   return Template.fromStack(
-    new ShopStack(app, `Shop-${stage}`, { env, stage: STAGES[stage], apiBundle, webDist }),
+    new ShopStack(app, `Shop-${stage}`, { env, stage: STAGES[stage], apiBundle, webDist, buildDir }),
   );
 }
 
@@ -91,6 +96,33 @@ describe("ShopStack", () => {
     });
     const distribution = Object.values(template.findResources("AWS::CloudFront::Distribution"))[0];
     expect(distribution.Properties.DistributionConfig.CustomErrorResponses).toBeUndefined();
+  });
+});
+
+describe("face-tracking engine", () => {
+  it("is uploaded gzipped with a year of caching, apart from the site files", () => {
+    const template = shop("beta");
+    const deployments = Object.values(template.findResources("Custom::CDKBucketDeployment")).map(
+      (r) => r.Properties,
+    );
+    const site = deployments.find((d) => d.Exclude);
+    const engine = deployments.find((d) => d.DestinationBucketKeyPrefix === "mediapipe/");
+
+    expect(site.Exclude).toEqual(["mediapipe/*.wasm"]);
+    expect(engine.Prune).toBe(false);
+    expect(engine.SystemMetadata).toEqual({
+      "content-type": "application/wasm",
+      "content-encoding": "gzip",
+      "cache-control": "public, max-age=31536000, immutable",
+    });
+  });
+
+  it("compresses the engine without changing it", () => {
+    shop("beta");
+    const original = fs.readFileSync(path.join(webDist, "mediapipe", "1.2.3", "vision_wasm_internal.wasm"));
+    const compressed = fs.readFileSync(path.join(buildDir, "engine", "1.2.3", "vision_wasm_internal.wasm"));
+    expect(compressed.length).toBeLessThan(original.length / 10);
+    expect(gunzipSync(compressed).equals(original)).toBe(true);
   });
 });
 

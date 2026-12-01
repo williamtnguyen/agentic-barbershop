@@ -5,6 +5,9 @@ interface ImportMetaEnv {
   readonly VITE_API_BASE_URL?: string;
 }
 
+/** The installed @mediapipe/tasks-vision version (vite.config.ts). */
+declare const __MEDIAPIPE_VERSION__: string;
+
 // Font packages are CSS-only imports.
 declare module "@fontsource/*";
 declare module "@fontsource-variable/*";

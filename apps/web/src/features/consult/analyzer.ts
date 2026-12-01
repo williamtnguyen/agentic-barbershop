@@ -13,7 +13,7 @@ import { checkFrame, type FrameCheck, SteadyWindow } from "./quality";
 
 // MediaPipe's engine is served from our own site (see vite.config.ts); the models load
 // from Google's storage the first time, then from the browser cache.
-const WASM_BASE = `${import.meta.env.BASE_URL}mediapipe`;
+const WASM_BASE = `${import.meta.env.BASE_URL}mediapipe/${__MEDIAPIPE_VERSION__}`;
 const FACE_MODEL =
   "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
 const HAIR_MODEL =
