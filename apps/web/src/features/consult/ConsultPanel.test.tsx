@@ -46,7 +46,7 @@ let frame: (state: FrameState) => void;
 let captured: (capture: Capture) => void;
 
 vi.mock("./analyzer", () => ({
-  FACE_OVAL: [],
+  FACE_CONNECTIONS: { mesh: [], contours: [], irises: [] },
   createAnalyzer: async () => ({
     start: (_video: HTMLVideoElement, onFrame: typeof frame, onCapture: typeof captured) => {
       frame = onFrame;

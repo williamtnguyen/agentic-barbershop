@@ -8,6 +8,7 @@ import { FaceLandmarker, FilesetResolver, ImageSegmenter } from "@mediapipe/task
 
 import { type FaceMeasurements, type Landmarks, LANDMARKS, measure, medianOf } from "./geometry";
 import { findHairline, type Hairline } from "./hairline";
+import type { FaceConnections } from "./overlay";
 import { checkFrame, type FrameCheck, SteadyWindow } from "./quality";
 
 // MediaPipe's engine is served from our own site (see vite.config.ts); the models load
@@ -149,5 +150,16 @@ export async function createAnalyzer(): Promise<Analyzer> {
   };
 }
 
-/** The face outline as index pairs, for drawing. */
-export const FACE_OVAL = FaceLandmarker.FACE_LANDMARKS_FACE_OVAL;
+/** Index pairs MediaPipe uses for drawing the face, grouped for the overlay. */
+export const FACE_CONNECTIONS: FaceConnections = {
+  mesh: FaceLandmarker.FACE_LANDMARKS_TESSELATION,
+  contours: [
+    ...FaceLandmarker.FACE_LANDMARKS_FACE_OVAL,
+    ...FaceLandmarker.FACE_LANDMARKS_LEFT_EYE,
+    ...FaceLandmarker.FACE_LANDMARKS_RIGHT_EYE,
+    ...FaceLandmarker.FACE_LANDMARKS_LEFT_EYEBROW,
+    ...FaceLandmarker.FACE_LANDMARKS_RIGHT_EYEBROW,
+    ...FaceLandmarker.FACE_LANDMARKS_LIPS,
+  ],
+  irises: [...FaceLandmarker.FACE_LANDMARKS_LEFT_IRIS, ...FaceLandmarker.FACE_LANDMARKS_RIGHT_IRIS],
+};
