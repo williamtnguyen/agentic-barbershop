@@ -7,7 +7,7 @@ import { type FaceProfile, type FaceProfileRequest, getFaceProfile } from "@/lib
 import { cn } from "@/lib/utils";
 
 import type { Analyzer, Capture, FrameState } from "./analyzer";
-import type { Landmarks } from "./geometry";
+import { drawFace } from "./overlay";
 import { HOLD_STILL } from "./quality";
 
 type Step = "intro" | "starting" | "live" | "measuring" | "result" | "error";
@@ -53,27 +53,6 @@ function cameraError(error: unknown) {
   return "Face tracking couldn't start. Check your connection and try again.";
 }
 
-/** Draws the face outline: amber while adjusting, green when the frame is good. */
-function drawOverlay(
-  canvas: HTMLCanvasElement,
-  landmarks: Landmarks | null,
-  ok: boolean,
-  oval: { start: number; end: number }[],
-) {
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  if (!landmarks) return;
-  ctx.lineWidth = Math.max(2, canvas.width / 240);
-  ctx.strokeStyle = ok ? "rgb(34 197 94)" : "rgb(245 158 11)";
-  ctx.beginPath();
-  for (const { start, end } of oval) {
-    ctx.moveTo(landmarks[start].x * canvas.width, landmarks[start].y * canvas.height);
-    ctx.lineTo(landmarks[end].x * canvas.width, landmarks[end].y * canvas.height);
-  }
-  ctx.stroke();
-}
-
 export function ConsultPanel() {
   const [step, setStep] = useState<Step>("intro");
   const [nudge, setNudge] = useState("");
@@ -107,7 +86,7 @@ export function ConsultPanel() {
     setError(null);
     setProfile(null);
     try {
-      const [{ createAnalyzer, FACE_OVAL }, media] = await Promise.all([
+      const [{ createAnalyzer, FACE_CONNECTIONS }, media] = await Promise.all([
         import("./analyzer"),
         navigator.mediaDevices.getUserMedia({
           video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 960 } },
@@ -128,7 +107,8 @@ export function ConsultPanel() {
       analyzer.current.start(
         el,
         (state: FrameState) => {
-          if (canvas.current) drawOverlay(canvas.current, state.landmarks, state.check.ok, FACE_OVAL);
+          const ctx = canvas.current?.getContext("2d");
+          if (ctx) drawFace(ctx, state.landmarks, FACE_CONNECTIONS, { ok: state.check.ok, progress: state.progress });
           if (state.check.nudge !== lastNudge) setNudge((lastNudge = state.check.nudge));
           setProgress(Math.round(state.progress * 10) / 10);
         },
