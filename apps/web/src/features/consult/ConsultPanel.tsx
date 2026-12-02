@@ -3,13 +3,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { messageOf, Notice } from "@/features/booking/shared";
-import { type FaceProfile, type FaceProfileRequest, getFaceProfile } from "@/lib/api";
+import { type FaceProfile, type FaceProfileRequest, getFaceProfile, type HairRead, readHair } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 import type { Capture, FrameState } from "./analyzer";
 import { loadFaceTracking, preloadFaceTracking } from "./faceTracking";
 import { loadTimes } from "./loadTimes";
 import { drawFace } from "./overlay";
+import { grabPhoto } from "./photo";
 import { HOLD_STILL } from "./quality";
 import { type StylePick, StylePicks } from "./StylePicks";
 
@@ -62,6 +63,15 @@ const TRACKING_FAILED = "Face tracking couldn't load. Check your connection and 
 export interface ConsultResult {
   capture: Capture;
   profile: FaceProfile;
+  /** Null when there was no photo read (it failed or took too long). */
+  hairRead: HairRead | null;
+}
+
+/** Past this, the picks show without the photo read rather than keep the client waiting. */
+const READ_TIMEOUT_MS = 20_000;
+
+function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([work, new Promise<T>((_, reject) => setTimeout(() => reject(new Error("timed out")), ms))]);
 }
 
 export function ConsultPanel({
@@ -80,6 +90,10 @@ export function ConsultPanel({
   const [capture, setCapture] = useState<Capture | null>(remembered?.capture ?? null);
   const [profile, setProfile] = useState<FaceProfile | null>(remembered?.profile ?? null);
   const face = useMemo(() => (capture ? toRequest(capture) : null), [capture]);
+  // Undefined while the photo is being read.
+  const [hairRead, setHairRead] = useState<HairRead | null | undefined>(remembered?.hairRead);
+  // Each scan gets a number, so a slow read from an earlier scan can't land on a newer one.
+  const attempt = useRef(0);
   const [copied, setCopied] = useState(false);
   const [tracking, setTracking] = useState(false);
   // Development only: how long the client waited for face tracking after the camera showed.
@@ -103,6 +117,7 @@ export function ConsultPanel({
   }, [stopCamera]);
 
   async function start() {
+    attempt.current++;
     setStep("starting");
     setError(null);
     setProfile(null);
@@ -164,18 +179,34 @@ export function ConsultPanel({
   }
 
   async function finish(done: Capture) {
+    const id = ++attempt.current;
+    const photo = video.current ? grabPhoto(video.current) : Promise.resolve(null); // copies the frame now
     stopCamera();
     setCapture(done);
+    setHairRead(undefined);
     setStep("measuring");
+    // The photo read runs alongside the face profile; if it fails, the hair questions start blank.
+    const reading = photo
+      .then((blob) => (blob ? withTimeout(readHair(blob), READ_TIMEOUT_MS) : null))
+      .catch(() => null);
+
+    let next: FaceProfile;
     try {
-      const next = await getFaceProfile(toRequest(done));
-      setProfile(next);
-      setStep("result");
-      onResult({ capture: done, profile: next });
+      next = await getFaceProfile(toRequest(done));
     } catch (err) {
       setError(messageOf(err));
       setStep("error");
+      return;
     }
+    if (id !== attempt.current) return;
+    setProfile(next);
+    setStep("result");
+    onResult({ capture: done, profile: next, hairRead: null });
+
+    const read = await reading;
+    if (id !== attempt.current) return;
+    setHairRead(read);
+    onResult({ capture: done, profile: next, hairRead: read });
   }
 
   async function copyMeasurements() {
@@ -201,8 +232,9 @@ export function ConsultPanel({
             <div>
               <h2 className="font-semibold">Find your face shape</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Look at your camera for a second and we'll read your face shape, forehead to chin. It runs on
-                your device: only a few measurements are sent, never video.
+                Look at your camera for a second. We measure your face shape on your device and take one photo
+                so our AI can read your hair type and length. The photo is used for this consult only and isn't
+                stored.
               </p>
             </div>
           </div>
@@ -305,7 +337,14 @@ export function ConsultPanel({
             )}
           </details>
 
-          {face && <StylePicks face={face} profile={profile} onBook={onBook} />}
+          {face &&
+            (hairRead === undefined ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                Reading your hair from the photo…
+              </p>
+            ) : (
+              <StylePicks key={attempt.current} face={face} profile={profile} hairRead={hairRead} onBook={onBook} />
+            ))}
 
           <div className="grid grid-cols-2 gap-3">
             <Button variant="outline" onClick={start}>

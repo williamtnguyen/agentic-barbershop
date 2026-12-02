@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { FaceProfile, FaceProfileRequest } from "@/lib/api";
 
-import { FRENCH_CROP, POMPADOUR, STYLES } from "./styleFixtures";
+import { FRENCH_CROP, HAIR_READ, POMPADOUR, STYLES } from "./styleFixtures";
 import { bookingNote, StylePicks } from "./StylePicks";
 
 const FACE: FaceProfileRequest = {
@@ -75,6 +75,35 @@ describe("StylePicks", () => {
 
     await user.click(screen.getByRole("button", { name: "Curly" }));
     expect(sent().at(-1).hair).toEqual({ thinning: true });
+  });
+
+  it("starts from what the photo shows, and the client can change it", async () => {
+    render(<StylePicks face={FACE} profile={profile()} hairRead={HAIR_READ} onBook={() => {}} />);
+    expect(await screen.findByText(HAIR_READ.note)).toBeInTheDocument();
+    expect(screen.getByText("About 2 inches on top now.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Wavy" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Thick" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
+    expect(sent()[0]).toEqual({
+      face: FACE,
+      hair: { texture: "wavy", density: "thick", current_top_inches: 2 },
+      preferences: { beard: "yes" },
+    });
+
+    const hairType = screen.getByText(/^Hair type/);
+    expect(hairType).toHaveTextContent("Hair type · from your photo");
+    await userEvent.click(screen.getByRole("button", { name: "Curly" }));
+    expect(hairType).toHaveTextContent(/^Hair type$/);
+    expect(sent().at(-1).hair).toEqual({ texture: "curly", density: "thick", current_top_inches: 2 });
+  });
+
+  it("says when a pick can be cut today and when it needs growing out", async () => {
+    render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} />);
+    const top = await screen.findByRole("article", { name: "French crop" });
+    expect(within(top).getByText("Ready today")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Pompadour/ })).toHaveTextContent("grow 4 mo first");
+    await userEvent.click(screen.getByRole("button", { name: /Pompadour/ }));
+    expect(screen.getByText("Grow it out about 4 months first")).toBeInTheDocument();
   });
 
   it("asks about the jaw only when it's angular", async () => {

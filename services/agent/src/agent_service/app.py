@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field, field_validator
+from strands.models import Model
 
 from agent_service import __version__
 from agent_service.admin_api import router as admin_router
@@ -19,7 +20,7 @@ from agent_service.conversations import (
 )
 from agent_service.settings import get_settings
 from agent_service.square.backend import BookingBackend
-from agent_service.wiring import build_backend
+from agent_service.wiring import build_backend, build_model
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,7 @@ def create_app(
     clock: Clock = utc_now,
     owner_store: ConversationStore | None = None,
     admin_password: str | None = None,
+    consult_model: Model | None = None,
 ) -> FastAPI:
     """Build the app. Anything not passed in is built from settings on first use.
 
@@ -66,6 +68,14 @@ def create_app(
         return app.state.backend
 
     app.state.get_backend = get_backend
+
+    def get_consult_model() -> Model:
+        if app.state.consult_model is None:
+            app.state.consult_model = build_model(get_settings())
+        return app.state.consult_model
+
+    app.state.consult_model = consult_model
+    app.state.get_consult_model = get_consult_model
 
     def get_owner_store() -> ConversationStore:
         if owner_store is not None:

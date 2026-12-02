@@ -275,6 +275,8 @@ export interface Hair {
   texture?: HairTexture;
   density?: "fine" | "medium" | "thick";
   thinning?: boolean;
+  /** Current length on top, from the photo. */
+  current_top_inches?: number;
 }
 
 export interface StylePreferences {
@@ -292,6 +294,8 @@ export interface StyleRecommendation {
   beard: string | null;
   score: number;
   weeks_between_cuts: number;
+  /** 0: can be cut today; more: months to grow the top first; null: current length unknown. */
+  months_to_grow: number | null;
   /** Plain words the client can say in the chair. */
   ask_for: string;
   /** The technical spec for the barber. */
@@ -309,5 +313,31 @@ export async function getStyles(
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ face, hair, preferences }),
+  });
+}
+
+/** What one photo shows of the client's hair. Empty fields mean the model couldn't tell. */
+export interface HairRead {
+  texture: HairTexture | null;
+  density: "fine" | "medium" | "thick" | null;
+  thinning: boolean;
+  top_length_inches: number | null;
+  beard: "none" | "stubble" | "short" | "full" | null;
+  note: string;
+}
+
+async function base64Of(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+/** Send one JPEG for a hair read. The server uses it for this request only. */
+export async function readHair(photo: Blob): Promise<HairRead> {
+  return request<HairRead>("/consult/read", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ photo: await base64Of(photo) }),
   });
 }

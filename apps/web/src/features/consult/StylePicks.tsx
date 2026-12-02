@@ -1,4 +1,4 @@
-import { CalendarDays, ChevronDown, Clock, Scissors } from "lucide-react";
+import { CalendarDays, Camera, ChevronDown, Clock, Scissors, Sprout } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -9,6 +9,7 @@ import {
   type FaceProfileRequest,
   getStyles,
   type Hair,
+  type HairRead,
   type StylePreferences,
   type StyleRecommendation,
 } from "@/lib/api";
@@ -51,15 +52,21 @@ function Choice<T extends string>({
   options,
   value,
   onChange,
+  fromPhoto = false,
 }: {
   label: string;
   options: Option<T>[];
   value: T | undefined;
   onChange: (value: T | undefined) => void;
+  /** The answer shown came from the photo, not the client. */
+  fromPhoto?: boolean;
 }) {
   return (
     <div className="space-y-1.5">
-      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="text-xs text-muted-foreground">
+        {label}
+        {fromPhoto && <span> · from your photo</span>}
+      </p>
       <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
         {options.map(([key, text]) => (
           <Button
@@ -80,9 +87,31 @@ function Choice<T extends string>({
 
 type Thickness = "fine" | "medium" | "thick" | "thinning";
 
-function hairFrom(texture: Hair["texture"], thickness: Thickness | undefined): Hair {
-  if (thickness === "thinning") return { texture, thinning: true };
-  return { texture, density: thickness };
+function hairFrom(texture: Hair["texture"], thickness: Thickness | undefined, currentTop?: number): Hair {
+  const length = currentTop === undefined ? {} : { current_top_inches: currentTop };
+  if (thickness === "thinning") return { texture, thinning: true, ...length };
+  return { texture, density: thickness, ...length };
+}
+
+/** The answers a photo read gives; anything it couldn't tell stays unanswered. */
+function answersFrom(read: HairRead | null) {
+  return {
+    texture: read?.texture ?? undefined,
+    thickness: (read?.thinning ? "thinning" : (read?.density ?? undefined)) as Thickness | undefined,
+    // A beard in the photo says they wear one; no beard doesn't say they'd refuse one.
+    beard: read?.beard === "short" || read?.beard === "full" ? ("yes" as const) : undefined,
+  };
+}
+
+function inches(n: number) {
+  const whole = Math.round(n * 2) / 2;
+  return whole === 1 ? "1 inch" : `${whole} inches`;
+}
+
+function growth(months: number | null) {
+  if (months === null) return null;
+  if (months === 0) return "Ready today";
+  return `Grow it out about ${months} ${months === 1 ? "month" : "months"} first`;
 }
 
 function StyleCard({ rec, top, onBook }: { rec: StyleRecommendation; top: boolean; onBook: () => void }) {
@@ -98,6 +127,12 @@ function StyleCard({ rec, top, onBook }: { rec: StyleRecommendation; top: boolea
       <div>
         <h3 className="text-2xl leading-tight font-semibold tracking-tight">{rec.cut}</h3>
         <p className="mt-1 text-muted-foreground">{[rec.sides, rec.beard].filter(Boolean).join(" · ")}</p>
+        {growth(rec.months_to_grow) && (
+          <p className="mt-2 flex items-center gap-1.5 text-sm">
+            <Sprout className="size-4 text-muted-foreground" aria-hidden />
+            {growth(rec.months_to_grow)}
+          </p>
+        )}
       </div>
       <div>
         <p className="text-xs text-muted-foreground">Ask for</p>
@@ -150,16 +185,21 @@ function StyleCard({ rec, top, onBook }: { rec: StyleRecommendation; top: boolea
 export function StylePicks({
   face,
   profile,
+  hairRead = null,
   onBook,
 }: {
   face: FaceProfileRequest;
   profile: FaceProfile;
+  /** What the photo showed, if it was read; it pre-fills the hair answers. */
+  hairRead?: HairRead | null;
   onBook: (pick: StylePick) => void;
 }) {
-  const [texture, setTexture] = useState<Hair["texture"]>();
-  const [thickness, setThickness] = useState<Thickness>();
+  const [fromPhoto] = useState(() => answersFrom(hairRead));
+  const [texture, setTexture] = useState<Hair["texture"]>(fromPhoto.texture);
+  const [thickness, setThickness] = useState<Thickness | undefined>(fromPhoto.thickness);
   const [maintenance, setMaintenance] = useState<StylePreferences["maintenance"]>();
-  const [beard, setBeard] = useState<StylePreferences["beard"]>();
+  const [beard, setBeard] = useState<StylePreferences["beard"]>(fromPhoto.beard);
+  const currentTop = hairRead?.top_length_inches ?? undefined;
   const [jaw, setJaw] = useState<StylePreferences["jaw"]>();
   const [picks, setPicks] = useState<StyleRecommendation[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -174,7 +214,11 @@ export function StylePicks({
     let current = true;
     setLoading(true);
     setError(null);
-    getStyles(face, hairFrom(texture, thickness), { maintenance, beard, jaw: angularJaw ? jaw : undefined })
+    getStyles(face, hairFrom(texture, thickness, currentTop), {
+      maintenance,
+      beard,
+      jaw: angularJaw ? jaw : undefined,
+    })
       .then((next) => {
         if (!current) return;
         setPicks(next);
@@ -185,7 +229,7 @@ export function StylePicks({
     return () => {
       current = false;
     };
-  }, [face, texture, thickness, maintenance, beard, jaw, angularJaw, retry]);
+  }, [face, texture, thickness, currentTop, maintenance, beard, jaw, angularJaw, retry]);
 
   return (
     <section className="space-y-5" aria-labelledby="styles-heading">
@@ -193,12 +237,29 @@ export function StylePicks({
         <h2 id="styles-heading" className="text-lg font-semibold">
           Styles for you
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">Tell us about your hair and the picks update. All optional.</p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {hairRead
+            ? "We filled in what your photo shows. Change anything that's off and the picks update."
+            : "Tell us about your hair and the picks update. All optional."}
+        </p>
       </div>
+
+      {hairRead?.note && (
+        <div className="flex gap-3 rounded-lg border bg-muted/40 px-3 py-2.5 text-sm">
+          <Camera className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <div className="min-w-0">
+            <p>{hairRead.note}</p>
+            {currentTop !== undefined && (
+              <p className="mt-1 text-muted-foreground">About {inches(currentTop)} on top now.</p>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="space-y-3">
         <Choice
           label="Hair type"
+          fromPhoto={texture !== undefined && texture === fromPhoto.texture}
           value={texture}
           onChange={setTexture}
           options={[
@@ -210,6 +271,7 @@ export function StylePicks({
         />
         <Choice
           label="Thickness"
+          fromPhoto={thickness !== undefined && thickness === fromPhoto.thickness}
           value={thickness}
           onChange={setThickness}
           options={[
@@ -231,6 +293,7 @@ export function StylePicks({
         />
         <Choice
           label="Beard"
+          fromPhoto={beard !== undefined && beard === fromPhoto.beard}
           value={beard}
           onChange={setBeard}
           options={[
@@ -284,8 +347,15 @@ export function StylePicks({
                 >
                   <span className="min-w-0">
                     <span className="block text-lg leading-tight font-semibold">{rec.cut}</span>
-                    <span className="block truncate text-sm text-muted-foreground">
-                      {[rec.sides, rec.beard].filter(Boolean).join(" · ")} · every {rec.weeks_between_cuts} weeks
+                    <span className="block text-sm text-muted-foreground">
+                      {[
+                        rec.sides,
+                        rec.beard,
+                        `every ${rec.weeks_between_cuts} weeks`,
+                        rec.months_to_grow ? `grow ${rec.months_to_grow} mo first` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </span>
                   </span>
                   <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
