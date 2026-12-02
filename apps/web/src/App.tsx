@@ -2,7 +2,7 @@ import { RotateCcw } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Headline, Masthead, STAGE } from "@/components/masthead";
+import { Headline, Masthead, PULL_SCOPE, STAGE } from "@/components/masthead";
 import { PullSheet } from "@/components/pull-sheet";
 import { PAGE, SHELL } from "@/components/shell";
 import { TabIndicator } from "@/components/tab-indicator";
@@ -15,7 +15,6 @@ import { type ConsultResult, ConsultPanel } from "@/features/consult/ConsultPane
 import { preloadFaceTracking } from "@/features/consult/faceTracking";
 import type { StylePick } from "@/features/consult/StylePicks";
 import { useChat } from "@/features/chat/useChat";
-import { pickNote } from "@/features/shop/notes";
 import { ShopCard } from "@/features/shop/ShopCard";
 import { getSuggestions } from "@/lib/api";
 
@@ -39,7 +38,7 @@ export function App() {
   const input = useRef<HTMLTextAreaElement>(null);
   const chatStarted = chat.messages.some((m) => m.from === "client");
   const [consult, setConsult] = useState<ConsultResult | null>(null);
-  const [note, setNote] = useState(() => pickNote());
+  const [shopOpen, setShopOpen] = useState(false);
   const [chosen, setChosen] = useState<ChosenStyle | null>(null);
 
   function changeTab(next: string) {
@@ -61,7 +60,7 @@ export function App() {
   return (
     <div className={PAGE}>
       <Card className={SHELL}>
-        <Tabs value={tab} onValueChange={changeTab} className={STAGE}>
+        <Tabs value={tab} onValueChange={changeTab} className={STAGE} {...PULL_SCOPE}>
           <Masthead
             title={config.businessName}
             status={config.brandStatus}
@@ -83,10 +82,9 @@ export function App() {
           />
           <PullSheet
             label="Shop info"
-            drawer={<ShopCard note={note} />}
+            drawer={<ShopCard open={shopOpen} />}
             grip={<Headline>{HEADLINES[tab]}</Headline>}
-            // A new note for the next pull, chosen out of sight.
-            onOpenChange={(open) => !open && setNote((last) => pickNote(last))}
+            onOpenChange={setShopOpen}
           >
             <TabsList>
               <TabIndicator active={tab} />

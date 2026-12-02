@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { hapticTick } from "@/lib/haptics";
 
@@ -104,5 +104,28 @@ describe("PullSheet", () => {
     expect(handle).toHaveAttribute("aria-expanded", "true");
     await userEvent.click(screen.getByRole("button", { name: "Close shop info" }));
     expect(handle).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("keeps the grab bar above the lowered sheet's close area", async () => {
+    const { handle } = setup();
+    await userEvent.click(handle);
+    const overlay = screen.getByRole("button", { name: "Close shop info" });
+    const z = (el: Element) => Number(/\bz-(\d+)\b/.exec(el.className)?.[1] ?? 0);
+    expect(z(handle)).toBeGreaterThan(z(overlay));
+  });
+
+  it("doesn't capture the pointer for a tap, so the tap reaches the grab bar", () => {
+    const capture = vi.fn();
+    const original = Element.prototype.setPointerCapture;
+    Element.prototype.setPointerCapture = capture;
+    onTestFinished(() => {
+      Element.prototype.setPointerCapture = original;
+    });
+    const { handle } = setup();
+    fireEvent.pointerDown(handle, { clientY: 100, pointerId: 1, pointerType: "touch" });
+    fireEvent.pointerUp(handle, { clientY: 101, pointerId: 1, pointerType: "touch" });
+    expect(capture).not.toHaveBeenCalled();
+    drag(150, 400);
+    expect(capture).toHaveBeenCalled();
   });
 });

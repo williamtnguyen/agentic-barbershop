@@ -11,7 +11,7 @@ describe("pickNote", () => {
     }
   });
 
-  it("keeps every note short enough for one glance", () => {
-    expect(NOTES.every((n) => n.length <= 50)).toBe(true);
+  it("keeps every note to two lines on a small phone", () => {
+    expect(NOTES.filter((n) => n.length > 44)).toEqual([]);
   });
 });

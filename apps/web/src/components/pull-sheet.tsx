@@ -5,7 +5,7 @@ import { hapticTick } from "@/lib/haptics";
 /** Faster than this (px per ms) counts as a flick, whatever the distance. */
 const FLICK = 0.5;
 /** iOS's sheet curve. */
-const SPRING = "transform 480ms cubic-bezier(0.32, 0.72, 0, 1)";
+const CURVE = "480ms cubic-bezier(0.32, 0.72, 0, 1)";
 
 /**
  * Where a drag should land: open or shut, nothing in between. A flick goes the way it was
@@ -101,7 +101,6 @@ export function PullSheet({
         velocity: 0,
         moved: false,
       };
-      e.currentTarget.setPointerCapture?.(e.pointerId);
     },
     onPointerMove(e: PointerEvent<HTMLElement>) {
       const d = drag.current;
@@ -110,7 +109,12 @@ export function PullSheet({
       if (now > d.lastT) d.velocity = 0.7 * ((e.clientY - d.lastY) / (now - d.lastT)) + 0.3 * d.velocity;
       d.lastY = e.clientY;
       d.lastT = now;
-      if (Math.abs(e.clientY - d.startY) > 4) d.moved = true;
+      if (!d.moved && Math.abs(e.clientY - d.startY) > 4) {
+        d.moved = true;
+        // Capture only once it's a drag: a captured tap's click goes to the capturing
+        // element, not the bar button, so a plain tap would never toggle the sheet.
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      }
       if (d.moved) setLive(resist(d.from + e.clientY - d.startY, max));
     },
     onPointerUp(e: PointerEvent<HTMLElement>) {
@@ -137,6 +141,16 @@ export function PullSheet({
   }
 
   const offset = live ?? (open ? max : 0);
+  // How far down the sheet is, 0 to 1 (--pull in index.css). Set on the nearest
+  // [data-pull-scope] (the whole frame), so the masthead can respond too, not just the drawer.
+  const pull = Math.min(1, Math.max(0, offset / max));
+  const settling = live === null;
+  useLayoutEffect(() => {
+    const scope = frameRef.current?.closest<HTMLElement>("[data-pull-scope]") ?? frameRef.current;
+    if (!scope) return;
+    scope.style.setProperty("--pull", String(pull));
+    scope.style.transition = settling ? `--pull ${CURVE}` : "none";
+  }, [pull, settling]);
 
   return (
     <div ref={frameRef} className="relative -mt-4 flex min-h-0 flex-1 flex-col">
@@ -144,19 +158,20 @@ export function PullSheet({
         {drawer}
       </div>
       <div
-        className="relative z-10 flex min-h-0 flex-1 flex-col rounded-t-[20px] bg-background text-foreground"
-        style={{ transform: `translateY(${offset}px)`, transition: live === null ? SPRING : "none" }}
+        className="relative z-10 flex min-h-0 flex-1 flex-col rounded-t-[20px] bg-background text-foreground shadow-[0_-12px_32px_-18px_rgb(0_0_0/0.45)]"
+        style={{ transform: `translateY(${offset}px)`, transition: settling ? `transform ${CURVE}` : "none" }}
       >
-        <div className="touch-none select-none" {...handlers}>
+        <div className="relative touch-none pt-2 select-none" {...handlers}>
+          {/* The bar sits on the sheet's edge, over the headline's top padding, so it takes no room. */}
           <button
             type="button"
             aria-expanded={open}
             aria-controls={drawerId}
             aria-label={label}
             onClick={() => onClick(true)}
-            className="flex h-6 w-full cursor-grab items-end justify-center rounded-t-[20px] outline-none focus-visible:[&>span]:bg-foreground/50 active:cursor-grabbing"
+            className="absolute inset-x-0 top-0 z-30 flex h-6 cursor-grab justify-center rounded-t-[20px] pt-[7px] outline-none focus-visible:[&>span]:bg-foreground/50 active:cursor-grabbing"
           >
-            <span className="h-1 w-9 rounded-full bg-foreground/15 transition-colors" />
+            <span className="h-[2px] w-10 rounded-full bg-foreground/12 transition-colors" />
           </button>
           {grip}
         </div>
@@ -165,7 +180,7 @@ export function PullSheet({
           <button
             type="button"
             aria-label={`Close ${label.toLowerCase()}`}
-            className="absolute inset-0 top-6 z-20 touch-none cursor-grab"
+            className="absolute inset-0 z-20 touch-none cursor-grab"
             onClick={() => onClick(false)}
             {...handlers}
           />

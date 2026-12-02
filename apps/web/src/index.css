@@ -226,6 +226,30 @@
   animation: scan-sweep 2.6s cubic-bezier(0.45, 0, 0.35, 1) 900ms infinite both;
 }
 
+/* How far the pull-down sheet is open, 0 to 1 (components/pull-sheet.tsx). Registered so
+   it can ease along with the sheet when it snaps. */
+@property --pull {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+/* What's behind the sheet unfolds as it's pulled: each line (set --i to its order) fades
+   and drops into place a little after the one before. */
+@utility pull-reveal {
+  --reveal: clamp(0, calc((var(--pull) - var(--i, 0) * 0.12) * 1.6), 1);
+  opacity: var(--reveal);
+  transform: translateY(calc((1 - var(--reveal)) * -14px));
+}
+
+/* Collapses to nothing as the sheet is pulled down: for header details the card repeats. */
+@utility pull-collapse {
+  display: inline-block;
+  overflow: hidden;
+  max-width: calc((1 - var(--pull, 0)) * 12em);
+  opacity: calc(1 - var(--pull, 0) * 1.8);
+}
+
 /* New messages, opened tabs and cards rise into place. */
 @utility rise-in {
   animation: rise-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;

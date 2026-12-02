@@ -8,7 +8,10 @@ export function Loading({ children, hint, className }: { children: ReactNode; hi
   return (
     <div
       role="status"
-      className={cn("flex flex-col items-center gap-3 rounded-[20px] border border-dashed px-4 py-8 text-center", className)}
+      className={cn(
+        "flex flex-col items-center gap-3 rounded-[20px] border border-dashed px-4 py-8 text-center",
+        className,
+      )}
     >
       <LoaderCircle className="size-7 text-primary motion-safe:animate-spin" aria-hidden />
       <div>

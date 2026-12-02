@@ -9,6 +9,8 @@ const EASE = "duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)]";
  * slides over it, and pulling the sheet down reveals more of it.
  */
 export const STAGE = "ombre grain h-full min-h-0 gap-0";
+/** Put on the element with STAGE, so the pull-down progress reaches the masthead. */
+export const PULL_SCOPE = { "data-pull-scope": "" };
 
 /**
  * The brand band: the shop's name and status line on the ombre, running up under the
@@ -37,7 +39,7 @@ export function Masthead({
     >
       <div className="flex min-h-9 items-center gap-3">
         <h1 className="min-w-0 truncate text-[17px] font-medium tracking-[-0.02em]">{title}</h1>
-        <p className="ml-auto truncate font-mono text-[10.5px] tracking-[0.08em] uppercase opacity-90">{status}</p>
+        <Status text={status} />
         {actions}
       </div>
       <div
@@ -48,6 +50,21 @@ export function Masthead({
         )}
       />
     </header>
+  );
+}
+
+/**
+ * The status line. Anything after its first " · " (like the hours) folds away while the
+ * pull-down sheet is open, since the shop card shows it, and the rest slides over.
+ */
+function Status({ text }: { text: string }) {
+  const [lead, ...rest] = text.split(" · ");
+  return (
+    <p className="ml-auto flex min-w-0 font-mono text-[10.5px] tracking-[0.08em] whitespace-nowrap uppercase opacity-90">
+      <span className="truncate">{lead}</span>
+      {/* Non-breaking spaces: a plain leading space would vanish at the start of the span. */}
+      {rest.length > 0 && <span className="pull-collapse">{`\u00a0·\u00a0${rest.join(" · ")}`}</span>}
+    </p>
   );
 }
 
