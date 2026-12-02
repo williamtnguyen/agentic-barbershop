@@ -3,7 +3,9 @@ import { useRef, useState } from "react";
 
 import { DeskAvatar } from "@/components/brand";
 import { Button } from "@/components/ui/button";
+import { HEADER } from "@/components/header";
 import { PAGE, SHELL } from "@/components/shell";
+import { TabIndicator } from "@/components/tab-indicator";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { config } from "@/config";
@@ -16,7 +18,8 @@ import { useChat } from "@/features/chat/useChat";
 import { getSuggestions } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-type Tab = "book" | "chat" | "consult";
+const TABS = ["chat", "book", "consult"] as const;
+type Tab = (typeof TABS)[number];
 
 function initialTab(): Tab {
   const hash = window.location.hash.slice(1);
@@ -52,15 +55,17 @@ export function App() {
     <div className={PAGE}>
       <Card className={SHELL}>
         <Tabs value={tab} onValueChange={changeTab} className="h-full min-h-0 gap-0">
-          <header className="relative border-b px-4 pt-3 pb-3">
+          <header className={HEADER.bar}>
             <div className="flex items-center gap-3">
-              <DeskAvatar className="size-10" />
+              <DeskAvatar className={HEADER.avatar} />
               <div className="min-w-0 flex-1">
                 <CardTitle className="truncate text-base">{config.businessName}</CardTitle>
-                <CardDescription className="mt-1 flex items-center gap-1.5 text-xs whitespace-nowrap">
-                  <span className="size-1.5 shrink-0 rounded-full bg-success" aria-hidden />
-                  <span className="truncate">Open for online booking</span>
-                </CardDescription>
+                <div className={HEADER.fold}>
+                  <CardDescription className="flex items-center gap-1.5 overflow-hidden pt-1 text-xs whitespace-nowrap">
+                    <span className="size-1.5 shrink-0 rounded-full bg-success" aria-hidden />
+                    <span className="truncate">Open for online booking</span>
+                  </CardDescription>
+                </div>
               </div>
               {tab === "chat" && (
                 <Button variant="ghost" size="sm" onClick={newChat} disabled={!chatStarted}>
@@ -69,7 +74,8 @@ export function App() {
                 </Button>
               )}
             </div>
-            <TabsList className="mt-3 w-full">
+            <TabsList className={HEADER.tabs}>
+              <TabIndicator index={TABS.indexOf(tab)} count={TABS.length} />
               <TabsTrigger value="chat">
                 <MessageCircle />
                 Chat

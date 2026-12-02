@@ -36,14 +36,14 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute:
 function Bubble({ message, lastInRun, name }: { message: Message; lastInRun: boolean; name: string }) {
   const mine = message.from === "client";
   return (
-    <li className={cn("flex flex-col gap-1", mine ? "items-end" : "items-start")}>
+    <li className={cn("rise-in flex flex-col gap-1", mine ? "items-end" : "items-start")}>
       <div className={cn("flex max-w-[85%] items-end gap-2", mine && "flex-row-reverse")}>
         {!mine &&
           (lastInRun ? <DeskAvatar className="size-7" /> : <span className="w-7 shrink-0" />)}
         <div
           className={cn(
             "rounded-2xl px-3.5 py-2 text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]",
-            mine ? "bg-primary text-primary-foreground" : "bg-muted text-foreground",
+            mine ? "glossy text-primary-foreground" : "raised border bg-card text-foreground dark:bg-muted",
             lastInRun && (mine ? "rounded-br-sm" : "rounded-bl-sm"),
           )}
         >
@@ -121,7 +121,7 @@ export function ChatPanel({
         aria-live="polite"
         aria-busy={pending}
         ref={thread}
-        className="flex-1 overflow-y-auto overscroll-contain px-4 py-5"
+        className="flex-1 overflow-y-auto overscroll-contain bg-muted/40 px-4 py-5"
       >
         <ol className="flex flex-col gap-1.5">
           {messages.map((m, i) => (
@@ -135,7 +135,7 @@ export function ChatPanel({
           {pending && (
             <li className="mt-1.5 flex items-end gap-2" aria-label={`${voice.name} is typing`}>
               <DeskAvatar className="size-7" />
-              <div className="flex gap-1 rounded-2xl rounded-bl-sm bg-muted px-3.5 py-3">
+              <div className="raised flex gap-1 rounded-2xl rounded-bl-sm border bg-card px-3.5 py-3 dark:bg-muted">
                 {[0, 1, 2].map((i) => (
                   <span key={i} className="typing-dot size-1.5 rounded-full bg-muted-foreground" />
                 ))}
@@ -182,7 +182,7 @@ export function ChatPanel({
         )}
       </section>
 
-      <form onSubmit={submit} className="border-t p-3">
+      <form onSubmit={submit} className="frosted relative z-10 p-3 shadow-[0_-1px_0_var(--border)]">
         <div className="relative">
           <label htmlFor="message" className="sr-only">
             Message
@@ -197,7 +197,7 @@ export function ChatPanel({
             maxLength={2000}
             enterKeyHint="send"
             placeholder={voice.placeholder}
-            className="max-h-36 min-h-11 resize-none rounded-xl py-2.5 pr-12 pointer-coarse:min-h-12 pointer-coarse:pr-14"
+            className="raised max-h-36 min-h-11 resize-none rounded-xl bg-background py-2.5 pr-12 pointer-coarse:min-h-12 pointer-coarse:pr-14"
           />
           <Button
             type="submit"

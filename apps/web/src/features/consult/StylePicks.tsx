@@ -117,7 +117,10 @@ function growth(months: number | null) {
 
 function StyleCard({ rec, top, onBook }: { rec: StyleRecommendation; top: boolean; onBook: () => void }) {
   return (
-    <article className="space-y-4 rounded-xl border bg-card p-4" aria-label={rec.cut}>
+    <article
+      className={cn("raised rise-in space-y-4 rounded-xl border bg-card p-4", top && "ring-1 ring-primary/30")}
+      aria-label={rec.cut}
+    >
       <div className="flex items-center justify-between gap-3">
         {top ? <Badge variant="secondary">Top pick</Badge> : <span />}
         <span className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -354,7 +357,7 @@ export function StylePicks({
                 <button
                   type="button"
                   onClick={() => setOpen(i)}
-                  className="flex w-full items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 text-left hover:bg-accent pointer-coarse:min-h-14"
+                  className="raised flex w-full items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 text-left transition-transform hover:bg-accent active:scale-[0.98] pointer-coarse:min-h-14"
                 >
                   <span className="min-w-0">
                     <span className="block text-lg leading-tight font-semibold">{rec.cut}</span>
