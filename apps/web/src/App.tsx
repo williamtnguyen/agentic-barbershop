@@ -10,6 +10,7 @@ import { config } from "@/config";
 import { BookPanel, type ChosenStyle } from "@/features/booking/BookPanel";
 import { ChatPanel } from "@/features/chat/ChatPanel";
 import { type ConsultResult, ConsultPanel } from "@/features/consult/ConsultPanel";
+import { preloadFaceTracking } from "@/features/consult/faceTracking";
 import type { StylePick } from "@/features/consult/StylePicks";
 import { useChat } from "@/features/chat/useChat";
 import { cn } from "@/lib/utils";
@@ -76,7 +77,8 @@ export function App() {
                 <MessageCircle />
                 Chat
               </TabsTrigger>
-              <TabsTrigger value="consult">
+              {/* Start loading face tracking as soon as the client reaches for the tab. */}
+              <TabsTrigger value="consult" onPointerDown={preloadFaceTracking} onFocus={preloadFaceTracking}>
                 <ScanFace />
                 Consult
               </TabsTrigger>

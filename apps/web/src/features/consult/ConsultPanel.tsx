@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 
 import type { Capture, FrameState } from "./analyzer";
 import { loadFaceTracking, preloadFaceTracking } from "./faceTracking";
+import { loadTimes } from "./loadTimes";
 import { drawFace } from "./overlay";
 import { HOLD_STILL } from "./quality";
 import { type StylePick, StylePicks } from "./StylePicks";
@@ -81,6 +82,8 @@ export function ConsultPanel({
   const face = useMemo(() => (capture ? toRequest(capture) : null), [capture]);
   const [copied, setCopied] = useState(false);
   const [tracking, setTracking] = useState(false);
+  // Development only: how long the client waited for face tracking after the camera showed.
+  const [waited, setWaited] = useState<number | null>(null);
 
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -129,6 +132,8 @@ export function ConsultPanel({
     }
     setStep("live");
     setTracking(false);
+    setWaited(null);
+    const liveAt = performance.now();
 
     // 2. Face tracking, usually already loaded since the tab opened.
     let loaded;
@@ -142,6 +147,7 @@ export function ConsultPanel({
     }
     if (stream.current !== media) return; // the client left or restarted meanwhile
     setTracking(true);
+    setWaited(performance.now() - liveAt);
     const { analyzer, connections } = loaded;
     stopTracking.current = analyzer.stop;
     let lastNudge = "";
@@ -236,6 +242,13 @@ export function ConsultPanel({
           </div>
         )}
       </div>
+
+      {import.meta.env.DEV && showCamera && (
+        <p className="text-center font-mono text-[11px] text-muted-foreground" data-testid="load-times">
+          {[loadTimes(), waited !== null && `waited ${(waited / 1000).toFixed(1)}s`].filter(Boolean).join(" · ") ||
+            "loading…"}
+        </p>
+      )}
 
       {step === "measuring" && <p className="text-center text-sm text-muted-foreground">Reading your measurements…</p>}
 

@@ -30,7 +30,9 @@ function mediapipeEngine(): Plugin {
         const name = (req.url ?? "").split("?")[0].replace(/^\//, "");
         if (!files.includes(name) || !existsSync(dir + name)) return next();
         res.setHeader("content-type", name.endsWith(".wasm") ? "application/wasm" : "text/javascript");
-        res.setHeader("cache-control", "no-cache");
+        // The version in the path changes with every upgrade, so the browser can keep this
+        // for good instead of fetching ~4 MB again on each visit (slow over Codespaces).
+        res.setHeader("cache-control", "public, max-age=31536000, immutable");
         if (!/\bgzip\b/.test(String(req.headers["accept-encoding"] ?? ""))) return res.end(readFileSync(dir + name));
         if (!gzipped.has(name)) gzipped.set(name, gzipSync(readFileSync(dir + name)));
         res.setHeader("content-encoding", "gzip");
