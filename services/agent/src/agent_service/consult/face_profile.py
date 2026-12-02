@@ -61,6 +61,11 @@ def _band(value: float, key: str, low: str, mid: str, high: str) -> str:
     return low if value < lo else high if value > hi else mid
 
 
+def lean(value: float, key: str) -> float:
+    """-1 to 1: how far `value` leans below (-) or above (+) the middle of the band for `key`."""
+    return 2 * _above(value, key) - 1
+
+
 def _above(value: float, key: str) -> float:
     """0 to 1: how clearly `value` is above the band for `key` (0.5 at its middle)."""
     lo, hi = THRESHOLDS[key]
