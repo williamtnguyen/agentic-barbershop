@@ -103,7 +103,8 @@ Each line is roughly one small PR.
 **Consultation**
 - [x] Face analysis: live face guide in the browser, per-region face profile and hairline from measurements only
 - [x] Style catalog (base cuts + side treatments) and researched, cited styling principles ([docs/consult/PRINCIPLES.md](docs/consult/PRINCIPLES.md)); scoring
-- [ ] Consultation agent: photo (opt-out) + profile + catalog, recommendations straight into booking with barber notes
+- [x] Style picks in the Consult tab: quick hair questions, top pick with what to ask for and barber notes, Book this carries the notes into the booking
+- [ ] Consultation agent: photo (opt-out) + profile + catalog, personalized picks
 - [ ] Client profile memory; feedback after the cut ("clients with a similar face loved this")
 
 **Later:** payments ledger and reminders, dashboard, try-on images, full site and portfolio

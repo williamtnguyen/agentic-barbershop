@@ -1,4 +1,4 @@
-import { CheckCircle2, Clock } from "lucide-react";
+import { CheckCircle2, Clock, Scissors } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -14,13 +14,22 @@ import { SlotPicker } from "./SlotPicker";
 
 const EMPTY_FORM = { firstName: "", lastName: "", phone: "", note: "" };
 
-export function BookPanel() {
+/** A style picked in the consult: shown at the top, its spec goes into the barber's note. */
+export interface ChosenStyle {
+  style: string;
+  note: string;
+  /** Changes with every pick, so picking the same style again still refills the note. */
+  id: number;
+}
+
+export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
   const [managing, setManaging] = useState(false);
   const [services, setServices] = useState<Service[] | null>(null);
   const [servicesError, setServicesError] = useState<string | null>(null);
   const [service, setService] = useState<Service | null>(null);
   const [time, setTime] = useState<TimeSlot | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [style, setStyle] = useState<string | null>(null);
   const [phoneTouched, setPhoneTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,6 +45,14 @@ export function BookPanel() {
       .catch((err) => setServicesError(messageOf(err)));
   };
   useEffect(loadServices, []);
+
+  useEffect(() => {
+    if (!chosen) return;
+    setManaging(false);
+    setBooked(null);
+    setForm((f) => ({ ...f, note: chosen.note }));
+    setStyle(chosen.style);
+  }, [chosen]);
 
   useEffect(() => {
     if (time) detailsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
@@ -81,6 +98,7 @@ export function BookPanel() {
     setService(null);
     setTime(null);
     setForm(EMPTY_FORM);
+    setStyle(null);
     setPhoneTouched(false);
     setError(null);
   }
@@ -116,6 +134,15 @@ export function BookPanel() {
 
   return (
     <div className="space-y-7 px-4 py-5">
+      {style && (
+        <div className="flex items-start gap-3 rounded-lg border bg-muted/40 px-3 py-2.5">
+          <Scissors className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <div className="min-w-0 text-sm">
+            <p className="font-medium">{style}</p>
+            <p className="text-muted-foreground">The cut details are in your note for the barber.</p>
+          </div>
+        </div>
+      )}
       <Section title="Service" id="service-heading">
         {servicesError && (
           <Notice

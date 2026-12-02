@@ -164,4 +164,26 @@ describe("BookPanel", () => {
     await user.click(screen.getByRole("button", { name: "Book an appointment" }));
     expect(await screen.findByRole("radio", { name: /Clipper Cut/ })).toBeInTheDocument();
   });
+
+  it("books a style picked in the consult, with its notes for the barber", async () => {
+    const fetchMock = mockApi();
+    const note = "Consult pick: French crop + Low fade\nTop: 1-2 in\nSides: skin to #3";
+    const { rerender } = render(<BookPanel chosen={{ style: "French crop + Low fade", note, id: 1 }} />);
+    expect(screen.getByText("French crop + Low fade")).toBeInTheDocument();
+
+    const user = await pickClipperThursdayNoon();
+    expect(screen.getByLabelText(/Note for the barber/)).toHaveValue(note);
+    await user.type(screen.getByLabelText("First name"), "Sam");
+    await user.type(screen.getByLabelText("Mobile number"), "(408) 555-0123");
+    await user.click(screen.getByRole("button", { name: "Book Thursday, Nov 19 at 12:00 PM" }));
+    await screen.findByRole("heading", { name: "You're booked, Sam" });
+    expect(JSON.parse(calls(fetchMock, "/bookings")[0][1]!.body as string).note).toBe(note);
+
+    // Booking another clears the style; picking one again in the consult brings it back.
+    await user.click(screen.getByRole("button", { name: "Book another appointment" }));
+    expect(screen.queryByText("French crop + Low fade")).not.toBeInTheDocument();
+    rerender(<BookPanel chosen={{ style: "Caesar cut + Low fade", note: "Consult pick: Caesar", id: 2 }} />);
+    expect(screen.getByText("Caesar cut + Low fade")).toBeInTheDocument();
+  });
 });
+
