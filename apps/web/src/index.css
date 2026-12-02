@@ -78,6 +78,13 @@
   html {
     color-scheme: light dark;
   }
+  /* The page never scrolls or bounces; the app scrolls inside (components/shell.ts). */
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
   body {
     @apply bg-background font-sans text-foreground antialiased;
   }

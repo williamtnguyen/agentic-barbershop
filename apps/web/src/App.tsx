@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 
 import { DeskAvatar } from "@/components/brand";
 import { Button } from "@/components/ui/button";
-import { SHELL } from "@/components/shell";
+import { PAGE, SHELL } from "@/components/shell";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { config } from "@/config";
@@ -48,7 +48,7 @@ export function App() {
   }
 
   return (
-    <div className="flex min-h-dvh justify-center bg-muted/50 sm:items-center sm:p-6">
+    <div className={PAGE}>
       <Card className={SHELL}>
         <Tabs value={tab} onValueChange={changeTab} className="h-full min-h-0 gap-0">
           <header className="relative border-b px-4 pt-3 pb-3">
@@ -95,7 +95,7 @@ export function App() {
           <TabsContent
             value="book"
             forceMount
-            className="min-h-0 overflow-y-auto data-[state=inactive]:hidden"
+            className="min-h-0 overflow-y-auto overscroll-contain data-[state=inactive]:hidden"
           >
             <BookPanel chosen={chosen} />
           </TabsContent>
@@ -107,7 +107,7 @@ export function App() {
             <ChatPanel chat={chat} draft={draft} setDraft={setDraft} inputRef={input} />
           </TabsContent>
           {/* Not kept mounted: leaving the tab unmounts it, which turns the camera off. */}
-          <TabsContent value="consult" className="min-h-0 overflow-y-auto">
+          <TabsContent value="consult" className="min-h-0 overflow-y-auto overscroll-contain">
             <ConsultPanel remembered={consult} onResult={setConsult} onBook={bookStyle} />
           </TabsContent>
         </Tabs>
