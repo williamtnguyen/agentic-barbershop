@@ -2,7 +2,8 @@ import { RotateCcw } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Headline, Masthead, Sheet } from "@/components/masthead";
+import { Headline, Masthead, STAGE } from "@/components/masthead";
+import { PullSheet } from "@/components/pull-sheet";
 import { PAGE, SHELL } from "@/components/shell";
 import { TabIndicator } from "@/components/tab-indicator";
 import { Card } from "@/components/ui/card";
@@ -14,6 +15,8 @@ import { type ConsultResult, ConsultPanel } from "@/features/consult/ConsultPane
 import { preloadFaceTracking } from "@/features/consult/faceTracking";
 import type { StylePick } from "@/features/consult/StylePicks";
 import { useChat } from "@/features/chat/useChat";
+import { pickNote } from "@/features/shop/notes";
+import { ShopCard } from "@/features/shop/ShopCard";
 import { getSuggestions } from "@/lib/api";
 
 type Tab = "book" | "chat" | "consult";
@@ -36,6 +39,7 @@ export function App() {
   const input = useRef<HTMLTextAreaElement>(null);
   const chatStarted = chat.messages.some((m) => m.from === "client");
   const [consult, setConsult] = useState<ConsultResult | null>(null);
+  const [note, setNote] = useState(() => pickNote());
   const [chosen, setChosen] = useState<ChosenStyle | null>(null);
 
   function changeTab(next: string) {
@@ -57,7 +61,7 @@ export function App() {
   return (
     <div className={PAGE}>
       <Card className={SHELL}>
-        <Tabs value={tab} onValueChange={changeTab} className="h-full min-h-0 gap-0">
+        <Tabs value={tab} onValueChange={changeTab} className={STAGE}>
           <Masthead
             title={config.businessName}
             status={config.brandStatus}
@@ -77,8 +81,13 @@ export function App() {
               )
             }
           />
-          <Sheet>
-            <Headline>{HEADLINES[tab]}</Headline>
+          <PullSheet
+            label="Shop info"
+            drawer={<ShopCard note={note} />}
+            grip={<Headline>{HEADLINES[tab]}</Headline>}
+            // A new note for the next pull, chosen out of sight.
+            onOpenChange={(open) => !open && setNote((last) => pickNote(last))}
+          >
             <TabsList>
               <TabIndicator active={tab} />
               <TabsTrigger value="chat">Chat</TabsTrigger>
@@ -103,7 +112,7 @@ export function App() {
             <TabsContent value="consult" className="min-h-0 overflow-y-auto overscroll-contain">
               <ConsultPanel remembered={consult} onResult={setConsult} onBook={bookStyle} />
             </TabsContent>
-          </Sheet>
+          </PullSheet>
         </Tabs>
       </Card>
     </div>

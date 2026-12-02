@@ -1,7 +1,7 @@
 import { LogOut, RotateCcw } from "lucide-react";
 import { type FormEvent, useCallback, useRef, useState } from "react";
 
-import { Headline, Masthead, Sheet } from "@/components/masthead";
+import { Headline, Masthead, Sheet, STAGE } from "@/components/masthead";
 import { PAGE, SHELL } from "@/components/shell";
 import { TabIndicator } from "@/components/tab-indicator";
 import { Button } from "@/components/ui/button";
@@ -87,7 +87,7 @@ function Signed({ session, onSignOut }: { session: AdminSession; onSignOut: (exp
   const chatStarted = chat.messages.some((m) => m.from === "client");
 
   return (
-    <Tabs value={tab} onValueChange={setTab} className="h-full min-h-0 gap-0">
+    <Tabs value={tab} onValueChange={setTab} className={STAGE}>
       <Masthead
         title={config.businessName}
         status="Owner"
@@ -156,7 +156,7 @@ export default function AdminApp() {
         {session ? (
           <Signed session={session} onSignOut={signOut} />
         ) : (
-          <div className="flex h-full min-h-0 flex-col">
+          <div className={`flex flex-col ${STAGE}`}>
             <Masthead title={config.businessName} status="Owner" />
             <Sheet>
               {expired && (

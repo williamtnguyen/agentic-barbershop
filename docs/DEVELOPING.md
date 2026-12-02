@@ -63,6 +63,7 @@ sees new or changed secrets after you stop and restart it.
 | `BUSINESS_NAME`, `VITE_BUSINESS_NAME` | Shop name the agent and web app show | Your choice |
 | `VITE_BRAND_STATUS` | Optional; the small line next to the name in the header, like your hours. Default "Open for online booking" | Your choice |
 | `VITE_BRAND_PALETTE` | Optional; the header ombre: `sky`, `sunset`, `matcha`, or `rotate` (default, eases through all three) | Your choice |
+| `VITE_BRAND_HOURS`, `VITE_BRAND_ADDRESS`, `VITE_BRAND_INSTAGRAM`, `VITE_BRAND_PHONE` | Optional; the shop card revealed by pulling the sheet down (address links to maps, Instagram to the profile, phone to a call). Each shows only when set | Your choice |
 | `ADMIN_PASSWORD` | Owner's sign-in for the admin page (`/#admin`), 12+ characters. Empty turns admin off | Your choice; a passphrase from your password manager |
 
 Deployed, these live in SSM Parameter Store in each AWS account ([AWS.md](AWS.md)); `.env`

@@ -13,5 +13,12 @@ export const config = {
   brandStatus: import.meta.env.VITE_BRAND_STATUS || "Open for online booking",
   /** The ombre band's colors: one palette, or "rotate" to ease through them all. */
   brandPalette: palette(import.meta.env.VITE_BRAND_PALETTE),
+  /** The shop card behind the sheet (pull it down). Each shows only when set. */
+  shop: {
+    hours: import.meta.env.VITE_BRAND_HOURS || "",
+    address: import.meta.env.VITE_BRAND_ADDRESS || "",
+    instagram: (import.meta.env.VITE_BRAND_INSTAGRAM || "").replace(/^@/, ""),
+    phone: import.meta.env.VITE_BRAND_PHONE || "",
+  },
   apiBaseUrl: (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, ""),
 };

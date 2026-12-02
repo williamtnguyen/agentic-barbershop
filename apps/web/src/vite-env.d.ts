@@ -4,6 +4,10 @@ interface ImportMetaEnv {
   readonly VITE_BUSINESS_NAME?: string;
   readonly VITE_BRAND_STATUS?: string;
   readonly VITE_BRAND_PALETTE?: string;
+  readonly VITE_BRAND_HOURS?: string;
+  readonly VITE_BRAND_ADDRESS?: string;
+  readonly VITE_BRAND_INSTAGRAM?: string;
+  readonly VITE_BRAND_PHONE?: string;
   readonly VITE_API_BASE_URL?: string;
 }
 
