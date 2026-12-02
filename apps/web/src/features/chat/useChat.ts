@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 
-import { type ChatReply, ChatError, sendChat, type Turn } from "@/lib/api";
+import { type ChatReply, ChatError, sendChat, type Suggestion, type Turn } from "@/lib/api";
 
 export interface Message {
   id: number;
@@ -13,7 +13,7 @@ export const GREETING =
   "Hey! I can book you in or answer questions about cuts, prices and hours. What do you need?";
 
 type Send = (message: string, conversationId?: string) => Promise<ChatReply>;
-type Suggest = (turns: Turn[]) => Promise<string[]>;
+type Suggest = (turns: Turn[]) => Promise<Suggestion[]>;
 
 /**
  * Conversation state for one chat: the front desk by default, or another assistant.
@@ -27,7 +27,7 @@ export function useChat({
 }: { send?: Send; greetingText?: string; suggest?: Suggest } = {}) {
   const greeting = (): Message => ({ id: 0, from: "desk", text: greetingText, at: new Date() });
   const [messages, setMessages] = useState<Message[]>(() => [greeting()]);
-  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   // The conversation so far, for suggestions (state inside callbacks would be stale).
   const history = useRef<Message[]>([]);
   const [pending, setPending] = useState(false);

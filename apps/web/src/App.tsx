@@ -105,7 +105,7 @@ export function App() {
             forceMount
             className="min-h-0 data-[state=inactive]:hidden"
           >
-            <ChatPanel chat={chat} draft={draft} setDraft={setDraft} inputRef={input} />
+            <ChatPanel chat={chat} draft={draft} setDraft={setDraft} inputRef={input} onAction={changeTab} />
           </TabsContent>
           {/* Not kept mounted: leaving the tab unmounts it, which turns the camera off. */}
           <TabsContent value="consult" className="min-h-0 overflow-y-auto overscroll-contain">

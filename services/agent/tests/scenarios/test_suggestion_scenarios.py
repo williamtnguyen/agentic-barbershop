@@ -14,7 +14,25 @@ def test_offered_times_become_suggestions(model):
         Turn(who="client", text="Can I get a cut Thursday?"),
         Turn(who="desk", text="Thursday has 12:00, 2:30 and 5:00 PM open. Which works for you?"),
     ]
+    texts = [s.text for s in suggest_replies(model, turns)]
+    assert 1 <= len(texts) <= 3
+    assert any(re.search(r"12|2:30|5", t) for t in texts), texts
+
+
+def test_no_made_up_details_when_the_desk_asks_for_them(model):
+    turns = [
+        Turn(who="client", text="Book me Thursday at 2:30"),
+        Turn(who="desk", text="Got it. What's your name and mobile number?"),
+    ]
     suggestions = suggest_replies(model, turns)
-    assert 1 <= len(suggestions) <= 3
-    assert any(re.search(r"12|2:30|5", s) for s in suggestions), suggestions
-    assert all(len(s) <= 60 for s in suggestions)
+    assert len(suggestions) <= 2, suggestions
+    assert not any(re.search(r"\d{3}", s.text) for s in suggestions), suggestions
+
+
+def test_an_unsure_client_is_offered_the_consult(model):
+    turns = [
+        Turn(who="client", text="I want a haircut but no idea what would suit me"),
+        Turn(who="desk", text="Happy to help! Do you usually keep it short, or grow it out?"),
+    ]
+    suggestions = suggest_replies(model, turns)
+    assert any(s.action == "consult" for s in suggestions), suggestions

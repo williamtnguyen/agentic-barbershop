@@ -81,7 +81,7 @@ Each line is roughly one small PR.
 - [x] Codespaces dev environment and one-command local start
 - [x] Booking calendar: pick a service, day and time without chatting
 - [x] Reschedule and cancel by chat or on the web, with a booking reference
-- [x] Reply suggestions: tappable next replies after every answer, from a separate background call
+- [x] Reply suggestions: tappable next replies after every answer, from a separate background call; never personal details, and some open the consult or the booking calendar
 
 **Deploy**
 - [x] Infra: Lambda + HTTP API + Parameter Store + S3/CloudFront (CDK), beta and prod accounts

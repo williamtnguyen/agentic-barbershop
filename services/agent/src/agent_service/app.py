@@ -10,7 +10,7 @@ from strands.models import Model
 
 from agent_service import __version__
 from agent_service.admin_api import router as admin_router
-from agent_service.agents.suggestions import MAX_TURNS, Turn, suggest_replies
+from agent_service.agents.suggestions import MAX_TURNS, Suggestion, Turn, suggest_replies
 from agent_service.booking import Clock, utc_now
 from agent_service.booking_api import router as booking_router
 from agent_service.consult_api import router as consult_router
@@ -50,7 +50,7 @@ class SuggestionsRequest(BaseModel):
 
 
 class SuggestionsResponse(BaseModel):
-    suggestions: list[str]
+    suggestions: list[Suggestion]
 
 
 def create_app(
