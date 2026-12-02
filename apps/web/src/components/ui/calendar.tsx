@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
+import { Spinner } from "@/components/spinner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -49,8 +50,7 @@ export function Calendar({
   const days = new Date(year, index + 1, 0).getDate();
   const atMin =
     minMonth !== undefined &&
-    (year < minMonth.getFullYear() ||
-      (year === minMonth.getFullYear() && index <= minMonth.getMonth()));
+    (year < minMonth.getFullYear() || (year === minMonth.getFullYear() && index <= minMonth.getMonth()));
 
   return (
     <div className={cn("w-full", className)} aria-busy={loading}>
@@ -65,8 +65,9 @@ export function Calendar({
         >
           <ChevronLeft />
         </Button>
-        <div className="text-sm font-medium" aria-live="polite">
+        <div className="flex items-center gap-2 text-lg font-light tracking-[-0.02em]" aria-live="polite">
           {monthTitle.format(new Date(year, index, 1))}
+          {loading && <Spinner className="size-3.5 text-muted-foreground" />}
         </div>
         <Button
           variant="ghost"
@@ -80,7 +81,11 @@ export function Calendar({
       </div>
       <div role="grid" className="grid grid-cols-7 gap-1 text-center">
         {WEEKDAYS.map((d) => (
-          <div key={d} role="columnheader" className="pb-1 text-xs text-muted-foreground">
+          <div
+            key={d}
+            role="columnheader"
+            className="pb-1 font-mono text-[10px] tracking-[0.08em] text-muted-foreground uppercase"
+          >
             {d}
           </div>
         ))}
@@ -100,11 +105,9 @@ export function Calendar({
               aria-label={`${dayTitle.format(new Date(year, index, i + 1))}${available ? "" : ", no openings"}`}
               onClick={() => onSelect(value)}
               className={cn(
-                "h-10 rounded-md text-sm transition-colors pointer-coarse:h-11 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                available
-                  ? "font-medium text-foreground hover:bg-accent"
-                  : "text-muted-foreground/40",
-                available && !isSelected && "bg-primary/8",
+                "mx-auto flex size-10 items-center justify-center rounded-full text-sm tabular-nums transition-colors pointer-coarse:size-11 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                available ? "text-foreground hover:bg-accent" : "text-muted-foreground/35",
+                available && !isSelected && "bg-primary/6",
                 isSelected && "bg-primary text-primary-foreground hover:bg-primary",
               )}
             >

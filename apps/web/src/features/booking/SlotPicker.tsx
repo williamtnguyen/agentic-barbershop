@@ -14,10 +14,20 @@ interface SlotPickerProps {
   /** Bump to fetch the chosen day's times again, e.g. after a time was just taken. */
   reload?: number;
   dayTitle?: string;
+  /** The day's step number in a numbered flow; the time is the next one. */
+  firstStep?: number;
 }
 
 /** Pick a day with openings, then an open time, for one service. Remount to reset. */
-export function SlotPicker({ serviceId, time, onTimeChange, onError, reload = 0, dayTitle = "Day" }: SlotPickerProps) {
+export function SlotPicker({
+  serviceId,
+  time,
+  onTimeChange,
+  onError,
+  reload = 0,
+  dayTitle = "Day",
+  firstStep,
+}: SlotPickerProps) {
   const thisMonth = useRef(new Date(new Date().getFullYear(), new Date().getMonth(), 1)).current;
   const [month, setMonth] = useState(thisMonth);
   const [openDays, setOpenDays] = useState<Set<string> | null>(null);
@@ -64,7 +74,7 @@ export function SlotPicker({ serviceId, time, onTimeChange, onError, reload = 0,
 
   return (
     <>
-      <Section title={dayTitle}>
+      <Section title={dayTitle} step={firstStep} chosen={day && formatDay(day)}>
         <Calendar
           month={month}
           onMonthChange={(m) => {
@@ -89,9 +99,9 @@ export function SlotPicker({ serviceId, time, onTimeChange, onError, reload = 0,
 
       {day && (
         <div ref={timesRef}>
-          <Section title={`Time on ${formatDay(day)}`}>
+          <Section title="Time" step={firstStep === undefined ? undefined : firstStep + 1} chosen={time?.label}>
             {times === null ? (
-              <div className="grid grid-cols-3 gap-2" aria-label="Loading times">
+              <div className="grid grid-cols-3 gap-2" aria-label="Loading times" aria-busy>
                 {Array.from({ length: 6 }, (_, i) => (
                   <div key={i} className="h-9 animate-pulse rounded-full bg-muted" />
                 ))}

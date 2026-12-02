@@ -4,6 +4,7 @@ import { type FormEvent, useCallback, useRef, useState } from "react";
 import { Headline, Masthead, Sheet, STAGE } from "@/components/masthead";
 import { PAGE, SHELL } from "@/components/shell";
 import { TabIndicator } from "@/components/tab-indicator";
+import { Spinner } from "@/components/spinner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -61,6 +62,7 @@ function SignIn({ onSignedIn }: { onSignedIn: (session: AdminSession) => void })
       </div>
       {error && <Notice>{error}</Notice>}
       <Button type="submit" className="w-full" disabled={busy || !password}>
+        {busy && <Spinner />}
         {busy ? "Signing in…" : "Sign in"}
       </Button>
     </form>
