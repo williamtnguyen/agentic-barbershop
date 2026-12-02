@@ -1,20 +1,29 @@
-import { AlertCircle, ArrowUp } from "lucide-react";
+import { AlertCircle, ArrowUp, CalendarDays, ScanFace } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useRef } from "react";
 
 import { DeskAvatar } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import type { Suggestion } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 import type { Message, useChat } from "./useChat";
 
-const QUICK_REPLIES = ["Book a haircut", "What do you offer?", "Any openings this Saturday?"];
+export type PillAction = NonNullable<Suggestion["action"]>;
+
+const QUICK_REPLIES: Suggestion[] = [
+  { text: "Book a haircut" },
+  { text: "What do you offer?" },
+  { text: "Help me pick a cut", action: "consult" },
+];
+
+const ACTION_ICONS = { consult: ScanFace, book: CalendarDays };
 
 interface Voice {
   /** Screen-reader name for the other side, e.g. "Front desk". */
   name: string;
   placeholder: string;
-  quickReplies: string[];
+  quickReplies: Suggestion[];
 }
 
 const FRONT_DESK: Voice = {
@@ -61,12 +70,15 @@ export function ChatPanel({
   setDraft,
   inputRef,
   voice = FRONT_DESK,
+  onAction,
 }: {
   chat: ReturnType<typeof useChat>;
   draft: string;
   setDraft: (value: string) => void;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   voice?: Voice;
+  /** Opens another part of the app for a pill with an action (without one, pills just send). */
+  onAction?: (action: PillAction) => void;
 }) {
   const { messages, pending, error, suggestions, send, retry } = chat;
   const thread = useRef<HTMLElement>(null);
@@ -137,17 +149,22 @@ export function ChatPanel({
             className="mt-4 flex flex-wrap justify-end gap-2 pl-9 motion-safe:animate-in motion-safe:fade-in"
             aria-label="Suggestions"
           >
-            {pills.map((text) => (
-              <Button
-                key={text}
-                variant="outline"
-                size="sm"
-                className="rounded-full"
-                onClick={() => send(text)}
-              >
-                {text}
-              </Button>
-            ))}
+            {pills.map((pill) => {
+              const action = pill.action && onAction ? pill.action : null;
+              const Icon = action ? ACTION_ICONS[action] : null;
+              return (
+                <Button
+                  key={pill.text}
+                  variant="outline"
+                  size="sm"
+                  className={cn("rounded-full", action && "border-primary/40 text-primary hover:text-primary")}
+                  onClick={() => (action ? onAction!(action) : send(pill.text))}
+                >
+                  {Icon && <Icon aria-hidden />}
+                  {pill.text}
+                </Button>
+              );
+            })}
           </div>
         )}
 

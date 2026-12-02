@@ -52,8 +52,16 @@ describe("Chat tab", () => {
   it("opens with a greeting and quick replies", async () => {
     await renderChat();
     expect(screen.getByText(GREETING)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Any openings this Saturday?" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "What do you offer?" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+
+  it("opens the consult from a pill instead of sending it", async () => {
+    const fetchMock = mockApi();
+    await renderChat();
+    await userEvent.click(screen.getByRole("button", { name: "Help me pick a cut" }));
+    expect(screen.getByRole("tab", { name: "Consult" })).toHaveAttribute("aria-selected", "true");
+    expect(sentBodies(fetchMock)).toEqual([]);
   });
 
   it("sends messages and keeps the same conversation", async () => {
@@ -184,7 +192,14 @@ describe("Chat tab composer and new chat", () => {
       if (url.endsWith("/chat/suggestions")) {
         suggestionsFor = JSON.parse(init.body as string);
         await new Promise<void>((resolve) => (release = resolve));
-        return new Response(JSON.stringify({ suggestions: ["2:30 PM works", "Any Saturday times?"] }));
+        return new Response(
+          JSON.stringify({
+            suggestions: [
+              { text: "2:30 PM works", action: null },
+              { text: "See open times", action: "book" },
+            ],
+          }),
+        );
       }
       if (url.endsWith("/chat")) {
         return new Response(JSON.stringify({ conversation_id: "c1", reply: "Thursday has 12:00 and 2:30 PM." }));
@@ -207,6 +222,7 @@ describe("Chat tab composer and new chat", () => {
       ],
     });
 
+    expect(screen.getByRole("button", { name: "See open times" })).toBeInTheDocument();
     await userEvent.click(pill);
     expect(screen.queryByRole("button", { name: "2:30 PM works" })).not.toBeInTheDocument();
     await waitFor(() =>
@@ -221,7 +237,7 @@ describe("Chat tab composer and new chat", () => {
       vi.fn(async (url: string) => {
         if (url.endsWith("/chat/suggestions")) {
           await new Promise<void>((resolve) => (release = resolve));
-          return new Response(JSON.stringify({ suggestions: ["Old idea"] }));
+          return new Response(JSON.stringify({ suggestions: [{ text: "Old idea" }] }));
         }
         if (url.endsWith("/chat")) return new Response(JSON.stringify({ conversation_id: "c1", reply: "Sure." }));
         return new Response("[]");
@@ -235,6 +251,23 @@ describe("Chat tab composer and new chat", () => {
     first();
     await waitFor(() => expect(screen.getAllByText("Sure.")).toHaveLength(2));
     expect(screen.queryByRole("button", { name: "Old idea" })).not.toBeInTheDocument();
+  });
+
+  it("opens the booking calendar from a suggested action", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.endsWith("/chat/suggestions")) {
+          return new Response(JSON.stringify({ suggestions: [{ text: "See open times", action: "book" }] }));
+        }
+        if (url.endsWith("/chat")) return new Response(JSON.stringify({ conversation_id: "c1", reply: "Sure." }));
+        return new Response("[]");
+      }),
+    );
+    await renderChat();
+    await type("When are you open?");
+    await userEvent.click(await screen.findByRole("button", { name: "See open times" }));
+    expect(screen.getByRole("tab", { name: "Book" })).toHaveAttribute("aria-selected", "true");
   });
 });
 

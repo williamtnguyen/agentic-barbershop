@@ -36,15 +36,26 @@ export interface Turn {
   text: string;
 }
 
+/** A pill the client can tap: sends its text, or with an action opens that tab instead. */
+export interface Suggestion {
+  text: string;
+  action?: "consult" | "book" | null;
+}
+
+function isSuggestion(item: unknown): item is Suggestion {
+  const s = item as Suggestion;
+  return typeof s?.text === "string" && (s.action == null || s.action === "consult" || s.action === "book");
+}
+
 /** Short replies the client can tap next, from the latest turns. */
-export async function getSuggestions(turns: Turn[]): Promise<string[]> {
+export async function getSuggestions(turns: Turn[]): Promise<Suggestion[]> {
   const body = await request<{ suggestions?: unknown }>("/chat/suggestions", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ turns: turns.slice(-6) }),
   });
   const list = Array.isArray(body?.suggestions) ? body.suggestions : [];
-  return list.filter((s): s is string => typeof s === "string");
+  return list.filter(isSuggestion);
 }
 
 // --- Booking ----------------------------------------------------------------
