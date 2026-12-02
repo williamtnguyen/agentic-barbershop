@@ -5,9 +5,15 @@ import { cn } from "@/lib/utils";
 const EASE = "duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)]";
 
 /**
- * The brand band: the shop's name and status line on a grainy ombre (index.css), running
- * up under the notch. While the phone keyboard is open (data-keyboard on <html>, see
- * lib/viewport.ts) it tucks in so more of the conversation shows.
+ * The grainy ombre (index.css) behind the whole frame: the masthead sits on it, the sheet
+ * slides over it, and pulling the sheet down reveals more of it.
+ */
+export const STAGE = "ombre grain h-full min-h-0 gap-0";
+
+/**
+ * The brand band: the shop's name and status line on the ombre, running up under the
+ * notch. While the phone keyboard is open (data-keyboard on <html>, see lib/viewport.ts)
+ * it tucks in so more of the conversation shows.
  */
 export function Masthead({
   title,
@@ -24,7 +30,7 @@ export function Masthead({
   return (
     <header
       className={cn(
-        "ombre grain shrink-0 px-4 pb-7 pt-[calc(env(safe-area-inset-top)+0.875rem)]",
+        "relative shrink-0 px-4 pb-7 pt-[calc(env(safe-area-inset-top)+0.875rem)]",
         `transition-[padding] ${EASE} in-data-[keyboard=open]:pb-6 in-data-[keyboard=open]:pt-[calc(env(safe-area-inset-top)+0.5rem)]`,
         "sm:pt-3.5",
       )}
@@ -48,7 +54,9 @@ export function Masthead({
 /** The white sheet that slides up over the band, holding everything below it. */
 export function Sheet({ children }: { children: ReactNode }) {
   return (
-    <div className="relative z-10 -mt-4 flex min-h-0 flex-1 flex-col rounded-t-[20px] bg-background">{children}</div>
+    <div className="relative z-10 -mt-4 flex min-h-0 flex-1 flex-col rounded-t-[20px] bg-background pt-2 text-foreground">
+      {children}
+    </div>
   );
 }
 
@@ -60,7 +68,7 @@ export function Headline({ children }: { children: ReactNode }) {
     >
       <p
         aria-hidden
-        className="overflow-hidden px-4 pt-4 text-[30px] leading-[1.05] font-light tracking-[-0.035em] text-muted-foreground/55"
+        className="overflow-hidden px-4 pt-2 text-[30px] leading-[1.05] font-light tracking-[-0.035em] text-muted-foreground/55"
       >
         {children}
       </p>

@@ -53,7 +53,7 @@ works):
 ```bash
 cd infra
 npm ci
-VITE_BUSINESS_NAME="Your Shop" npm run build         # Lambda bundle + web app (also VITE_BRAND_STATUS, VITE_BRAND_PALETTE)
+VITE_BUSINESS_NAME="Your Shop" npm run build         # Lambda bundle + web app (also the other VITE_BRAND_* settings)
 npx cdk bootstrap -c stage=beta --profile beta       # once per account
 # put the parameters above, then:
 npx cdk deploy Shop-beta -c stage=beta --profile beta
