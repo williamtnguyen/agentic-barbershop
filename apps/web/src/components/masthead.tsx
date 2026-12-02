@@ -38,7 +38,8 @@ export function Masthead({
       )}
     >
       <div className="flex min-h-9 items-center gap-3">
-        <h1 className="min-w-0 truncate text-[17px] font-medium tracking-[-0.02em]">{title}</h1>
+        {/* The name keeps its room (up to about half the row); the status gives way first. */}
+        <h1 className="max-w-[55%] min-w-0 shrink-0 truncate text-[17px] font-medium tracking-[-0.02em]">{title}</h1>
         <Status text={status} />
         {actions}
       </div>
@@ -61,9 +62,10 @@ function Status({ text }: { text: string }) {
   const [lead, ...rest] = text.split(" · ");
   return (
     <p className="ml-auto flex min-w-0 font-mono text-[10.5px] tracking-[0.08em] whitespace-nowrap uppercase opacity-90">
-      <span className="truncate">{lead}</span>
+      {/* Short of room, the details after the dot shorten first, so "Open" stays whole. */}
+      <span className={rest.length > 0 ? "shrink-0" : "min-w-0 truncate"}>{lead}</span>
       {/* Non-breaking spaces: a plain leading space would vanish at the start of the span. */}
-      {rest.length > 0 && <span className="pull-collapse">{`\u00a0·\u00a0${rest.join(" · ")}`}</span>}
+      {rest.length > 0 && <span className="pull-collapse min-w-0 truncate">{`\u00a0·\u00a0${rest.join(" · ")}`}</span>}
     </p>
   );
 }

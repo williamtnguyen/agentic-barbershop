@@ -28,7 +28,7 @@ const HEADLINES: Record<Tab, string> = {
 
 function initialTab(): Tab {
   const hash = window.location.hash.slice(1);
-  return hash === "book" || hash === "consult" ? hash : "chat";
+  return hash === "chat" || hash === "consult" ? hash : "book";
 }
 
 export function App() {
@@ -43,7 +43,7 @@ export function App() {
 
   function changeTab(next: string) {
     setTab(next as Tab);
-    window.history.replaceState(null, "", next === "chat" ? window.location.pathname : `#${next}`);
+    window.history.replaceState(null, "", next === "book" ? window.location.pathname : `#${next}`);
   }
 
   function bookStyle(pick: StylePick) {
@@ -88,11 +88,11 @@ export function App() {
           >
             <TabsList>
               <TabIndicator active={tab} />
-              <TabsTrigger value="chat">Chat</TabsTrigger>
               <TabsTrigger value="book">Book</TabsTrigger>
+              <TabsTrigger value="chat">Chat</TabsTrigger>
               {/* Start loading face tracking as soon as the client reaches for the tab. */}
               <TabsTrigger value="consult" onPointerDown={preloadFaceTracking} onFocus={preloadFaceTracking}>
-                Consult
+                Consultation
               </TabsTrigger>
             </TabsList>
 

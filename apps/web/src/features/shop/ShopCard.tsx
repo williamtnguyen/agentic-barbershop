@@ -1,12 +1,13 @@
 import { AtSign, Clock, MapPin, Phone } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
+import { SlotText } from "@/components/slot-text";
 import { config } from "@/config";
 
 import { pickNote } from "./notes";
 
 /** While the card is open, a new note this often. */
-export const NOTE_EVERY_MS = 4500;
+export const NOTE_EVERY_MS = 3200;
 
 /** Order of appearance for the pull-down reveal (--i in index.css). */
 const order = (i: number) => ({ ["--i" as string]: i });
@@ -87,13 +88,10 @@ export function ShopCard({ open }: { open: boolean }) {
       )}
       {/* Two lines tall whatever the note, so a new one never moves the sheet. */}
       <p
-        className="pull-reveal min-h-[2.2em] text-[22px] leading-[1.1] font-light tracking-[-0.025em]"
-        style={order(i)}
-        aria-live="polite"
+        className="pull-reveal text-[22px] leading-[1.1] font-light tracking-[-0.025em]"
+        style={{ ...order(i), ["--slot-line" as string]: "2.2em" }}
       >
-        <span key={note} className="rise-in inline-block">
-          {note}
-        </span>
+        <SlotText text={note} fillers={() => [pickNote(note), pickNote()]} />
       </p>
     </div>
   );
