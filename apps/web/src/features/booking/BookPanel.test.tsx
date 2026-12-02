@@ -86,7 +86,9 @@ describe("BookPanel", () => {
     await user.click(screen.getByRole("button", { name: "Book Thursday, Nov 19 at 12:00 PM" }));
 
     expect(await screen.findByRole("heading", { name: "You're booked, Sam" })).toBeInTheDocument();
-    expect(screen.getByText("Clipper Cut on Thursday, November 19 at 12:00 PM")).toBeInTheDocument();
+    expect(screen.getByText("Clipper Cut")).toBeInTheDocument();
+    expect(screen.getByText("Thursday, November 19 at 12:00 PM")).toBeInTheDocument();
+    expect(screen.getByText("#7KQ2XD")).toBeInTheDocument();
     const [, init] = calls(fetchMock, "/bookings")[0];
     expect(JSON.parse(init!.body as string)).toEqual({
       service_id: "SV_CLIPPER",
@@ -185,5 +187,37 @@ describe("BookPanel", () => {
     rerender(<BookPanel chosen={{ style: "Caesar cut + Low fade", note: "Consult pick: Caesar", id: 2 }} />);
     expect(screen.getByText("Caesar cut + Low fade")).toBeInTheDocument();
   });
-});
 
+  it("numbers the steps and shows what's been chosen at each", async () => {
+    mockApi();
+    render(<BookPanel />);
+    expect(await screen.findByRole("heading", { name: "Service" })).toBeInTheDocument();
+    await pickClipperThursdayNoon();
+    const step = (name: string) => screen.getByRole("heading", { name }).parentElement!;
+    expect(step("Service")).toHaveTextContent(/^1Service.*Clipper Cut/);
+    expect(step("Day")).toHaveTextContent("2DayThursday, Nov 19");
+    expect(step("Time")).toHaveTextContent("3Time12:00 PM");
+    expect(step("Your details")).toHaveTextContent("4Your details");
+  });
+
+  it("shows a spinner while services load and while booking", async () => {
+    let release: () => void = () => {};
+    const fetchMock = mockApi();
+    const original = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      if (new URL(input, "http://test").pathname.endsWith("/bookings")) await new Promise<void>((r) => (release = r));
+      return original(input, init);
+    });
+    render(<BookPanel />);
+    expect(screen.getByLabelText("Loading services")).toHaveAttribute("aria-busy", "true");
+    const user = await pickClipperThursdayNoon();
+    await user.type(screen.getByLabelText("First name"), "Sam");
+    await user.type(screen.getByLabelText("Mobile number"), "(408) 555-0123");
+    await user.click(screen.getByRole("button", { name: /^Book Thursday/ }));
+    const button = screen.getByRole("button", { name: "Booking…" });
+    expect(button).toBeDisabled();
+    expect(button.querySelector("svg")).not.toBeNull();
+    release();
+    await screen.findByRole("heading", { name: "You're booked, Sam" });
+  });
+});

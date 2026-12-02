@@ -1,6 +1,7 @@
-import { CheckCircle2, Clock, Scissors } from "lucide-react";
+import { Scissors } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
+import { Spinner } from "@/components/spinner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -109,20 +110,29 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
 
   if (booked) {
     return (
-      <div className="flex flex-col items-center px-6 py-12 text-center">
-        <CheckCircle2 className="size-12 text-success" aria-hidden />
-        <h2 className="mt-4 text-lg font-semibold">You're booked, {booked.client}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {booked.service} on {booked.when}
+      <div className="rise-in px-4 py-6">
+        <p className="font-mono text-[10.5px] tracking-[0.08em] text-muted-foreground uppercase">Booked</p>
+        <h2 className="mt-2 text-[30px] leading-[1.05] font-light tracking-[-0.035em]">
+          You're booked, {booked.client}
+        </h2>
+        <dl className="mt-6 divide-y border-y text-sm">
+          <div className="flex justify-between gap-4 py-3">
+            <dt className="text-muted-foreground">Service</dt>
+            <dd className="text-right">{booked.service}</dd>
+          </div>
+          <div className="flex justify-between gap-4 py-3">
+            <dt className="text-muted-foreground">When</dt>
+            <dd className="text-right">{booked.when}</dd>
+          </div>
+          <div className="flex items-center justify-between gap-4 py-3">
+            <dt className="text-muted-foreground">Reference</dt>
+            <dd className="font-mono text-lg tracking-widest">#{booked.reference}</dd>
+          </div>
+        </dl>
+        <p className="mt-3 text-xs text-muted-foreground">
+          Keep the reference with your phone number to change or cancel online.
         </p>
-        <div className="mt-6 rounded-2xl border px-5 py-3">
-          <p className="text-xs text-muted-foreground">Booking reference</p>
-          <p className="font-mono text-xl font-semibold tracking-widest">#{booked.reference}</p>
-        </div>
-        <p className="mt-2 max-w-xs text-xs text-muted-foreground">
-          Keep it with your phone number to change or cancel online.
-        </p>
-        <Button variant="outline" className="mt-6" onClick={startOver}>
+        <Button variant="outline" className="mt-6 w-full" onClick={startOver}>
           Book another appointment
         </Button>
       </div>
@@ -133,17 +143,18 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
   const day = time?.start.slice(0, 10);
 
   return (
-    <div className="space-y-7 px-4 py-5">
+    <div className="space-y-8 px-4 py-5">
       {style && (
-        <div className="flex items-start gap-3 rounded-2xl border bg-muted/40 px-3 py-2.5">
+        <div className="rise-in flex items-start gap-3 rounded-[20px] border px-4 py-3">
           <Scissors className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-          <div className="min-w-0 text-sm">
-            <p className="font-medium">{style}</p>
-            <p className="text-muted-foreground">The cut details are in your note for the barber.</p>
+          <div className="min-w-0">
+            <p className="font-mono text-[10.5px] tracking-[0.08em] text-muted-foreground uppercase">Your style</p>
+            <p className="mt-0.5 text-sm">{style}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">The cut details are in your note for the barber.</p>
           </div>
         </div>
       )}
-      <Section title="Service" id="service-heading">
+      <Section title="Service" step={1} id="service-heading" chosen={service && `${service.name} · ${service.price}`}>
         {servicesError && (
           <Notice
             action={
@@ -156,15 +167,24 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
           </Notice>
         )}
         {!services && !servicesError && (
-          <div className="space-y-2" aria-label="Loading services">
+          <div className="divide-y overflow-hidden rounded-[20px] border" aria-label="Loading services" aria-busy>
             {[0, 1, 2].map((i) => (
-              <div key={i} className="h-16 animate-pulse rounded-2xl bg-muted" />
+              <div key={i} className="flex items-center gap-4 px-4 py-4">
+                <div className="flex-1 space-y-2">
+                  <div className="h-3.5 w-32 animate-pulse rounded-full bg-muted" />
+                  <div className="h-2.5 w-14 animate-pulse rounded-full bg-muted" />
+                </div>
+                <div className="h-5 w-12 animate-pulse rounded-full bg-muted" />
+              </div>
             ))}
           </div>
         )}
-        {services && (
-          <div className="grid gap-2" role="radiogroup" aria-labelledby="service-heading">
-            {services.map((s) => {
+        {services && services.length === 0 && (
+          <p className="text-sm text-muted-foreground">No services are open for online booking right now.</p>
+        )}
+        {services && services.length > 0 && (
+          <div className="overflow-hidden rounded-[20px] border" role="radiogroup" aria-labelledby="service-heading">
+            {services.map((s, i) => {
               const selected = s.id === service?.id;
               return (
                 <button
@@ -174,31 +194,45 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
                   aria-checked={selected}
                   onClick={() => chooseService(s)}
                   className={cn(
-                    "rounded-2xl border px-4 py-3 text-left transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                    selected && "border-primary bg-primary/5 hover:bg-primary/5",
+                    "flex w-full items-center gap-4 px-4 py-3.5 text-left transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset",
+                    i > 0 && "border-t",
+                    selected ? "bg-foreground text-background" : "hover:bg-accent",
                   )}
                 >
-                  <div className="flex items-baseline justify-between gap-3">
-                    <span className="font-medium">{s.name}</span>
-                    <span className="text-sm font-medium">{s.price}</span>
-                  </div>
-                  <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <Clock className="size-3.5" aria-hidden />
-                    {s.minutes} min
-                  </div>
-                  {s.description && <p className="mt-1.5 text-sm text-muted-foreground">{s.description}</p>}
+                  <span className="min-w-0 flex-1">
+                    <span className="block">{s.name}</span>
+                    <span
+                      className={cn(
+                        "mt-1 block font-mono text-[10.5px] tracking-[0.08em] uppercase",
+                        selected ? "text-background/60" : "text-muted-foreground",
+                      )}
+                    >
+                      {s.minutes} min
+                    </span>
+                    {s.description && (
+                      <span
+                        className={cn(
+                          "mt-1.5 block text-sm",
+                          selected ? "text-background/70" : "text-muted-foreground",
+                        )}
+                      >
+                        {s.description}
+                      </span>
+                    )}
+                  </span>
+                  <span className="text-xl font-light tracking-[-0.02em] tabular-nums">{s.price}</span>
                 </button>
               );
             })}
           </div>
         )}
         {!service && (
-          <p className="text-center text-sm text-muted-foreground">
+          <p className="pt-1 text-center text-sm text-muted-foreground">
             Already booked?{" "}
             <button
               type="button"
               onClick={() => setManaging(true)}
-              className="font-medium text-foreground underline underline-offset-4 hover:text-primary"
+              className="text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
             >
               Change or cancel
             </button>
@@ -214,6 +248,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
           onTimeChange={setTime}
           onError={setError}
           reload={reloadTimes}
+          firstStep={2}
         />
       )}
 
@@ -221,7 +256,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
 
       {service && day && time && (
         <div ref={detailsRef}>
-          <Section title="Your details">
+          <Section title="Your details" step={4}>
             <form onSubmit={submit} className="space-y-4" noValidate>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-2">
@@ -235,12 +270,11 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="last-name">
-                    Last name <span className="font-normal text-muted-foreground">(optional)</span>
-                  </Label>
+                  <Label htmlFor="last-name">Last name</Label>
                   <Input
                     id="last-name"
                     autoComplete="family-name"
+                    placeholder="Optional"
                     value={form.lastName}
                     onChange={(e) => setForm({ ...form, lastName: e.target.value })}
                   />
@@ -267,9 +301,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
                 )}
               </div>
               <div className="space-y-2">
-                <Label htmlFor="note">
-                  Note for the barber <span className="font-normal text-muted-foreground">(optional)</span>
-                </Label>
+                <Label htmlFor="note">Note for the barber · optional</Label>
                 <Textarea
                   id="note"
                   rows={2}
@@ -286,10 +318,11 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
                 size="lg"
                 disabled={submitting || !form.firstName.trim() || !form.phone.trim()}
               >
+                {submitting && <Spinner />}
                 {submitting ? "Booking…" : `Book ${formatDay(day)} at ${time.label}`}
               </Button>
-              <p className="text-center text-xs text-muted-foreground">
-                {service.name}, {service.minutes} min, {service.price}
+              <p className="text-center font-mono text-[10.5px] tracking-[0.08em] text-muted-foreground uppercase">
+                {service.name} · {service.minutes} min · {service.price}
               </p>
             </form>
           </Section>

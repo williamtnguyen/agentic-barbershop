@@ -20,12 +20,36 @@ export function messageOf(error: unknown) {
   return error instanceof ApiError ? error.message : "Something went wrong. Try again.";
 }
 
-export function Section({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
+/**
+ * One step of a flow: a small mono label (with its step number, when it's a sequence)
+ * over a hairline, and on the right what's been chosen so far.
+ */
+export function Section({
+  title,
+  step,
+  chosen,
+  children,
+  id,
+}: {
+  title: string;
+  step?: number;
+  chosen?: ReactNode;
+  children: ReactNode;
+  id?: string;
+}) {
   return (
-    <section aria-labelledby={id} className="space-y-3">
-      <h2 id={id} className="text-sm font-semibold">
-        {title}
-      </h2>
+    <section aria-labelledby={id} className="rise-in space-y-3">
+      <div className="flex items-baseline justify-between gap-3 border-b pb-2">
+        <h2 id={id} className="shrink-0 font-mono text-[10.5px] tracking-[0.08em] text-muted-foreground uppercase">
+          {step !== undefined && (
+            <span aria-hidden className="mr-2 text-foreground">
+              {step}
+            </span>
+          )}
+          {title}
+        </h2>
+        {chosen && <p className="min-w-0 truncate text-sm">{chosen}</p>}
+      </div>
       {children}
     </section>
   );

@@ -1,6 +1,7 @@
 import { ArrowLeft, CalendarClock, CheckCircle2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
+import { Spinner } from "@/components/spinner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -72,7 +73,9 @@ export function ManageBooking({ onDone }: { onDone: () => void }) {
         <CheckCircle2 className="size-12 text-success" aria-hidden />
         <h2 className="mt-4 text-lg font-semibold">{cancelled ? "Booking cancelled" : "Booking moved"}</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          {cancelled ? `${booking.service} on ${booking.when} is cancelled.` : `${booking.service} is now ${booking.when}.`}
+          {cancelled
+            ? `${booking.service} on ${booking.when} is cancelled.`
+            : `${booking.service} is now ${booking.when}.`}
         </p>
         {!cancelled && (
           <p className="mt-2 text-xs text-muted-foreground">Your reference is still #{booking.reference}.</p>
@@ -127,6 +130,7 @@ export function ManageBooking({ onDone }: { onDone: () => void }) {
             </div>
             {error && <Notice>{error}</Notice>}
             <Button type="submit" className="w-full" disabled={busy || !phone.trim() || !reference.trim()}>
+              {busy && <Spinner />}
               {busy ? "Finding…" : "Find booking"}
             </Button>
           </form>
@@ -173,6 +177,7 @@ export function ManageBooking({ onDone }: { onDone: () => void }) {
               disabled={busy}
               onClick={() => run(() => cancelBooking(phone, booking.reference), "done")}
             >
+              {busy && <Spinner />}
               {busy ? "Cancelling…" : "Yes, cancel"}
             </Button>
           </div>
@@ -197,7 +202,12 @@ export function ManageBooking({ onDone }: { onDone: () => void }) {
               disabled={busy || !time}
               onClick={() => time && run(() => rescheduleBooking(phone, booking.reference, time.start), "done")}
             >
-              {busy ? "Moving…" : time ? `Move to ${formatDay(time.start.slice(0, 10))} at ${time.label}` : "Pick a new time"}
+              {busy && <Spinner />}
+              {busy
+                ? "Moving…"
+                : time
+                  ? `Move to ${formatDay(time.start.slice(0, 10))} at ${time.label}`
+                  : "Pick a new time"}
             </Button>
             <Button variant="ghost" className="w-full" onClick={() => setStep("view")} disabled={busy}>
               Keep the current time
