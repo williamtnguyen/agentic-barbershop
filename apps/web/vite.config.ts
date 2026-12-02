@@ -3,7 +3,9 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import type { Plugin } from "vite";
+import { loadEnv, type Plugin } from "vite";
+
+import { brandHtml } from "./brand-html";
 import { defineConfig } from "vitest/config";
 
 const mediapipeDir = fileURLToPath(new URL("./node_modules/@mediapipe/tasks-vision/", import.meta.url));
@@ -47,8 +49,8 @@ function mediapipeEngine(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), tailwindcss(), mediapipeEngine()],
+export default defineConfig(({ mode }) => ({
+  plugins: [react(), tailwindcss(), mediapipeEngine(), brandHtml(loadEnv(mode, process.cwd(), "VITE_"))],
   define: { __MEDIAPIPE_VERSION__: JSON.stringify(MEDIAPIPE_VERSION) },
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: {
@@ -70,4 +72,4 @@ export default defineConfig({
     setupFiles: ["./src/test-setup.ts"],
     css: false,
   },
-});
+}));

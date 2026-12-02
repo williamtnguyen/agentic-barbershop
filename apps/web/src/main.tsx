@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 
 import { config } from "./config";
 import { trackVisualViewport } from "./lib/viewport";
+import { dismissSplash } from "./splash";
 import { Root } from "./Root";
 
 document.title = config.businessName;
@@ -19,3 +20,5 @@ createRoot(document.getElementById("root")!).render(
     <Root />
   </StrictMode>,
 );
+
+dismissSplash();
