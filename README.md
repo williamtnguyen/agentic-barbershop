@@ -56,7 +56,7 @@ Square as needed), then replies through the Twilio API. Twilio gives a webhook o
 | Path | What | Status |
 |---|---|---|
 | `services/agent/` | Python service: FastAPI app, Strands agents, Square/Twilio integrations | skeleton |
-| `apps/web/` | React web app (Vite + TypeScript + Tailwind + shadcn/ui): Book, Chat and Consult tabs; owner page at `/#admin` | built |
+| `apps/web/` | React web app (Vite + TypeScript + Tailwind + shadcn/ui): Chat, Book and Consult tabs; owner page at `/#admin` | built |
 | `infra/` | AWS CDK (TypeScript): API on Lambda, web app on S3 + CloudFront, per account (beta, prod). See [infra/README.md](infra/README.md) | deployable |
 
 ## Stack

@@ -19,7 +19,7 @@ type Tab = "book" | "chat" | "consult";
 
 function initialTab(): Tab {
   const hash = window.location.hash.slice(1);
-  return hash === "chat" || hash === "consult" ? hash : "book";
+  return hash === "book" || hash === "consult" ? hash : "chat";
 }
 
 export function App() {
@@ -33,7 +33,7 @@ export function App() {
 
   function changeTab(next: string) {
     setTab(next as Tab);
-    window.history.replaceState(null, "", next === "book" ? window.location.pathname : `#${next}`);
+    window.history.replaceState(null, "", next === "chat" ? window.location.pathname : `#${next}`);
   }
 
   function bookStyle(pick: StylePick) {
@@ -69,13 +69,13 @@ export function App() {
               )}
             </div>
             <TabsList className="mt-3 w-full">
-              <TabsTrigger value="book">
-                <CalendarDays />
-                Book
-              </TabsTrigger>
               <TabsTrigger value="chat">
                 <MessageCircle />
                 Chat
+              </TabsTrigger>
+              <TabsTrigger value="book">
+                <CalendarDays />
+                Book
               </TabsTrigger>
               {/* Start loading face tracking as soon as the client reaches for the tab. */}
               <TabsTrigger value="consult" onPointerDown={preloadFaceTracking} onFocus={preloadFaceTracking}>
