@@ -283,6 +283,8 @@ export interface StylePreferences {
   maintenance?: "low" | "medium" | "high";
   jaw?: "soften" | "emphasize";
   beard?: "yes" | "no" | "maybe";
+  /** Classic keeps to everyday cuts; bold opens up statement cuts. */
+  look?: "classic" | "bold";
 }
 
 export interface StyleRecommendation {

@@ -59,7 +59,8 @@ def top(name, n=3, **kwargs):
 
 def test_balanced_face_gets_versatile_classics():
     assert goals_for(face()) == []  # nothing to correct (P1)
-    assert set(top(None)) <= {"side_part", "textured_crop", "crew_cut", "quiff"}
+    classics = {"side_part", "textured_crop", "comb_over", "crew_cut", "quiff"}
+    assert set(top(None)) <= classics
 
 
 def test_long_face_avoids_height_and_tight_sides():
@@ -111,6 +112,15 @@ def test_receding_hairline_brings_hair_forward():
 
 
 # --- Hair and preferences ----------------------------------------------------------
+
+
+def test_statement_cuts_wait_for_a_client_who_wants_bold():
+    statement = {c.id for c in BASE_CUTS if c.statement}
+    for name in (None, *FACES):
+        assert not set(top(name, n=3)) & statement, name
+        assert not set(top(name, n=5, prefs=Preferences(look="classic"))) & statement, name
+    assert set(top("round", n=3, prefs=Preferences(look="bold"))) & statement
+    assert set(top("heart", n=3, prefs=Preferences(look="bold"))) & statement
 
 
 def test_hair_texture_rules_out_cuts_that_wont_hold():

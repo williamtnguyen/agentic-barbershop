@@ -201,6 +201,7 @@ export function StylePicks({
   const [beard, setBeard] = useState<StylePreferences["beard"]>(fromPhoto.beard);
   const currentTop = hairRead?.top_length_inches ?? undefined;
   const [jaw, setJaw] = useState<StylePreferences["jaw"]>();
+  const [look, setLook] = useState<StylePreferences["look"]>();
   const [picks, setPicks] = useState<StyleRecommendation[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -218,6 +219,7 @@ export function StylePicks({
       maintenance,
       beard,
       jaw: angularJaw ? jaw : undefined,
+      look,
     })
       .then((next) => {
         if (!current) return;
@@ -229,7 +231,7 @@ export function StylePicks({
     return () => {
       current = false;
     };
-  }, [face, texture, thickness, currentTop, maintenance, beard, jaw, angularJaw, retry]);
+  }, [face, texture, thickness, currentTop, maintenance, beard, jaw, angularJaw, look, retry]);
 
   return (
     <section className="space-y-5" aria-labelledby="styles-heading">
@@ -279,6 +281,15 @@ export function StylePicks({
             ["medium", "Medium"],
             ["thick", "Thick"],
             ["thinning", "Thinning"],
+          ]}
+        />
+        <Choice
+          label="Your look"
+          value={look}
+          onChange={setLook}
+          options={[
+            ["classic", "Classic"],
+            ["bold", "Something bold"],
           ]}
         />
         <Choice
