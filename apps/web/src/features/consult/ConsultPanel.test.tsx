@@ -6,7 +6,7 @@ import type { Analyzer, Capture, FrameState } from "./analyzer";
 import { ConsultPanel } from "./ConsultPanel";
 import { resetFaceTracking } from "./faceTracking";
 import { HOLD_STILL } from "./quality";
-import { STYLES } from "./styleFixtures";
+import { HAIR_READ, STYLES } from "./styleFixtures";
 
 const CAPTURE: Capture = {
   measurements: {
@@ -58,6 +58,10 @@ const fakeAnalyzer: Analyzer = {
 
 const tracking = vi.hoisted(() => ({ create: vi.fn() }));
 
+// jsdom can't draw video frames; a scan "takes" this photo.
+const PHOTO = vi.hoisted(() => ({ blob: null as Blob | null }));
+vi.mock("./photo", () => ({ grabPhoto: async () => PHOTO.blob }));
+
 vi.mock("./analyzer", () => ({
   FACE_CONNECTIONS: { mesh: [], contours: [], irises: [] },
   createAnalyzer: () => tracking.create(),
@@ -76,8 +80,11 @@ describe("ConsultPanel", () => {
       value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: stopTrack }] })) },
     });
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    PHOTO.blob = null;
     fetchMock = vi.fn(async (input: string) => {
-      const body = String(input).endsWith("/consult/styles") ? STYLES : PROFILE;
+      const path = String(input);
+      if (path.endsWith("/consult/read")) return new Response(JSON.stringify(HAIR_READ), { status: 200 });
+      const body = path.endsWith("/consult/styles") ? STYLES : PROFILE;
       return new Response(JSON.stringify(body), { status: 200 });
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -171,11 +178,49 @@ describe("ConsultPanel", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Start camera" }));
     await act(async () => captured(CAPTURE));
     await screen.findByRole("heading", { name: "oval" });
-    expect(onResult).toHaveBeenCalledWith({ capture: CAPTURE, profile: PROFILE });
+    await screen.findByRole("heading", { name: "French crop" });
+    expect(onResult).toHaveBeenLastCalledWith({ capture: CAPTURE, profile: PROFILE, hairRead: null });
 
     unmount();
-    render(<ConsultPanel remembered={onResult.mock.calls[0][0]} />);
+    render(<ConsultPanel remembered={onResult.mock.lastCall![0]} />);
     expect(screen.getByRole("heading", { name: "oval" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "French crop" })).toBeInTheDocument();
   });
+
+  it("says a photo is taken, and what happens to it", () => {
+    render(<ConsultPanel />);
+    expect(screen.getByText(/take one photo so our AI can read your hair/)).toHaveTextContent(
+      "used for this consult only and isn't stored",
+    );
+  });
+
+  it("sends one photo for a hair read and starts the picks from it", async () => {
+    PHOTO.blob = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], { type: "image/jpeg" });
+    const onResult = vi.fn();
+    render(<ConsultPanel onResult={onResult} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Start camera" }));
+    await act(async () => captured(CAPTURE));
+
+    expect(await screen.findByText(HAIR_READ.note)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Wavy" })).toHaveAttribute("aria-pressed", "true");
+    const read = fetchMock.mock.calls.find(([input]) => String(input).endsWith("/consult/read"))!;
+    expect(JSON.parse(String(read[1]?.body))).toEqual({ photo: "/9j/4A==" });
+    expect(onResult).toHaveBeenLastCalledWith({ capture: CAPTURE, profile: PROFILE, hairRead: HAIR_READ });
+  });
+
+  it("shows the picks without a read when the photo can't be read", async () => {
+    PHOTO.blob = new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: "image/jpeg" });
+    fetchMock.mockImplementation(async (input: string) => {
+      const path = String(input);
+      if (path.endsWith("/consult/read")) return new Response("{}", { status: 502 });
+      return new Response(JSON.stringify(path.endsWith("/consult/styles") ? STYLES : PROFILE), { status: 200 });
+    });
+    render(<ConsultPanel />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Start camera" }));
+    await act(async () => captured(CAPTURE));
+
+    expect(await screen.findByRole("heading", { name: "French crop" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Wavy" })).toHaveAttribute("aria-pressed", "false");
+  });
 });
+

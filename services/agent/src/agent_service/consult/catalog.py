@@ -56,6 +56,9 @@ class BaseCut:
     exposes_hairline: float = 0.0
     # How widely it suits, 0 to 0.3. Only breaks near-ties, mostly for balanced faces (P1).
     versatility: float = 0.1
+    # Inches needed on top to cut it (the low end of its barber notes). Shorter hair has to
+    # grow first; longer hair can always be cut down.
+    min_top_inches: float = 0.0
     principles: tuple[str, ...] = field(default_factory=tuple)
 
 
@@ -90,6 +93,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         '#2–#4 (¼–½") all over the top, cut against the grain; hairline lined up.',
         principles=("P5", "P10", "P11"),
         versatility=0.2,
+        min_top_inches=0.25,
     ),
     BaseCut(
         "crew_cut",
@@ -102,6 +106,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         '1–1½" at the front, graduating to ¾" at the crown; clipper-over-comb through the top.',
         principles=("P4", "P10"),
         versatility=0.25,
+        min_top_inches=1,
     ),
     BaseCut(
         "ivy_league",
@@ -114,6 +119,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         '1½–2" at the front, enough to part, graduating to 1" at the crown.',
         principles=("P1", "P13"),
         versatility=0.2,
+        min_top_inches=1.5,
     ),
     BaseCut(
         "french_crop",
@@ -126,6 +132,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         '1–2", point-cut, pushed forward to a blunt fringe at mid-forehead.',
         principles=("P9", "P10", "P7"),
         versatility=0.2,
+        min_top_inches=1,
     ),
     BaseCut(
         "textured_crop",
@@ -138,6 +145,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         '1–2", point-cut and texturized, worn forward with a short choppy fringe.',
         principles=("P7", "P10", "P11"),
         versatility=0.3,
+        min_top_inches=1,
     ),
     BaseCut(
         "caesar",
@@ -150,6 +158,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         '¾–1" even all over, combed forward to a short fringe cut straight across.',
         principles=("P9", "P10"),
         versatility=0.1,
+        min_top_inches=0.75,
     ),
     BaseCut(
         "textured_fringe",
@@ -162,6 +171,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         '2–3", point-cut, falling forward to the brows; bulk removed at the parietal ridge.',
         principles=("P3", "P6", "P7", "P10"),
         versatility=0.2,
+        min_top_inches=2,
     ),
     BaseCut(
         "side_part",
@@ -175,6 +185,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         exposes_hairline=0.5,
         principles=("P1", "P13"),
         versatility=0.3,
+        min_top_inches=2,
     ),
     BaseCut(
         "comb_over",
@@ -189,6 +200,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         exposes_hairline=1,
         principles=("P11", "P13"),
         versatility=0.15,
+        min_top_inches=3,
     ),
     BaseCut(
         "side_swept",
@@ -201,6 +213,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         '3–4", layered and swept across the forehead over the temples; soft perimeter.',
         principles=("P3", "P6", "P7"),
         versatility=0.15,
+        min_top_inches=3,
     ),
     BaseCut(
         "brush_back",
@@ -214,6 +227,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         exposes_hairline=1,
         principles=("P4",),
         versatility=0.2,
+        min_top_inches=3,
     ),
     BaseCut(
         "slick_back",
@@ -227,6 +241,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         exposes_hairline=1.5,
         principles=("P10", "P13"),
         versatility=0.1,
+        min_top_inches=4,
     ),
     BaseCut(
         "quiff",
@@ -241,6 +256,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         exposes_hairline=0.5,
         principles=("P2", "P4", "P5"),
         versatility=0.25,
+        min_top_inches=3,
     ),
     BaseCut(
         "pompadour",
@@ -255,6 +271,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         exposes_hairline=1,
         principles=("P2", "P4", "P10"),
         versatility=0.1,
+        min_top_inches=4,
     ),
     BaseCut(
         "faux_hawk",
@@ -268,6 +285,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         exposes_hairline=0.5,
         principles=("P2", "P4"),
         versatility=0.05,
+        min_top_inches=2,
     ),
     BaseCut(
         "high_top",
@@ -280,6 +298,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         '3–6", shaped flat and square from the parietal ridge up, sharp corners.',
         principles=("P4", "P10", "P13"),
         versatility=0.1,
+        min_top_inches=3,
     ),
     BaseCut(
         "curtains",
@@ -293,6 +312,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         exposes_hairline=0.3,
         principles=("P3", "P6", "P9"),
         versatility=0.15,
+        min_top_inches=4,
     ),
     BaseCut(
         "two_block",
@@ -305,6 +325,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         '4–5" falling over disconnected sides; weight line at the parietal ridge.',
         principles=("P6", "P9"),
         versatility=0.15,
+        min_top_inches=4,
     ),
     BaseCut(
         "curly_top",
@@ -317,6 +338,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         'Curls 2–3" on top, cut dry curl by curl to keep the shape.',
         principles=("P13",),
         versatility=0.2,
+        min_top_inches=2,
     ),
     BaseCut(
         "flow",
@@ -331,6 +353,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         exposes_hairline=0.5,
         principles=("P3", "P8", "P13"),
         versatility=0.1,
+        min_top_inches=5,
     ),
     BaseCut(
         "mullet",
@@ -344,6 +367,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         needs_density=True,
         principles=("P6",),
         versatility=0.05,
+        min_top_inches=2,
     ),
     BaseCut(
         "twists",
@@ -356,6 +380,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         '3–5" in two-strand or sponge twists; hairline lined up.',
         principles=("P13",),
         versatility=0.1,
+        min_top_inches=3,
     ),
     BaseCut(
         "afro",
@@ -368,6 +393,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         'Picked out to 3" or more and shaped evenly round; edges lined up.',
         principles=("P8", "P13"),
         versatility=0.1,
+        min_top_inches=3,
     ),
 )
 

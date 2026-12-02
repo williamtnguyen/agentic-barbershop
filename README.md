@@ -39,7 +39,7 @@ flowchart LR
   classDef data fill:#FAECE7,stroke:#993C1D,color:#4A1B0C
   classDef device fill:#FBEAF0,stroke:#993556,color:#4B1528
   classDef planned stroke-dasharray:6 4
-  class sms,barber,consult,memory,lock planned
+  class sms,barber,memory,lock planned
 ```
 
 Purple: people and how they reach us. Blue: our service. Green: agents. Orange: data and Square.
@@ -104,7 +104,8 @@ Each line is roughly one small PR.
 - [x] Face analysis: live face guide in the browser, per-region face profile and hairline from measurements only
 - [x] Style catalog (base cuts + side treatments) and researched, cited styling principles ([docs/consult/PRINCIPLES.md](docs/consult/PRINCIPLES.md)); scoring
 - [x] Style picks in the Consult tab: quick hair questions, top pick with what to ask for and barber notes, Book this carries the notes into the booking
-- [ ] Consultation agent: photo (opt-out) + profile + catalog, personalized picks
+- [x] Photo hair read: one photo at the end of the scan, Claude reads hair type, thickness, current length and beard to pre-fill the questions; picks say whether they can be cut today
+- [ ] Front desk hands style questions to the consult ("what cut suits me?" over chat or text)
 - [ ] Client profile memory; feedback after the cut ("clients with a similar face loved this")
 
 **Later:** payments ledger and reminders, dashboard, try-on images, full site and portfolio

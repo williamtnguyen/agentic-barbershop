@@ -10,7 +10,8 @@
    hair texture won't hold are left out (P13); when the texture isn't known yet, so are
    cuts made only for curly or coily hair. Penalties for fine or thinning hair under a
    cut that needs density (P11), a hairline it would expose (P10), and more upkeep or a
-   different length than the client wants (P12, P15).
+   different length than the client wants (P12, P15). When the photo gives the current
+   length on top, a cut that needs months of growth first ranks a little lower.
 3. Keep the best side treatment per base cut, rank, and attach the reasons.
 
 Deterministic, so the same profile always gets the same ranking; the consultation agent
@@ -21,7 +22,7 @@ import math
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from agent_service.consult.catalog import (
     BASE_CUTS,
@@ -44,6 +45,8 @@ class Hair(BaseModel):
     texture: Texture | None = None
     density: Density | None = None
     thinning: bool = False
+    # Current length on top, from the photo. Decides which cuts are possible today.
+    current_top_inches: float | None = Field(default=None, ge=0, le=24)
 
 
 class Preferences(BaseModel):
@@ -83,6 +86,9 @@ class Recommendation(BaseModel):
     beard: str | None
     score: float
     weeks_between_cuts: int
+    # Months to grow the top out first: 0 means it can be cut today; None means the current
+    # length isn't known.
+    months_to_grow: int | None = None
     # Plain words the client can say in the chair.
     ask_for: str
     barber_notes: BarberNotes
@@ -191,6 +197,16 @@ def _hairline_exposure_penalty(m: FaceMeasurements) -> float:
     return max(high, receding)
 
 
+INCHES_PER_MONTH = 0.5  # how fast hair grows, roughly
+
+
+def months_to_grow(cut: BaseCut, hair: Hair) -> int | None:
+    if hair.current_top_inches is None:
+        return None
+    short_by = cut.min_top_inches - hair.current_top_inches
+    return max(0, math.ceil(round(short_by / INCHES_PER_MONTH, 6)))
+
+
 def _penalties(
     cut: BaseCut, side: SideTreatment, m: FaceMeasurements, hair: Hair, prefs: Preferences
 ) -> tuple[float, list[str]]:
@@ -204,6 +220,8 @@ def _penalties(
         cautions.append("pulls hair off the forehead, which shows the hairline more (P10)")
     if prefs.maintenance == "low" and side.weeks_between_cuts < 4:
         penalty += 2.0 * (4 - side.weeks_between_cuts)
+    # A cut available today beats one months away; a long wait counts, but doesn't rule it out.
+    penalty += 0.15 * (months_to_grow(cut, hair) or 0)
     if prefs.top_length and prefs.top_length != cut.top:
         order = ["very short", "short", "medium", "long"]
         penalty += 0.4 * abs(order.index(prefs.top_length) - order.index(cut.top))
@@ -276,6 +294,7 @@ def recommend(
                 beard=beard.name if beard else None,
                 score=round(score, 3),
                 weeks_between_cuts=side.weeks_between_cuts,
+                months_to_grow=months_to_grow(cut, hair),
                 ask_for=f"{cut.ask_for} {side.ask_for}"
                 + (f" Beard: {beard.ask_for}" if beard else ""),
                 barber_notes=BarberNotes(
