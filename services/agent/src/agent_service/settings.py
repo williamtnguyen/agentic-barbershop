@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     bedrock_model_id: str = DEFAULT_BEDROCK_MODEL_ID
     anthropic_api_key: str = ""
     anthropic_model_id: str = "claude-sonnet-5-5"
+    # Reply suggestions are a small, quick task: point this at a faster model (a Haiku ID
+    # for the provider above) if you have one. Empty uses the main model.
+    suggestions_model_id: str = ""
 
     # Admin page (/#admin): the owner's password, 12+ characters. Empty turns admin off.
     admin_password: str = ""

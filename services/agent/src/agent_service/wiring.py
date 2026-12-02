@@ -14,7 +14,8 @@ def build_backend(settings: Settings) -> BookingBackend:
     return SquareGateway.from_settings(settings)
 
 
-def build_model(settings: Settings) -> Model:
+def build_model(settings: Settings, model_id: str = "") -> Model:
+    """The configured model; `model_id` swaps in another model from the same provider."""
     if settings.model_provider == "anthropic":
         from strands.models.anthropic import AnthropicModel
 
@@ -22,7 +23,7 @@ def build_model(settings: Settings) -> Model:
             raise ValueError("MODEL_PROVIDER=anthropic needs ANTHROPIC_API_KEY")
         return AnthropicModel(
             client_args={"api_key": settings.anthropic_api_key},
-            model_id=settings.anthropic_model_id,
+            model_id=model_id or settings.anthropic_model_id,
             max_tokens=1024,
         )
 
@@ -39,4 +40,4 @@ def build_model(settings: Settings) -> Model:
             f"AWS profile '{settings.aws_profile}' not found. Run `aws configure sso` "
             "or fix AWS_PROFILE."
         ) from error
-    return BedrockModel(boto_session=session, model_id=settings.bedrock_model_id)
+    return BedrockModel(boto_session=session, model_id=model_id or settings.bedrock_model_id)

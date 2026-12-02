@@ -10,6 +10,7 @@ from strands.models import Model
 
 from agent_service import __version__
 from agent_service.admin_api import router as admin_router
+from agent_service.agents.suggestions import MAX_TURNS, Turn, suggest_replies
 from agent_service.booking import Clock, utc_now
 from agent_service.booking_api import router as booking_router
 from agent_service.consult_api import router as consult_router
@@ -44,6 +45,14 @@ class ChatResponse(BaseModel):
     reply: str
 
 
+class SuggestionsRequest(BaseModel):
+    turns: list[Turn] = Field(min_length=1, max_length=MAX_TURNS)
+
+
+class SuggestionsResponse(BaseModel):
+    suggestions: list[str]
+
+
 def create_app(
     store: ConversationStore | None = None,
     backend: BookingBackend | None = None,
@@ -51,6 +60,7 @@ def create_app(
     owner_store: ConversationStore | None = None,
     admin_password: str | None = None,
     consult_model: Model | None = None,
+    suggestions_model: Model | None = None,
 ) -> FastAPI:
     """Build the app. Anything not passed in is built from settings on first use.
 
@@ -76,6 +86,14 @@ def create_app(
 
     app.state.consult_model = consult_model
     app.state.get_consult_model = get_consult_model
+
+    def get_suggestions_model() -> Model:
+        if app.state.suggestions_model is None:
+            settings = get_settings()
+            app.state.suggestions_model = build_model(settings, settings.suggestions_model_id)
+        return app.state.suggestions_model
+
+    app.state.suggestions_model = suggestions_model
 
     def get_owner_store() -> ConversationStore:
         if owner_store is not None:
@@ -119,6 +137,17 @@ def create_app(
             logger.exception("chat failed")
             raise HTTPException(502, "The assistant couldn't respond. Try again.") from error
         return ChatResponse(conversation_id=conversation_id, reply=reply)
+
+    @app.post("/chat/suggestions")
+    def chat_suggestions(body: SuggestionsRequest) -> SuggestionsResponse:
+        """Short replies the client can tap next, from the latest turns."""
+        try:
+            return SuggestionsResponse(
+                suggestions=suggest_replies(get_suggestions_model(), body.turns)
+            )
+        except Exception:
+            logger.exception("suggestions failed")
+            raise HTTPException(502, "No suggestions right now.") from None
 
     return app
 

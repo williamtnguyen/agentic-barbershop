@@ -68,15 +68,17 @@ export function ChatPanel({
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   voice?: Voice;
 }) {
-  const { messages, pending, error, send, retry } = chat;
+  const { messages, pending, error, suggestions, send, retry } = chat;
   const thread = useRef<HTMLElement>(null);
   const started = messages.some((m) => m.from === "client");
+  // Fixed quick replies to start; after that, suggestions for the latest reply.
+  const pills = started ? suggestions : voice.quickReplies;
 
   // Scroll the conversation itself: scrollIntoView can also scroll the page on iOS.
   const toLatest = useCallback(() => {
     if (thread.current) thread.current.scrollTop = thread.current.scrollHeight;
   }, []);
-  useEffect(toLatest, [messages, pending, error, toLatest]);
+  useEffect(toLatest, [messages, pending, error, pills, toLatest]);
 
   // When the keyboard opens the conversation gets shorter; keep the latest message in view.
   useEffect(() => {
@@ -130,9 +132,12 @@ export function ChatPanel({
           )}
         </ol>
 
-        {!started && !pending && (
-          <div className="mt-4 flex flex-wrap gap-2 pl-9" aria-label="Suggestions">
-            {voice.quickReplies.map((text) => (
+        {!pending && !error && pills.length > 0 && (
+          <div
+            className="mt-4 flex flex-wrap justify-end gap-2 pl-9 motion-safe:animate-in motion-safe:fade-in"
+            aria-label="Suggestions"
+          >
+            {pills.map((text) => (
               <Button
                 key={text}
                 variant="outline"

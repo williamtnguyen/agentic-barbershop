@@ -169,12 +169,72 @@ describe("Chat tab composer and new chat", () => {
     const { unmount } = render(<App />);
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Chat", "Book", "Consult"]);
     expect(screen.getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("Hey! How can I help you?")).toBeInTheDocument();
+    expect(screen.getByText(GREETING)).toBeInTheDocument();
     unmount();
 
     window.history.replaceState(null, "", "/#book");
     render(<App />);
     expect(screen.getByRole("tab", { name: "Book" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("suggests next replies after each answer, and sends one when tapped", async () => {
+    let suggestionsFor: unknown = null;
+    let release: () => void = () => {};
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith("/chat/suggestions")) {
+        suggestionsFor = JSON.parse(init.body as string);
+        await new Promise<void>((resolve) => (release = resolve));
+        return new Response(JSON.stringify({ suggestions: ["2:30 PM works", "Any Saturday times?"] }));
+      }
+      if (url.endsWith("/chat")) {
+        return new Response(JSON.stringify({ conversation_id: "c1", reply: "Thursday has 12:00 and 2:30 PM." }));
+      }
+      return new Response("[]");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await renderChat();
+    await type("Cut on Thursday?");
+
+    expect(await screen.findByText("Thursday has 12:00 and 2:30 PM.")).toBeInTheDocument();
+    // The reply shows straight away; the suggestions follow.
+    expect(screen.queryByRole("button", { name: "2:30 PM works" })).not.toBeInTheDocument();
+    release();
+    const pill = await screen.findByRole("button", { name: "2:30 PM works" });
+    expect(suggestionsFor).toEqual({
+      turns: [
+        { who: "client", text: "Cut on Thursday?" },
+        { who: "desk", text: "Thursday has 12:00 and 2:30 PM." },
+      ],
+    });
+
+    await userEvent.click(pill);
+    expect(screen.queryByRole("button", { name: "2:30 PM works" })).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.filter(([u]) => u.endsWith("/chat")).at(-1)?.[1].body).toContain("2:30 PM works"),
+    );
+  });
+
+  it("drops suggestions that arrive after the client has moved on", async () => {
+    let release: () => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.endsWith("/chat/suggestions")) {
+          await new Promise<void>((resolve) => (release = resolve));
+          return new Response(JSON.stringify({ suggestions: ["Old idea"] }));
+        }
+        if (url.endsWith("/chat")) return new Response(JSON.stringify({ conversation_id: "c1", reply: "Sure." }));
+        return new Response("[]");
+      }),
+    );
+    await renderChat();
+    await type("First");
+    await screen.findByText("Sure.");
+    const first = release;
+    await type("Second");
+    first();
+    await waitFor(() => expect(screen.getAllByText("Sure.")).toHaveLength(2));
+    expect(screen.queryByRole("button", { name: "Old idea" })).not.toBeInTheDocument();
   });
 });
 
