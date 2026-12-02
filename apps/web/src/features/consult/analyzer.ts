@@ -10,7 +10,7 @@
 import { FaceLandmarker, FilesetResolver, ImageSegmenter } from "@mediapipe/tasks-vision";
 
 import { type FaceMeasurements, type Landmarks, LANDMARKS, measure, medianOf } from "./geometry";
-import { hairDone, type HairStatus } from "./hairGate";
+import { HAIR_SAMPLES, hairDone, type HairStatus } from "./hairGate";
 import { findHairline, type Hairline } from "./hairline";
 import { timed } from "./loadTimes";
 import type { FaceConnections } from "./overlay";
@@ -39,8 +39,24 @@ export interface FrameState {
   progress: number;
 }
 
+/**
+ * The shortest a scan takes, counted from the start of the client's current steady
+ * stretch. The face is usually measured within a second; the rest of the time adds
+ * hairline samples and lets the progress bar fill at a pace that reads as a real scan.
+ */
+export const MIN_SCAN_MS = 3000;
+
+export interface ScanOptions {
+  minScanMs?: number;
+}
+
 export interface Analyzer {
-  start(video: HTMLVideoElement, onFrame: (state: FrameState) => void, onCapture: (capture: Capture) => void): void;
+  start(
+    video: HTMLVideoElement,
+    onFrame: (state: FrameState) => void,
+    onCapture: (capture: Capture) => void,
+    options?: ScanOptions,
+  ): void;
   stop(): void;
   close(): void;
 }
@@ -109,7 +125,7 @@ export async function createAnalyzer(): Promise<Analyzer> {
   };
 
   return {
-    start(video, onFrame, onCapture) {
+    start(video, onFrame, onCapture, { minScanMs = MIN_SCAN_MS } = {}) {
       running = true;
       const window = new SteadyWindow<FaceMeasurements>(30);
       let hairlines: (Hairline | null)[] = [];
@@ -118,6 +134,8 @@ export async function createAnalyzer(): Promise<Analyzer> {
       // Set once the face is measured; the capture may still wait briefly for the hairline.
       let measurements: FaceMeasurements[] | null = null;
       let measuredAt = 0;
+      // When the current steady stretch began; a scan takes at least minScanMs from here.
+      let steadySince: number | null = null;
 
       const tick = () => {
         if (!running) return;
@@ -129,14 +147,17 @@ export async function createAnalyzer(): Promise<Analyzer> {
         const frame = { width: video.videoWidth, height: video.videoHeight };
         const result = faces.detectForVideo(video, now);
         const landmarks = result.faceLandmarks[0] ?? null;
-        const jawOpen =
-          result.faceBlendshapes?.[0]?.categories.find((c) => c.categoryName === "jawOpen")?.score ?? 0;
+        const jawOpen = result.faceBlendshapes?.[0]?.categories.find((c) => c.categoryName === "jawOpen")?.score ?? 0;
         const check = checkFrame(landmarks, jawOpen, frame);
         const measured = landmarks && check.ok ? measure(landmarks, frame.width, frame.height) : null;
 
         if (measured) goodFrames++;
-        // While waiting on the hairline after the face is measured, sample every good frame.
-        const sampleHair = measured && hair && (measurements || (goodFrames - 1) % HAIR_EVERY === 0);
+        if (check.ok) steadySince ??= now;
+        else if (!measurements) steadySince = null;
+        // Once the face is measured, sample every good frame until there are enough hairline
+        // samples, then go back to every third.
+        const needHair = measurements !== null && hairlines.length < HAIR_SAMPLES;
+        const sampleHair = measured && hair && (needHair || (goodFrames - 1) % HAIR_EVERY === 0);
         if (sampleHair && hair) {
           const segmented = hair.segmentForVideo(video, now);
           const mask = segmented.categoryMask;
@@ -168,8 +189,11 @@ export async function createAnalyzer(): Promise<Analyzer> {
           measurements = window.push(check.ok, measured);
           measuredAt = now;
         }
-        onFrame({ check, landmarks, progress: measurements ? 1 : window.progress });
-        if (measurements && hairDone(hairStatus, hairlines.length, now - measuredAt)) {
+        // The bar shows whichever is further behind: frames gathered or the minimum time.
+        const timeShare = steadySince === null ? 0 : minScanMs > 0 ? Math.min(1, (now - steadySince) / minScanMs) : 1;
+        const progress = measurements ? timeShare : Math.min(window.progress, timeShare);
+        onFrame({ check, landmarks, progress });
+        if (measurements && timeShare >= 1 && hairDone(hairStatus, hairlines.length, now - measuredAt)) {
           stop();
           const visible = hairlines.filter((h): h is Hairline => h !== null);
           const hairlineHidden = hairlines.length > 0 && visible.length * 2 < hairlines.length;

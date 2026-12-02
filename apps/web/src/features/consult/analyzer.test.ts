@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Capture } from "./analyzer";
+import { type Capture, type FrameState, MIN_SCAN_MS } from "./analyzer";
 import { HAIR_SAMPLES, HAIR_WAIT_MS } from "./hairGate";
 import { syntheticFace } from "./testFace";
 
@@ -67,10 +67,11 @@ describe("createAnalyzer", () => {
     return onCapture;
   }
 
-  async function started() {
+  /** Started with no minimum scan time unless given, so these tests time only the hairline. */
+  async function started(minScanMs = 0, onFrame: (state: FrameState) => void = () => {}) {
     const analyzer = await createAnalyzer();
     const onCapture = vi.fn();
-    analyzer.start(video, () => {}, onCapture);
+    analyzer.start(video, onFrame, onCapture, { minScanMs });
     return onCapture;
   }
 
@@ -136,6 +137,36 @@ describe("createAnalyzer", () => {
     mp.hair!.reject(new Error("offline"));
     await settle();
     frames(30, onCapture);
+    expect(onCapture).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes at least the minimum scan time, filling the bar evenly", async () => {
+    mp.hair = null;
+    const progress: number[] = [];
+    const onCapture = await started(MIN_SCAN_MS, (state) => progress.push(state.progress));
+    mp.hair!.resolve(segmenter);
+    await settle();
+
+    frames(30, onCapture); // face measured after ~1 s...
+    expect(onCapture).not.toHaveBeenCalled(); // ...but the scan keeps going
+    expect(progress.at(-1)).toBeCloseTo((29 * 33) / MIN_SCAN_MS, 1);
+
+    frames(Math.ceil(MIN_SCAN_MS / 33) - 30, onCapture);
+    expect(onCapture).toHaveBeenCalledTimes(1);
+    expect(progress.every((p, i) => i === 0 || p >= progress[i - 1])).toBe(true);
+  });
+
+  it("starts the minimum over when the client moves before the face is measured", async () => {
+    const onCapture = await started(MIN_SCAN_MS);
+    mp.hair!.resolve(segmenter);
+    await settle();
+    frames(20, onCapture);
+    mp.landmarks = syntheticFace({ center: { x: 0.8, y: 0.5 } }); // off-center: not a good frame
+    frames(1, onCapture);
+    mp.landmarks = syntheticFace();
+    frames(Math.ceil(MIN_SCAN_MS / 33) - 5, onCapture);
+    expect(onCapture).not.toHaveBeenCalled();
+    frames(10, onCapture);
     expect(onCapture).toHaveBeenCalledTimes(1);
   });
 });

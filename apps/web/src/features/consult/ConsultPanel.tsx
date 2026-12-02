@@ -13,6 +13,7 @@ import { loadTimes } from "./loadTimes";
 import { drawFace } from "./overlay";
 import { grabPhoto } from "./photo";
 import { HOLD_STILL } from "./quality";
+import { FaceGuideArt, ScanTips } from "./ScanIntro";
 import { type StylePick, StylePicks } from "./StylePicks";
 
 type Step = "intro" | "starting" | "live" | "measuring" | "result" | "error";
@@ -58,12 +59,6 @@ function cameraError(error: unknown) {
   return "The camera couldn't start. Try again.";
 }
 
-const TIPS: [string, string][] = [
-  ["💡", "Face the light, not a window behind you"],
-  ["💇", "Push your hair off your forehead"],
-  ["🧢", "Take off glasses and hats"],
-  ["📱", "Hold your phone at eye level"],
-];
 
 const TRACKING_FAILED = "Face tracking couldn't load. Check your connection and try again.";
 
@@ -74,6 +69,11 @@ export interface ConsultResult {
   /** Null when there was no photo read (it failed or took too long). */
   hairRead: HairRead | null;
 }
+
+/** The least time "Reading your measurements" shows. None in tests. */
+const READING_MIN_MS = import.meta.env.MODE === "test" ? 0 : 1200;
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Past this, the picks show without the photo read rather than keep the client waiting. */
 const READ_TIMEOUT_MS = 20_000;
@@ -200,7 +200,8 @@ export function ConsultPanel({
 
     let next: FaceProfile;
     try {
-      next = await getFaceProfile(toRequest(done));
+      // The profile is fast; a short beat on "Reading your measurements" lets the result land.
+      [next] = await Promise.all([getFaceProfile(toRequest(done)), pause(READING_MIN_MS)]);
     } catch (err) {
       setError(messageOf(err));
       setStep("error");
@@ -235,24 +236,12 @@ export function ConsultPanel({
     <div className="space-y-5 px-4 py-5">
       {step === "intro" && (
         <div className="space-y-4">
-          <div>
-            <div>
-              <h2 className="font-semibold">Find your face shape</h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Look at your camera for a second. We measure your face shape on your device and take one photo
-                so our AI can read your hair type and length. The photo is used for this consult only and isn't
-                stored.
-              </p>
-            </div>
-          </div>
-          <ul className="space-y-2 text-sm" aria-label="Before you start">
-            {TIPS.map(([emoji, tip]) => (
-              <li key={tip} className="flex gap-3">
-                <span aria-hidden>{emoji}</span>
-                {tip}
-              </li>
-            ))}
-          </ul>
+          <FaceGuideArt />
+          <ScanTips />
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Your face shape is measured on your device. One photo goes to our AI to read your hair type and length,
+            just for this consult; it isn't stored.
+          </p>
           <Button className="w-full" size="lg" onClick={start}>
             <Camera />
             Start camera

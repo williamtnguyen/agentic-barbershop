@@ -194,6 +194,38 @@
   }
 }
 
+/* Line art drawing itself in: give paths pathLength="1". */
+@keyframes draw-in {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@utility draw-in {
+  stroke-dasharray: 1;
+  animation: draw-in 1100ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+/* A scan line moving down the face guide, then fading before it starts again. */
+@keyframes scan-sweep {
+  0% {
+    transform: translateY(30px);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(210px);
+    opacity: 0;
+  }
+}
+@utility scan-sweep {
+  animation: scan-sweep 2.6s cubic-bezier(0.45, 0, 0.35, 1) 900ms infinite both;
+}
+
 /* New messages, opened tabs and cards rise into place. */
 @utility rise-in {
   animation: rise-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;

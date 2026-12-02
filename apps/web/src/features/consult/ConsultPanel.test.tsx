@@ -189,9 +189,17 @@ describe("ConsultPanel", () => {
 
   it("says a photo is taken, and what happens to it", () => {
     render(<ConsultPanel />);
-    expect(screen.getByText(/take one photo so our AI can read your hair/)).toHaveTextContent(
-      "used for this consult only and isn't stored",
+    expect(screen.getByText(/One photo goes to our AI to read your hair/)).toHaveTextContent(
+      "just for this consult; it isn't stored",
     );
+  });
+
+  it("lists what to check before starting", () => {
+    render(<ConsultPanel />);
+    const tips = screen.getByText("Face the light").closest("dl")!;
+    expect(tips).toHaveAttribute("aria-label", "Before you start");
+    expect(tips).toHaveTextContent("LightFace the light");
+    expect(tips).toHaveTextContent("AnglePhone at eye level");
   });
 
   it("sends one photo for a hair read and starts the picks from it", async () => {
