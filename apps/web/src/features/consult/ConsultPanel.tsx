@@ -1,5 +1,5 @@
-import { Camera, Check, ClipboardCopy, RotateCcw, ScanFace } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Camera, Check, ChevronDown, ClipboardCopy, RotateCcw, ScanFace } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { messageOf, Notice } from "@/features/booking/shared";
@@ -10,6 +10,7 @@ import type { Capture, FrameState } from "./analyzer";
 import { loadFaceTracking, preloadFaceTracking } from "./faceTracking";
 import { drawFace } from "./overlay";
 import { HOLD_STILL } from "./quality";
+import { type StylePick, StylePicks } from "./StylePicks";
 
 type Step = "intro" | "starting" | "live" | "measuring" | "result" | "error";
 
@@ -56,13 +57,28 @@ function cameraError(error: unknown) {
 
 const TRACKING_FAILED = "Face tracking couldn't load. Check your connection and try again.";
 
-export function ConsultPanel() {
-  const [step, setStep] = useState<Step>("intro");
+/** A finished consult, kept by the app so it survives switching tabs. */
+export interface ConsultResult {
+  capture: Capture;
+  profile: FaceProfile;
+}
+
+export function ConsultPanel({
+  remembered = null,
+  onResult = () => {},
+  onBook = () => {},
+}: {
+  remembered?: ConsultResult | null;
+  onResult?: (result: ConsultResult) => void;
+  onBook?: (pick: StylePick) => void;
+}) {
+  const [step, setStep] = useState<Step>(remembered ? "result" : "intro");
   const [nudge, setNudge] = useState("");
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [capture, setCapture] = useState<Capture | null>(null);
-  const [profile, setProfile] = useState<FaceProfile | null>(null);
+  const [capture, setCapture] = useState<Capture | null>(remembered?.capture ?? null);
+  const [profile, setProfile] = useState<FaceProfile | null>(remembered?.profile ?? null);
+  const face = useMemo(() => (capture ? toRequest(capture) : null), [capture]);
   const [copied, setCopied] = useState(false);
   const [tracking, setTracking] = useState(false);
 
@@ -146,8 +162,10 @@ export function ConsultPanel() {
     setCapture(done);
     setStep("measuring");
     try {
-      setProfile(await getFaceProfile(toRequest(done)));
+      const next = await getFaceProfile(toRequest(done));
+      setProfile(next);
       setStep("result");
+      onResult({ capture: done, profile: next });
     } catch (err) {
       setError(messageOf(err));
       setStep("error");
@@ -254,19 +272,27 @@ export function ConsultPanel() {
             ))}
           </ul>
 
-          <dl className="divide-y rounded-lg border text-sm">
-            {REGION_LABELS.map(([key, label]) => (
-              <div key={key} className="flex justify-between gap-3 px-3 py-2">
-                <dt className="text-muted-foreground">{label}</dt>
-                <dd className="capitalize">{profile.regions[key]}</dd>
-              </div>
-            ))}
-          </dl>
-          {capture?.hairlineHidden && (
-            <p className="text-xs text-muted-foreground">Hair was covering your forehead, so the hairline wasn't measured.</p>
-          )}
+          <details className="group rounded-lg border text-sm">
+            <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-muted-foreground pointer-coarse:min-h-11">
+              Face details
+              <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden />
+            </summary>
+            <dl className="divide-y border-t">
+              {REGION_LABELS.map(([key, label]) => (
+                <div key={key} className="flex justify-between gap-3 px-3 py-2">
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="capitalize">{profile.regions[key]}</dd>
+                </div>
+              ))}
+            </dl>
+            {capture?.hairlineHidden && (
+              <p className="border-t px-3 py-2 text-xs text-muted-foreground">
+                Hair was covering your forehead, so the hairline wasn't measured.
+              </p>
+            )}
+          </details>
 
-          <p className="text-sm text-muted-foreground">Style suggestions for your face are coming soon.</p>
+          {face && <StylePicks face={face} profile={profile} onBook={onBook} />}
 
           <div className="grid grid-cols-2 gap-3">
             <Button variant="outline" onClick={start}>

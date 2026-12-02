@@ -6,6 +6,7 @@ import type { Analyzer, Capture, FrameState } from "./analyzer";
 import { ConsultPanel } from "./ConsultPanel";
 import { resetFaceTracking } from "./faceTracking";
 import { HOLD_STILL } from "./quality";
+import { STYLES } from "./styleFixtures";
 
 const CAPTURE: Capture = {
   measurements: {
@@ -75,7 +76,10 @@ describe("ConsultPanel", () => {
       value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: stopTrack }] })) },
     });
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
-    fetchMock = vi.fn(async () => new Response(JSON.stringify(PROFILE), { status: 200 }));
+    fetchMock = vi.fn(async (input: string) => {
+      const body = String(input).endsWith("/consult/styles") ? STYLES : PROFILE;
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
     vi.stubGlobal("fetch", fetchMock);
   });
   afterEach(() => {
@@ -98,6 +102,7 @@ describe("ConsultPanel", () => {
     expect(screen.getByText("slight recession")).toBeInTheDocument();
     expect(stopTrack).toHaveBeenCalled();
     const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(await screen.findByRole("heading", { name: "French crop" })).toBeInTheDocument();
     expect(body).toEqual({
       length_to_cheek_width: 1.3,
       forehead_to_cheek_width: 0.76,
@@ -158,5 +163,19 @@ describe("ConsultPanel", () => {
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await act(async () => frame({ check: { ok: true, nudge: HOLD_STILL }, landmarks: null, progress: 0.2 }));
     expect(screen.getByRole("status")).toHaveTextContent("Hold still");
+  });
+
+  it("keeps the result when the client comes back to the tab", async () => {
+    const onResult = vi.fn();
+    const { unmount } = render(<ConsultPanel onResult={onResult} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Start camera" }));
+    await act(async () => captured(CAPTURE));
+    await screen.findByRole("heading", { name: "oval" });
+    expect(onResult).toHaveBeenCalledWith({ capture: CAPTURE, profile: PROFILE });
+
+    unmount();
+    render(<ConsultPanel remembered={onResult.mock.calls[0][0]} />);
+    expect(screen.getByRole("heading", { name: "oval" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "French crop" })).toBeInTheDocument();
   });
 });

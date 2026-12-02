@@ -268,3 +268,46 @@ export async function getFaceProfile(body: FaceProfileRequest): Promise<FaceProf
     body: JSON.stringify(body),
   });
 }
+
+export type HairTexture = "straight" | "wavy" | "curly" | "coily";
+
+export interface Hair {
+  texture?: HairTexture;
+  density?: "fine" | "medium" | "thick";
+  thinning?: boolean;
+}
+
+export interface StylePreferences {
+  maintenance?: "low" | "medium" | "high";
+  jaw?: "soften" | "emphasize";
+  beard?: "yes" | "no" | "maybe";
+}
+
+export interface StyleRecommendation {
+  cut_id: string;
+  cut: string;
+  sides_id: string;
+  sides: string;
+  beard_id: string | null;
+  beard: string | null;
+  score: number;
+  weeks_between_cuts: number;
+  /** Plain words the client can say in the chair. */
+  ask_for: string;
+  /** The technical spec for the barber. */
+  barber_notes: { top: string; sides: string; beard: string | null };
+  reasons: { principle: string; text: string }[];
+  cautions: string[];
+}
+
+export async function getStyles(
+  face: FaceProfileRequest,
+  hair: Hair,
+  preferences: StylePreferences,
+): Promise<StyleRecommendation[]> {
+  return request<StyleRecommendation[]>("/consult/styles", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ face, hair, preferences }),
+  });
+}

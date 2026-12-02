@@ -7,9 +7,10 @@ import { SHELL } from "@/components/shell";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { config } from "@/config";
-import { BookPanel } from "@/features/booking/BookPanel";
+import { BookPanel, type ChosenStyle } from "@/features/booking/BookPanel";
 import { ChatPanel } from "@/features/chat/ChatPanel";
-import { ConsultPanel } from "@/features/consult/ConsultPanel";
+import { type ConsultResult, ConsultPanel } from "@/features/consult/ConsultPanel";
+import type { StylePick } from "@/features/consult/StylePicks";
 import { useChat } from "@/features/chat/useChat";
 import { cn } from "@/lib/utils";
 
@@ -26,10 +27,17 @@ export function App() {
   const [draft, setDraft] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const chatStarted = chat.messages.some((m) => m.from === "client");
+  const [consult, setConsult] = useState<ConsultResult | null>(null);
+  const [chosen, setChosen] = useState<ChosenStyle | null>(null);
 
   function changeTab(next: string) {
     setTab(next as Tab);
     window.history.replaceState(null, "", next === "book" ? window.location.pathname : `#${next}`);
+  }
+
+  function bookStyle(pick: StylePick) {
+    setChosen({ ...pick, id: Date.now() });
+    changeTab("book");
   }
 
   function newChat() {
@@ -87,7 +95,7 @@ export function App() {
             forceMount
             className="min-h-0 overflow-y-auto data-[state=inactive]:hidden"
           >
-            <BookPanel />
+            <BookPanel chosen={chosen} />
           </TabsContent>
           <TabsContent
             value="chat"
@@ -98,7 +106,7 @@ export function App() {
           </TabsContent>
           {/* Not kept mounted: leaving the tab unmounts it, which turns the camera off. */}
           <TabsContent value="consult" className="min-h-0 overflow-y-auto">
-            <ConsultPanel />
+            <ConsultPanel remembered={consult} onResult={setConsult} onBook={bookStyle} />
           </TabsContent>
         </Tabs>
       </Card>
