@@ -2,7 +2,7 @@ import { CalendarDays, LogOut, MessageCircle, RotateCcw } from "lucide-react";
 import { type FormEvent, useCallback, useRef, useState } from "react";
 
 import { DeskAvatar } from "@/components/brand";
-import { SHELL } from "@/components/shell";
+import { PAGE, SHELL } from "@/components/shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -139,7 +139,7 @@ function Signed({ session, onSignOut }: { session: AdminSession; onSignOut: (exp
           aria-hidden
         />
       </header>
-      <TabsContent value="schedule" className="min-h-0 overflow-y-auto">
+      <TabsContent value="schedule" className="min-h-0 overflow-y-auto overscroll-contain">
         <SchedulePanel token={session.token} onSignedOut={signedOut} />
       </TabsContent>
       <TabsContent value="assistant" forceMount className="min-h-0 data-[state=inactive]:hidden">
@@ -161,7 +161,7 @@ export default function AdminApp() {
   }, []);
 
   return (
-    <div className="flex min-h-dvh justify-center bg-muted/50 sm:items-center sm:p-6">
+    <div className={PAGE}>
       <Card className={SHELL}>
         {session ? (
           <Signed session={session} onSignOut={signOut} />

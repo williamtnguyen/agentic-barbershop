@@ -1,5 +1,5 @@
 import { AlertCircle, ArrowUp } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, useEffect, useRef } from "react";
+import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useRef } from "react";
 
 import { DeskAvatar } from "@/components/brand";
 import { Button } from "@/components/ui/button";
@@ -69,12 +69,21 @@ export function ChatPanel({
   voice?: Voice;
 }) {
   const { messages, pending, error, send, retry } = chat;
-  const threadEnd = useRef<HTMLDivElement>(null);
+  const thread = useRef<HTMLElement>(null);
   const started = messages.some((m) => m.from === "client");
 
+  // Scroll the conversation itself: scrollIntoView can also scroll the page on iOS.
+  const toLatest = useCallback(() => {
+    if (thread.current) thread.current.scrollTop = thread.current.scrollHeight;
+  }, []);
+  useEffect(toLatest, [messages, pending, error, toLatest]);
+
+  // When the keyboard opens the conversation gets shorter; keep the latest message in view.
   useEffect(() => {
-    threadEnd.current?.scrollIntoView?.({ block: "end" });
-  }, [messages, pending, error]);
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", toLatest);
+    return () => vv?.removeEventListener("resize", toLatest);
+  }, [toLatest]);
 
   function submit(event?: FormEvent) {
     event?.preventDefault();
@@ -97,7 +106,8 @@ export function ChatPanel({
         aria-label="Conversation"
         aria-live="polite"
         aria-busy={pending}
-        className="flex-1 overflow-y-auto px-4 py-5"
+        ref={thread}
+        className="flex-1 overflow-y-auto overscroll-contain px-4 py-5"
       >
         <ol className="flex flex-col gap-1.5">
           {messages.map((m, i) => (
@@ -148,7 +158,6 @@ export function ChatPanel({
             </Button>
           </div>
         )}
-        <div ref={threadEnd} />
       </section>
 
       <form onSubmit={submit} className="border-t p-3">
@@ -164,6 +173,7 @@ export function ChatPanel({
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={onKeyDown}
             maxLength={2000}
+            enterKeyHint="send"
             placeholder={voice.placeholder}
             className="max-h-36 min-h-11 resize-none rounded-xl py-2.5 pr-12 pointer-coarse:min-h-12 pointer-coarse:pr-14"
           />
