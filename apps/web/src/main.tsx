@@ -1,4 +1,5 @@
 import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import "./index.css";
 
 import { StrictMode } from "react";
@@ -9,6 +10,7 @@ import { trackVisualViewport } from "./lib/viewport";
 import { Root } from "./Root";
 
 document.title = config.businessName;
+document.documentElement.dataset.palette = config.brandPalette;
 
 trackVisualViewport();
 

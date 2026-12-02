@@ -134,7 +134,7 @@ export function ManageBooking({ onDone }: { onDone: () => void }) {
       )}
 
       {step !== "find" && booking && (
-        <div className="rounded-lg border px-4 py-3">
+        <div className="rounded-2xl border px-4 py-3">
           <div className="flex items-baseline justify-between gap-3">
             <span className="font-medium">{booking.service}</span>
             <span className="font-mono text-xs text-muted-foreground">#{booking.reference}</span>

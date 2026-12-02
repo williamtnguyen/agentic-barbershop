@@ -1,4 +1,4 @@
-import { Camera, Check, ChevronDown, ClipboardCopy, RotateCcw, ScanFace } from "lucide-react";
+import { Camera, Check, ChevronDown, ClipboardCopy, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Loading } from "@/components/loading";
@@ -57,6 +57,13 @@ function cameraError(error: unknown) {
   if (name === "NotReadableError") return "Another app is using the camera. Close it and try again.";
   return "The camera couldn't start. Try again.";
 }
+
+const TIPS: [string, string][] = [
+  ["💡", "Face the light, not a window behind you"],
+  ["💇", "Push your hair off your forehead"],
+  ["🧢", "Take off glasses and hats"],
+  ["📱", "Hold your phone at eye level"],
+];
 
 const TRACKING_FAILED = "Face tracking couldn't load. Check your connection and try again.";
 
@@ -228,8 +235,7 @@ export function ConsultPanel({
     <div className="space-y-5 px-4 py-5">
       {step === "intro" && (
         <div className="space-y-4">
-          <div className="flex items-start gap-3">
-            <ScanFace className="mt-0.5 size-6 shrink-0 text-primary" aria-hidden />
+          <div>
             <div>
               <h2 className="font-semibold">Find your face shape</h2>
               <p className="mt-1 text-sm text-muted-foreground">
@@ -239,10 +245,13 @@ export function ConsultPanel({
               </p>
             </div>
           </div>
-          <ul className="space-y-1.5 pl-9 text-sm text-muted-foreground">
-            <li>Face the light, not a window behind you</li>
-            <li>Push your hair off your forehead</li>
-            <li>Take off glasses and hats</li>
+          <ul className="space-y-2 text-sm" aria-label="Before you start">
+            {TIPS.map(([emoji, tip]) => (
+              <li key={tip} className="flex gap-3">
+                <span aria-hidden>{emoji}</span>
+                {tip}
+              </li>
+            ))}
           </ul>
           <Button className="w-full" size="lg" onClick={start}>
             <Camera />
@@ -318,7 +327,7 @@ export function ConsultPanel({
             ))}
           </ul>
 
-          <details className="group rounded-lg border text-sm">
+          <details className="group rounded-2xl border text-sm">
             <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-muted-foreground pointer-coarse:min-h-11">
               Face details
               <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden />

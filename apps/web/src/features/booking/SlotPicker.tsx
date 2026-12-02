@@ -93,7 +93,7 @@ export function SlotPicker({ serviceId, time, onTimeChange, onError, reload = 0,
             {times === null ? (
               <div className="grid grid-cols-3 gap-2" aria-label="Loading times">
                 {Array.from({ length: 6 }, (_, i) => (
-                  <div key={i} className="h-9 animate-pulse rounded-md bg-muted" />
+                  <div key={i} className="h-9 animate-pulse rounded-full bg-muted" />
                 ))}
               </div>
             ) : times.length === 0 ? (

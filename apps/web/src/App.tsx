@@ -1,10 +1,11 @@
-import { CalendarDays, MessageCircle, RotateCcw, ScanFace } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import { useRef, useState } from "react";
 
-import { DeskAvatar } from "@/components/brand";
 import { Button } from "@/components/ui/button";
+import { Headline, Masthead, Sheet } from "@/components/masthead";
 import { PAGE, SHELL } from "@/components/shell";
-import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { TabIndicator } from "@/components/tab-indicator";
+import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { config } from "@/config";
 import { BookPanel, type ChosenStyle } from "@/features/booking/BookPanel";
@@ -14,9 +15,14 @@ import { preloadFaceTracking } from "@/features/consult/faceTracking";
 import type { StylePick } from "@/features/consult/StylePicks";
 import { useChat } from "@/features/chat/useChat";
 import { getSuggestions } from "@/lib/api";
-import { cn } from "@/lib/utils";
 
 type Tab = "book" | "chat" | "consult";
+
+const HEADLINES: Record<Tab, string> = {
+  chat: "How can we help?",
+  book: "Book a cut",
+  consult: "Find your cut",
+};
 
 function initialTab(): Tab {
   const hash = window.location.hash.slice(1);
@@ -52,65 +58,52 @@ export function App() {
     <div className={PAGE}>
       <Card className={SHELL}>
         <Tabs value={tab} onValueChange={changeTab} className="h-full min-h-0 gap-0">
-          <header className="relative border-b px-4 pt-3 pb-3">
-            <div className="flex items-center gap-3">
-              <DeskAvatar className="size-10" />
-              <div className="min-w-0 flex-1">
-                <CardTitle className="truncate text-base">{config.businessName}</CardTitle>
-                <CardDescription className="mt-1 flex items-center gap-1.5 text-xs whitespace-nowrap">
-                  <span className="size-1.5 shrink-0 rounded-full bg-success" aria-hidden />
-                  <span className="truncate">Open for online booking</span>
-                </CardDescription>
-              </div>
-              {tab === "chat" && (
-                <Button variant="ghost" size="sm" onClick={newChat} disabled={!chatStarted}>
+          <Masthead
+            title={config.businessName}
+            status={config.brandStatus}
+            busy={chat.pending}
+            actions={
+              tab === "chat" && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="New chat"
+                  onClick={newChat}
+                  disabled={!chatStarted}
+                  className="-mr-2 text-white hover:bg-white/15 hover:text-white disabled:opacity-40"
+                >
                   <RotateCcw />
-                  <span className="max-[400px]:sr-only">New chat</span>
                 </Button>
-              )}
-            </div>
-            <TabsList className="mt-3 w-full">
-              <TabsTrigger value="chat">
-                <MessageCircle />
-                Chat
-              </TabsTrigger>
-              <TabsTrigger value="book">
-                <CalendarDays />
-                Book
-              </TabsTrigger>
+              )
+            }
+          />
+          <Sheet>
+            <Headline>{HEADLINES[tab]}</Headline>
+            <TabsList>
+              <TabIndicator active={tab} />
+              <TabsTrigger value="chat">Chat</TabsTrigger>
+              <TabsTrigger value="book">Book</TabsTrigger>
               {/* Start loading face tracking as soon as the client reaches for the tab. */}
               <TabsTrigger value="consult" onPointerDown={preloadFaceTracking} onFocus={preloadFaceTracking}>
-                <ScanFace />
                 Consult
               </TabsTrigger>
             </TabsList>
-            <div
-              className={cn(
-                "absolute inset-x-0 -bottom-px h-0.5 transition-opacity",
-                chat.pending ? "pole-progress opacity-100" : "opacity-0",
-              )}
-              aria-hidden
-            />
-          </header>
 
-          <TabsContent
-            value="book"
-            forceMount
-            className="min-h-0 overflow-y-auto overscroll-contain data-[state=inactive]:hidden"
-          >
-            <BookPanel chosen={chosen} />
-          </TabsContent>
-          <TabsContent
-            value="chat"
-            forceMount
-            className="min-h-0 data-[state=inactive]:hidden"
-          >
-            <ChatPanel chat={chat} draft={draft} setDraft={setDraft} inputRef={input} onAction={changeTab} />
-          </TabsContent>
-          {/* Not kept mounted: leaving the tab unmounts it, which turns the camera off. */}
-          <TabsContent value="consult" className="min-h-0 overflow-y-auto overscroll-contain">
-            <ConsultPanel remembered={consult} onResult={setConsult} onBook={bookStyle} />
-          </TabsContent>
+            <TabsContent
+              value="book"
+              forceMount
+              className="min-h-0 overflow-y-auto overscroll-contain data-[state=inactive]:hidden"
+            >
+              <BookPanel chosen={chosen} />
+            </TabsContent>
+            <TabsContent value="chat" forceMount className="min-h-0 data-[state=inactive]:hidden">
+              <ChatPanel chat={chat} draft={draft} setDraft={setDraft} inputRef={input} onAction={changeTab} />
+            </TabsContent>
+            {/* Not kept mounted: leaving the tab unmounts it, which turns the camera off. */}
+            <TabsContent value="consult" className="min-h-0 overflow-y-auto overscroll-contain">
+              <ConsultPanel remembered={consult} onResult={setConsult} onBook={bookStyle} />
+            </TabsContent>
+          </Sheet>
         </Tabs>
       </Card>
     </div>

@@ -14,7 +14,8 @@ export const PAGE = [
 
 export const SHELL = [
   "relative h-full w-full gap-0 overflow-hidden rounded-none border-0 py-0 shadow-none",
-  "pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] in-data-[keyboard=open]:pb-0",
+  // The masthead pads for the notch itself, so its color runs up under it.
+  "pb-[env(safe-area-inset-bottom)] in-data-[keyboard=open]:pb-0",
   "pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]",
   "sm:h-[min(52rem,calc(100dvh-3rem))] sm:max-w-xl sm:rounded-xl sm:border sm:p-0 sm:shadow-sm",
 ].join(" ");

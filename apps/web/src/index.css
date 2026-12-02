@@ -7,47 +7,47 @@
   --foreground: #09090b;
   --card: #ffffff;
   --card-foreground: #09090b;
-  --primary: #157aa1;
+  /* Ink on white: the only color is the ombre band. */
+  --primary: #0a0a0a;
   --primary-foreground: #ffffff;
-  --secondary: #f4f4f5;
-  --secondary-foreground: #18181b;
-  --muted: #f4f4f5;
-  --muted-foreground: #71717a;
+  --secondary: #f3f3f3;
+  --secondary-foreground: #0a0a0a;
+  --muted: #f3f3f3;
+  --muted-foreground: #737373;
   --accent: #f4f4f5;
   --accent-foreground: #18181b;
   --destructive: #dc2626;
-  --border: #e4e4e7;
-  --input: #e4e4e7;
-  --ring: #1a8db8;
-  --pole-red: #b3332e;
-  --pole-blue: #1a8db8;
+  --border: #e7e7e7;
+  --input: #dcdcdc;
+  --ring: #b5b5b5;
   --success: #16a34a;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #09090b;
-    --foreground: #fafafa;
-    --card: #111114;
-    --card-foreground: #fafafa;
-    --primary: #38a9d6;
-    --primary-foreground: #04141c;
-    --secondary: #27272a;
-    --secondary-foreground: #fafafa;
-    --muted: #1f1f23;
-    --muted-foreground: #a1a1aa;
+    --background: #0b0b0c;
+    --foreground: #f2f2f2;
+    --card: #121214;
+    --card-foreground: #f2f2f2;
+    --primary: #f2f2f2;
+    --primary-foreground: #0b0b0c;
+    --secondary: #1b1b1d;
+    --secondary-foreground: #f2f2f2;
+    --muted: #1b1b1d;
+    --muted-foreground: #8f8f94;
     --accent: #27272a;
     --accent-foreground: #fafafa;
     --destructive: #f87171;
-    --border: #27272a;
-    --input: #3f3f46;
-    --ring: #38a9d6;
+    --border: #232326;
+    --input: #333337;
+    --ring: #55555b;
     --success: #4ade80;
   }
 }
 
 @theme inline {
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -90,22 +90,127 @@
   }
 }
 
-/* Barber-pole progress line: shown only while the front desk is replying. */
-.pole-progress {
-  background: repeating-linear-gradient(
-    -45deg,
-    var(--pole-red) 0 6px,
-    transparent 6px 10px,
-    var(--pole-blue) 10px 16px,
-    transparent 16px 20px
-  );
-  background-size: 28.28px 100%;
-  animation: pole-turn 0.8s linear infinite;
+/* --- Ombre band ------------------------------------------------------------------ */
+
+/* The brand's one splash of color: a grainy gradient behind the name. Its palette comes
+   from VITE_BRAND_PALETTE (data-palette on <html>); "rotate" eases through all three. */
+@property --o1 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #cfe6f5;
+}
+@property --o2 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #7fb4dc;
+}
+@property --o3 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #2f74aa;
+}
+@property --o4 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0d2a44;
 }
 
-@keyframes pole-turn {
-  to {
-    background-position: 28.28px 0;
+:root,
+:root[data-palette="sky"] {
+  --o1: #cfe6f5;
+  --o2: #7fb4dc;
+  --o3: #2f74aa;
+  --o4: #0d2a44;
+}
+:root[data-palette="sunset"] {
+  --o1: #ffd36e;
+  --o2: #ff9a3c;
+  --o3: #e2512f;
+  --o4: #7d1a2a;
+}
+:root[data-palette="matcha"] {
+  --o1: #cfe3b5;
+  --o2: #8fb771;
+  --o3: #e07f98;
+  --o4: #b23a5f;
+}
+/* Animated on the band itself, not on <html>, so only the band restyles each frame. */
+:root[data-palette="rotate"] .ombre {
+  animation: ombre-cycle 24s ease-in-out infinite;
+}
+
+@keyframes ombre-cycle {
+  0%,
+  100% {
+    --o1: #cfe6f5;
+    --o2: #7fb4dc;
+    --o3: #2f74aa;
+    --o4: #0d2a44;
+  }
+  33% {
+    --o1: #ffd36e;
+    --o2: #ff9a3c;
+    --o3: #e2512f;
+    --o4: #7d1a2a;
+  }
+  66% {
+    --o1: #cfe3b5;
+    --o2: #8fb771;
+    --o3: #e07f98;
+    --o4: #b23a5f;
+  }
+}
+
+@utility ombre {
+  /* A light scrim keeps white text readable on the palettes' lighter ends. */
+  background-image:
+    linear-gradient(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.14)),
+    linear-gradient(115deg, var(--o4), var(--o3) 38%, var(--o2) 72%, var(--o1));
+  color: #fff;
+}
+
+/* Film grain over the ombre. */
+@utility grain {
+  position: relative;
+  isolation: isolate;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: 0.22;
+    mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+}
+
+/* --- Motion ---------------------------------------------------------------------- */
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* New messages, opened tabs and cards rise into place. */
+@utility rise-in {
+  animation: rise-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* Clients who turn motion down get every change without the movement, and the ombre
+   holds still on its first palette. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  :root[data-palette="rotate"] .ombre {
+    animation: none;
   }
 }
 
@@ -133,7 +238,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pole-progress,
   .typing-dot {
     animation: none;
   }

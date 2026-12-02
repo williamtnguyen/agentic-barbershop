@@ -115,7 +115,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
         <p className="mt-1 text-sm text-muted-foreground">
           {booked.service} on {booked.when}
         </p>
-        <div className="mt-6 rounded-lg border px-5 py-3">
+        <div className="mt-6 rounded-2xl border px-5 py-3">
           <p className="text-xs text-muted-foreground">Booking reference</p>
           <p className="font-mono text-xl font-semibold tracking-widest">#{booked.reference}</p>
         </div>
@@ -135,7 +135,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
   return (
     <div className="space-y-7 px-4 py-5">
       {style && (
-        <div className="flex items-start gap-3 rounded-lg border bg-muted/40 px-3 py-2.5">
+        <div className="flex items-start gap-3 rounded-2xl border bg-muted/40 px-3 py-2.5">
           <Scissors className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
           <div className="min-w-0 text-sm">
             <p className="font-medium">{style}</p>
@@ -158,7 +158,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
         {!services && !servicesError && (
           <div className="space-y-2" aria-label="Loading services">
             {[0, 1, 2].map((i) => (
-              <div key={i} className="h-16 animate-pulse rounded-lg bg-muted" />
+              <div key={i} className="h-16 animate-pulse rounded-2xl bg-muted" />
             ))}
           </div>
         )}
@@ -174,7 +174,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
                   aria-checked={selected}
                   onClick={() => chooseService(s)}
                   className={cn(
-                    "rounded-lg border px-4 py-3 text-left transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                    "rounded-2xl border px-4 py-3 text-left transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
                     selected && "border-primary bg-primary/5 hover:bg-primary/5",
                   )}
                 >
