@@ -58,6 +58,13 @@ function cameraError(error: unknown) {
   return "The camera couldn't start. Try again.";
 }
 
+const TIPS: [string, string][] = [
+  ["💡", "Face the light, not a window behind you"],
+  ["💇", "Push your hair off your forehead"],
+  ["🧢", "Take off glasses and hats"],
+  ["📱", "Hold your phone at eye level"],
+];
+
 const TRACKING_FAILED = "Face tracking couldn't load. Check your connection and try again.";
 
 /** A finished consult, kept by the app so it survives switching tabs. */
@@ -239,10 +246,13 @@ export function ConsultPanel({
               </p>
             </div>
           </div>
-          <ul className="space-y-1.5 pl-9 text-sm text-muted-foreground">
-            <li>Face the light, not a window behind you</li>
-            <li>Push your hair off your forehead</li>
-            <li>Take off glasses and hats</li>
+          <ul className="space-y-2 pl-9 text-sm text-muted-foreground" aria-label="Before you start">
+            {TIPS.map(([emoji, tip]) => (
+              <li key={tip} className="flex gap-2.5">
+                <span aria-hidden>{emoji}</span>
+                {tip}
+              </li>
+            ))}
           </ul>
           <Button className="w-full" size="lg" onClick={start}>
             <Camera />

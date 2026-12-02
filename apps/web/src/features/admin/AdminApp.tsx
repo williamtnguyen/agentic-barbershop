@@ -2,7 +2,9 @@ import { CalendarDays, LogOut, MessageCircle, RotateCcw } from "lucide-react";
 import { type FormEvent, useCallback, useRef, useState } from "react";
 
 import { DeskAvatar } from "@/components/brand";
+import { HEADER } from "@/components/header";
 import { PAGE, SHELL } from "@/components/shell";
+import { TabIndicator } from "@/components/tab-indicator";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -95,12 +97,14 @@ function Signed({ session, onSignOut }: { session: AdminSession; onSignOut: (exp
 
   return (
     <Tabs value={tab} onValueChange={setTab} className="h-full min-h-0 gap-0">
-      <header className="relative border-b px-4 pt-3 pb-3">
+      <header className={HEADER.bar}>
         <div className="flex items-center gap-3">
-          <DeskAvatar className="size-10" />
+          <DeskAvatar className={HEADER.avatar} />
           <div className="min-w-0 flex-1">
             <CardTitle className="truncate text-base">{config.businessName}</CardTitle>
-            <CardDescription className="mt-1 text-xs">Owner</CardDescription>
+            <div className={HEADER.fold}>
+              <CardDescription className="overflow-hidden pt-1 text-xs">Owner</CardDescription>
+            </div>
           </div>
           {tab === "assistant" && (
             <Button
@@ -121,7 +125,8 @@ function Signed({ session, onSignOut }: { session: AdminSession; onSignOut: (exp
             <span className="max-[400px]:sr-only">Sign out</span>
           </Button>
         </div>
-        <TabsList className="mt-3 w-full">
+        <TabsList className={HEADER.tabs}>
+          <TabIndicator index={tab === "schedule" ? 0 : 1} count={2} />
           <TabsTrigger value="schedule">
             <CalendarDays />
             Schedule

@@ -174,7 +174,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
                   aria-checked={selected}
                   onClick={() => chooseService(s)}
                   className={cn(
-                    "rounded-lg border px-4 py-3 text-left transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                    "raised rounded-lg border bg-card px-4 py-3 text-left transition-[colors,transform] outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-[0.98]",
                     selected && "border-primary bg-primary/5 hover:bg-primary/5",
                   )}
                 >

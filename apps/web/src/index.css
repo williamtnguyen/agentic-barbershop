@@ -22,6 +22,12 @@
   --pole-red: #b3332e;
   --pole-blue: #1a8db8;
   --success: #16a34a;
+  /* Depth: a soft two-layer shadow, and a thin highlight along top edges, like light
+     catching a raised surface. */
+  --shadow-raised: 0 1px 2px rgb(9 9 11 / 0.06), 0 6px 16px -6px rgb(9 9 11 / 0.12);
+  --shadow-floating: 0 1px 2px rgb(9 9 11 / 0.06), 0 12px 32px -12px rgb(9 9 11 / 0.22);
+  --glare: inset 0 1px 0 rgb(255 255 255 / 0.7);
+  --glare-on-color: inset 0 1px 0 rgb(255 255 255 / 0.28);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -43,6 +49,10 @@
     --input: #3f3f46;
     --ring: #38a9d6;
     --success: #4ade80;
+    --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 18px -8px rgb(0 0 0 / 0.7);
+    --shadow-floating: 0 1px 2px rgb(0 0 0 / 0.5), 0 16px 36px -12px rgb(0 0 0 / 0.8);
+    --glare: inset 0 1px 0 rgb(255 255 255 / 0.07);
+    --glare-on-color: inset 0 1px 0 rgb(255 255 255 / 0.3);
   }
 }
 
@@ -87,6 +97,60 @@
   }
   body {
     @apply bg-background font-sans text-foreground antialiased;
+  }
+}
+
+/* --- Depth --------------------------------------------------------------------- */
+
+/* A surface sitting slightly above the page: cards, desk bubbles, pills, inputs. */
+@utility raised {
+  box-shadow: var(--glare), var(--shadow-raised);
+}
+
+/* Glossy brand color: buttons and the client's own bubbles. */
+@utility glossy {
+  background-color: var(--primary);
+  background-image: linear-gradient(
+    to bottom,
+    color-mix(in oklab, white 14%, var(--primary)),
+    var(--primary) 60%,
+    color-mix(in oklab, black 6%, var(--primary))
+  );
+  box-shadow:
+    var(--glare-on-color),
+    0 1px 2px color-mix(in oklab, var(--primary) 40%, transparent),
+    0 6px 16px -6px color-mix(in oklab, var(--primary) 55%, transparent);
+}
+
+/* Frosted glass: the header and composer float over the scrolling conversation. */
+@utility frosted {
+  background-color: color-mix(in oklab, var(--background) 78%, transparent);
+  backdrop-filter: blur(18px) saturate(1.6);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+}
+
+/* --- Motion ---------------------------------------------------------------------- */
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+/* New messages, opened tabs and cards rise into place. */
+@utility rise-in {
+  animation: rise-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* Clients who turn motion down get changes without the movement. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
 
