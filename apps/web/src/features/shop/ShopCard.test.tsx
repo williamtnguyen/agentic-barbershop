@@ -1,10 +1,10 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { NOTES } from "./notes";
 import { NOTE_EVERY_MS, ShopCard } from "./ShopCard";
 
-const shownNote = () => NOTES.find((n) => screen.queryByText(n));
+/** The current note, as screen readers get it (the reel may also hold the last one mid-spin). */
+const shownNote = () => document.querySelector(".sr-only")?.textContent;
 
 describe("ShopCard", () => {
   beforeEach(() => vi.useFakeTimers());

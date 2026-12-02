@@ -60,7 +60,7 @@ describe("Chat tab", () => {
     const fetchMock = mockApi();
     await renderChat();
     await userEvent.click(screen.getByRole("button", { name: "Help me pick a cut" }));
-    expect(screen.getByRole("tab", { name: "Consult" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Consultation" })).toHaveAttribute("aria-selected", "true");
     expect(sentBodies(fetchMock)).toEqual([]);
   });
 
@@ -167,22 +167,22 @@ describe("Chat tab composer and new chat", () => {
     window.history.replaceState(null, "", "/");
     render(<App />);
     expect(preloadFaceTracking).not.toHaveBeenCalled();
-    fireEvent.pointerDown(screen.getByRole("tab", { name: "Consult" }));
+    fireEvent.pointerDown(screen.getByRole("tab", { name: "Consultation" }));
     expect(preloadFaceTracking).toHaveBeenCalled();
   });
 
-  it("opens on Chat, first of the tabs, and on another tab from its link", () => {
+  it("opens on Book, first of the tabs, and on another tab from its link", () => {
     mockApi();
     window.history.replaceState(null, "", "/");
     const { unmount } = render(<App />);
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Chat", "Book", "Consult"]);
-    expect(screen.getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText(GREETING)).toBeInTheDocument();
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Book", "Chat", "Consultation"]);
+    expect(screen.getByRole("tab", { name: "Book" })).toHaveAttribute("aria-selected", "true");
     unmount();
 
-    window.history.replaceState(null, "", "/#book");
+    window.history.replaceState(null, "", "/#chat");
     render(<App />);
-    expect(screen.getByRole("tab", { name: "Book" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText(GREETING)).toBeInTheDocument();
   });
 
   it("suggests next replies after each answer, and sends one when tapped", async () => {
@@ -270,4 +270,3 @@ describe("Chat tab composer and new chat", () => {
     expect(screen.getByRole("tab", { name: "Book" })).toHaveAttribute("aria-selected", "true");
   });
 });
-
