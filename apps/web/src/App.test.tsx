@@ -162,4 +162,19 @@ describe("Chat tab composer and new chat", () => {
     fireEvent.pointerDown(screen.getByRole("tab", { name: "Consult" }));
     expect(preloadFaceTracking).toHaveBeenCalled();
   });
+
+  it("opens on Chat, first of the tabs, and on another tab from its link", () => {
+    mockApi();
+    window.history.replaceState(null, "", "/");
+    const { unmount } = render(<App />);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Chat", "Book", "Consult"]);
+    expect(screen.getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Hey! How can I help you?")).toBeInTheDocument();
+    unmount();
+
+    window.history.replaceState(null, "", "/#book");
+    render(<App />);
+    expect(screen.getByRole("tab", { name: "Book" })).toHaveAttribute("aria-selected", "true");
+  });
 });
+

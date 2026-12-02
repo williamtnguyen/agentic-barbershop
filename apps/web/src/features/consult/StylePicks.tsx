@@ -2,6 +2,7 @@ import { CalendarDays, Camera, ChevronDown, Clock, Scissors, Sprout } from "luci
 import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
+import { Loading } from "@/components/loading";
 import { Button } from "@/components/ui/button";
 import { messageOf, Notice } from "@/features/booking/shared";
 import {
@@ -151,13 +152,12 @@ function StyleCard({ rec, top, onBook }: { rec: StyleRecommendation; top: boolea
       {rec.cautions.length > 0 && (
         <p className="text-sm text-muted-foreground">Heads up: {rec.cautions.map(withoutIds).join("; ")}.</p>
       )}
-      <details className="group border-t pt-3">
-        <summary className="flex cursor-pointer list-none items-center gap-1.5 text-sm text-muted-foreground pointer-coarse:min-h-11">
-          <Scissors className="size-4" aria-hidden />
+      <div className="border-t pt-3">
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Scissors className="size-3.5" aria-hidden />
           Barber notes
-          <ChevronDown className="ml-auto size-4 transition-transform group-open:rotate-180" aria-hidden />
-        </summary>
-        <dl className="mt-2 space-y-1.5 text-sm text-muted-foreground">
+        </p>
+        <dl className="mt-1.5 space-y-1.5 text-sm text-muted-foreground">
           <div>
             <dt className="inline font-medium text-foreground">Top </dt>
             <dd className="inline">{rec.barber_notes.top}</dd>
@@ -173,7 +173,7 @@ function StyleCard({ rec, top, onBook }: { rec: StyleRecommendation; top: boolea
             </div>
           )}
         </dl>
-      </details>
+      </div>
       <Button className="w-full" onClick={onBook}>
         <CalendarDays />
         Book this
@@ -327,7 +327,7 @@ export function StylePicks({
         </Notice>
       )}
 
-      {!picks && loading && <p className="text-sm text-muted-foreground">Finding styles…</p>}
+      {!picks && loading && <Loading>Finding styles for you…</Loading>}
 
       {picks && (
         <ol className={cn("space-y-2 transition-opacity", loading && "opacity-60")} aria-busy={loading}>

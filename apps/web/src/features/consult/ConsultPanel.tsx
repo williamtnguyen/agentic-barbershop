@@ -1,6 +1,7 @@
 import { Camera, Check, ChevronDown, ClipboardCopy, RotateCcw, ScanFace } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { Loading } from "@/components/loading";
 import { Button } from "@/components/ui/button";
 import { messageOf, Notice } from "@/features/booking/shared";
 import { type FaceProfile, type FaceProfileRequest, getFaceProfile, type HairRead, readHair } from "@/lib/api";
@@ -282,7 +283,7 @@ export function ConsultPanel({
         </p>
       )}
 
-      {step === "measuring" && <p className="text-center text-sm text-muted-foreground">Reading your measurements…</p>}
+      {step === "measuring" && <Loading>Reading your measurements…</Loading>}
 
       {step === "error" && error && (
         <div className="space-y-3">
@@ -339,9 +340,7 @@ export function ConsultPanel({
 
           {face &&
             (hairRead === undefined ? (
-              <p role="status" className="text-sm text-muted-foreground">
-                Reading your hair from the photo…
-              </p>
+              <Loading hint="Takes a few seconds">Reading your hair from the photo…</Loading>
             ) : (
               <StylePicks key={attempt.current} face={face} profile={profile} hairRead={hairRead} onBook={onBook} />
             ))}

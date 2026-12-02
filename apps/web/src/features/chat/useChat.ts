@@ -9,8 +9,7 @@ export interface Message {
   at: Date;
 }
 
-export const GREETING =
-  "Hey! I can book you in or answer questions about cuts, prices and hours. What do you need?";
+export const GREETING = "Hey! How can I help you?";
 
 type Send = (message: string, conversationId?: string) => Promise<ChatReply>;
 
