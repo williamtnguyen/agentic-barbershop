@@ -114,7 +114,7 @@ export function SchedulePanel({ token, onSignedOut }: { token: string; onSignedO
         {bookings === null ? (
           <div className="space-y-2" aria-label="Loading bookings">
             {[0, 1, 2].map((i) => (
-              <div key={i} className="h-16 animate-pulse rounded-lg bg-muted" />
+              <div key={i} className="h-16 animate-pulse rounded-2xl bg-muted" />
             ))}
           </div>
         ) : bookings.length === 0 ? (

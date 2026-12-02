@@ -117,7 +117,7 @@ function growth(months: number | null) {
 
 function StyleCard({ rec, top, onBook }: { rec: StyleRecommendation; top: boolean; onBook: () => void }) {
   return (
-    <article className="space-y-4 rounded-xl border bg-card p-4" aria-label={rec.cut}>
+    <article className="rise-in space-y-4 rounded-[20px] border bg-card p-4" aria-label={rec.cut}>
       <div className="flex items-center justify-between gap-3">
         {top ? <Badge variant="secondary">Top pick</Badge> : <span />}
         <span className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -247,7 +247,7 @@ export function StylePicks({
       </div>
 
       {hairRead?.note && (
-        <div className="flex gap-3 rounded-lg border bg-muted/40 px-3 py-2.5 text-sm">
+        <div className="flex gap-3 rounded-2xl border bg-muted/40 px-3 py-2.5 text-sm">
           <Camera className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
           <div className="min-w-0">
             <p>{hairRead.note}</p>
@@ -354,7 +354,7 @@ export function StylePicks({
                 <button
                   type="button"
                   onClick={() => setOpen(i)}
-                  className="flex w-full items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 text-left hover:bg-accent pointer-coarse:min-h-14"
+                  className="flex w-full items-center justify-between gap-3 rounded-[20px] border bg-card px-4 py-3 text-left transition-transform hover:bg-accent active:scale-[0.99] pointer-coarse:min-h-14"
                 >
                   <span className="min-w-0">
                     <span className="block text-lg leading-tight font-semibold">{rec.cut}</span>

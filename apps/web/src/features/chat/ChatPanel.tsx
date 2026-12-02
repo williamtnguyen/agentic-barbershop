@@ -1,7 +1,6 @@
 import { AlertCircle, ArrowUp, CalendarDays, ScanFace } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useRef } from "react";
 
-import { DeskAvatar } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import type { Suggestion } from "@/lib/api";
@@ -36,15 +35,13 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute:
 function Bubble({ message, lastInRun, name }: { message: Message; lastInRun: boolean; name: string }) {
   const mine = message.from === "client";
   return (
-    <li className={cn("flex flex-col gap-1", mine ? "items-end" : "items-start")}>
-      <div className={cn("flex max-w-[85%] items-end gap-2", mine && "flex-row-reverse")}>
-        {!mine &&
-          (lastInRun ? <DeskAvatar className="size-7" /> : <span className="w-7 shrink-0" />)}
+    <li className={cn("rise-in flex flex-col gap-1", mine ? "items-end" : "items-start")}>
+      <div className="max-w-[85%]">
         <div
           className={cn(
-            "rounded-2xl px-3.5 py-2 text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]",
+            "rounded-[18px] px-3.5 py-2 text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]",
             mine ? "bg-primary text-primary-foreground" : "bg-muted text-foreground",
-            lastInRun && (mine ? "rounded-br-sm" : "rounded-bl-sm"),
+            lastInRun && (mine ? "rounded-br-[5px]" : "rounded-bl-[5px]"),
           )}
         >
           <span className="sr-only">{mine ? "You: " : `${name}: `}</span>
@@ -53,7 +50,7 @@ function Bubble({ message, lastInRun, name }: { message: Message; lastInRun: boo
       </div>
       {lastInRun && (
         <time
-          className={cn("text-[11px] text-muted-foreground", mine ? "pr-1" : "pl-10")}
+          className={cn("font-mono text-[10px] tracking-wide text-muted-foreground", mine ? "pr-1" : "pl-1")}
           dateTime={message.at.toISOString()}
         >
           {timeFormat.format(message.at)}
@@ -133,9 +130,8 @@ export function ChatPanel({
             />
           ))}
           {pending && (
-            <li className="mt-1.5 flex items-end gap-2" aria-label={`${voice.name} is typing`}>
-              <DeskAvatar className="size-7" />
-              <div className="flex gap-1 rounded-2xl rounded-bl-sm bg-muted px-3.5 py-3">
+            <li className="rise-in mt-1.5 flex" aria-label={`${voice.name} is typing`}>
+              <div className="flex gap-1 rounded-[18px] rounded-bl-[5px] bg-muted px-3.5 py-3">
                 {[0, 1, 2].map((i) => (
                   <span key={i} className="typing-dot size-1.5 rounded-full bg-muted-foreground" />
                 ))}
@@ -146,7 +142,7 @@ export function ChatPanel({
 
         {!pending && !error && pills.length > 0 && (
           <div
-            className="mt-4 flex flex-wrap justify-end gap-2 pl-9 motion-safe:animate-in motion-safe:fade-in"
+            className="rise-in mt-4 flex flex-wrap justify-end gap-2 pl-12"
             aria-label="Suggestions"
           >
             {pills.map((pill) => {
@@ -157,7 +153,7 @@ export function ChatPanel({
                   key={pill.text}
                   variant="outline"
                   size="sm"
-                  className={cn("rounded-full", action && "border-primary/40 text-primary hover:text-primary")}
+                  className={cn("font-normal", action && "border-foreground")}
                   onClick={() => (action ? onAction!(action) : send(pill.text))}
                 >
                   {Icon && <Icon aria-hidden />}
@@ -182,7 +178,7 @@ export function ChatPanel({
         )}
       </section>
 
-      <form onSubmit={submit} className="border-t p-3">
+      <form onSubmit={submit} className="px-3 pt-2 pb-3">
         <div className="relative">
           <label htmlFor="message" className="sr-only">
             Message
@@ -197,14 +193,14 @@ export function ChatPanel({
             maxLength={2000}
             enterKeyHint="send"
             placeholder={voice.placeholder}
-            className="max-h-36 min-h-11 resize-none rounded-xl py-2.5 pr-12 pointer-coarse:min-h-12 pointer-coarse:pr-14"
+            className="max-h-36 min-h-11 resize-none rounded-[22px] px-4 py-2.5 pr-12 shadow-none pointer-coarse:min-h-12 pointer-coarse:pr-14"
           />
           <Button
             type="submit"
             size="icon"
             aria-label="Send"
             disabled={!draft.trim() || pending}
-            className="absolute right-1.5 bottom-1.5 size-8 rounded-lg pointer-coarse:size-9"
+            className="absolute right-1.5 bottom-1.5 size-8 pointer-coarse:size-9"
           >
             <ArrowUp />
           </Button>

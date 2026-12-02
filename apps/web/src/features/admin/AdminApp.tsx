@@ -1,10 +1,11 @@
-import { CalendarDays, LogOut, MessageCircle, RotateCcw } from "lucide-react";
+import { LogOut, RotateCcw } from "lucide-react";
 import { type FormEvent, useCallback, useRef, useState } from "react";
 
-import { DeskAvatar } from "@/components/brand";
+import { Headline, Masthead, Sheet } from "@/components/masthead";
 import { PAGE, SHELL } from "@/components/shell";
+import { TabIndicator } from "@/components/tab-indicator";
 import { Button } from "@/components/ui/button";
-import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -13,7 +14,6 @@ import { messageOf, Notice } from "@/features/booking/shared";
 import { ChatPanel } from "@/features/chat/ChatPanel";
 import { useChat } from "@/features/chat/useChat";
 import { type AdminSession, adminSignIn, ApiError, ChatError, sendAdminChat } from "@/lib/api";
-import { cn } from "@/lib/utils";
 
 import { SchedulePanel } from "./SchedulePanel";
 import { loadSession, saveSession } from "./session";
@@ -26,7 +26,6 @@ const OWNER_VOICE = {
   placeholder: "Book, move, cancel, or ask about the schedule",
   quickReplies: [{ text: "What's on today?" }, { text: "Who's in tomorrow?" }, { text: "What's open this Saturday?" }],
 };
-
 
 function SignIn({ onSignedIn }: { onSignedIn: (session: AdminSession) => void }) {
   const [password, setPassword] = useState("");
@@ -47,14 +46,8 @@ function SignIn({ onSignedIn }: { onSignedIn: (session: AdminSession) => void })
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4 px-6 py-10">
-      <div className="flex items-center gap-3">
-        <DeskAvatar className="size-10" />
-        <div>
-          <h2 className="text-lg leading-tight font-semibold">Owner sign-in</h2>
-          <p className="text-sm text-muted-foreground">{config.businessName}</p>
-        </div>
-      </div>
+    <form onSubmit={submit} className="space-y-4 px-4 py-6">
+      <h2 className="text-[30px] leading-[1.05] font-light tracking-[-0.035em]">Owner sign-in</h2>
       <div className="space-y-2">
         <Label htmlFor="admin-password">Password</Label>
         <Input
@@ -95,56 +88,53 @@ function Signed({ session, onSignOut }: { session: AdminSession; onSignOut: (exp
 
   return (
     <Tabs value={tab} onValueChange={setTab} className="h-full min-h-0 gap-0">
-      <header className="relative border-b px-4 pt-3 pb-3">
-        <div className="flex items-center gap-3">
-          <DeskAvatar className="size-10" />
-          <div className="min-w-0 flex-1">
-            <CardTitle className="truncate text-base">{config.businessName}</CardTitle>
-            <CardDescription className="mt-1 text-xs">Owner</CardDescription>
-          </div>
-          {tab === "assistant" && (
+      <Masthead
+        title={config.businessName}
+        status="Owner"
+        busy={chat.pending}
+        actions={
+          <div className="-mr-2 flex">
+            {tab === "assistant" && (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="New chat"
+                onClick={() => {
+                  chat.reset();
+                  setDraft("");
+                }}
+                disabled={!chatStarted}
+                className="text-white hover:bg-white/15 hover:text-white disabled:opacity-40"
+              >
+                <RotateCcw />
+              </Button>
+            )}
             <Button
               variant="ghost"
-              size="sm"
-              onClick={() => {
-                chat.reset();
-                setDraft("");
-              }}
-              disabled={!chatStarted}
+              size="icon"
+              aria-label="Sign out"
+              onClick={() => onSignOut()}
+              className="text-white hover:bg-white/15 hover:text-white disabled:opacity-40"
             >
-              <RotateCcw />
-              <span className="max-[400px]:sr-only">New chat</span>
+              <LogOut />
             </Button>
-          )}
-          <Button variant="ghost" size="sm" onClick={() => onSignOut()}>
-            <LogOut />
-            <span className="max-[400px]:sr-only">Sign out</span>
-          </Button>
-        </div>
-        <TabsList className="mt-3 w-full">
-          <TabsTrigger value="schedule">
-            <CalendarDays />
-            Schedule
-          </TabsTrigger>
-          <TabsTrigger value="assistant">
-            <MessageCircle />
-            Assistant
-          </TabsTrigger>
+          </div>
+        }
+      />
+      <Sheet>
+        <Headline>{tab === "schedule" ? "Your schedule" : "Ask the assistant"}</Headline>
+        <TabsList>
+          <TabIndicator active={tab} />
+          <TabsTrigger value="schedule">Schedule</TabsTrigger>
+          <TabsTrigger value="assistant">Assistant</TabsTrigger>
         </TabsList>
-        <div
-          className={cn(
-            "absolute inset-x-0 -bottom-px h-0.5 transition-opacity",
-            chat.pending ? "pole-progress opacity-100" : "opacity-0",
-          )}
-          aria-hidden
-        />
-      </header>
-      <TabsContent value="schedule" className="min-h-0 overflow-y-auto overscroll-contain">
-        <SchedulePanel token={session.token} onSignedOut={signedOut} />
-      </TabsContent>
-      <TabsContent value="assistant" forceMount className="min-h-0 data-[state=inactive]:hidden">
-        <ChatPanel chat={chat} draft={draft} setDraft={setDraft} inputRef={input} voice={OWNER_VOICE} />
-      </TabsContent>
+        <TabsContent value="schedule" className="min-h-0 overflow-y-auto overscroll-contain">
+          <SchedulePanel token={session.token} onSignedOut={signedOut} />
+        </TabsContent>
+        <TabsContent value="assistant" forceMount className="min-h-0 data-[state=inactive]:hidden">
+          <ChatPanel chat={chat} draft={draft} setDraft={setDraft} inputRef={input} voice={OWNER_VOICE} />
+        </TabsContent>
+      </Sheet>
     </Tabs>
   );
 }
@@ -166,20 +156,23 @@ export default function AdminApp() {
         {session ? (
           <Signed session={session} onSignOut={signOut} />
         ) : (
-          <>
-            {expired && (
-              <div className="px-6 pt-6">
-                <Notice>Your session ended. Sign in again.</Notice>
-              </div>
-            )}
-            <SignIn
-              onSignedIn={(next) => {
-                saveSession(next);
-                setExpired(false);
-                setSession(next);
-              }}
-            />
-          </>
+          <div className="flex h-full min-h-0 flex-col">
+            <Masthead title={config.businessName} status="Owner" />
+            <Sheet>
+              {expired && (
+                <div className="px-4 pt-6">
+                  <Notice>Your session ended. Sign in again.</Notice>
+                </div>
+              )}
+              <SignIn
+                onSignedIn={(next) => {
+                  saveSession(next);
+                  setExpired(false);
+                  setSession(next);
+                }}
+              />
+            </Sheet>
+          </div>
         )}
       </Card>
     </div>
