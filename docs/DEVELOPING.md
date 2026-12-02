@@ -58,6 +58,7 @@ sees new or changed secrets after you stop and restart it.
 | `MODEL_PROVIDER` | `bedrock` (default) or `anthropic` | Your choice |
 | `AWS_PROFILE`, `AWS_REGION` | Which AWS sign-in and region to use for Bedrock | Section 5 |
 | `BEDROCK_MODEL_ID` | Optional; default `global.anthropic.claude-sonnet-4-6` (Claude Sonnet 4.6) | Bedrock console → **Model catalog** |
+| `SUGGESTIONS_MODEL_ID` | Optional; a faster model for the tappable reply suggestions in chat (a Haiku ID for your provider). Empty uses the main model | Bedrock console → **Model catalog** |
 | `ANTHROPIC_API_KEY` | Claude without AWS | <https://console.anthropic.com> → API keys |
 | `BUSINESS_NAME`, `VITE_BUSINESS_NAME` | Shop name the agent and web app show | Your choice |
 | `ADMIN_PASSWORD` | Owner's sign-in for the admin page (`/#admin`), 12+ characters. Empty turns admin off | Your choice; a passphrase from your password manager |

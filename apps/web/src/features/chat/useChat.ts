@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 
-import { type ChatReply, ChatError, sendChat } from "@/lib/api";
+import { type ChatReply, ChatError, sendChat, type Turn } from "@/lib/api";
 
 export interface Message {
   id: number;
@@ -9,14 +9,27 @@ export interface Message {
   at: Date;
 }
 
-export const GREETING = "Hey! How can I help you?";
+export const GREETING =
+  "Hey! I can book you in or answer questions about cuts, prices and hours. What do you need?";
 
 type Send = (message: string, conversationId?: string) => Promise<ChatReply>;
+type Suggest = (turns: Turn[]) => Promise<string[]>;
 
-/** Conversation state for one chat: the front desk by default, or another assistant. */
-export function useChat({ send: sendMessage = sendChat, greetingText = GREETING }: { send?: Send; greetingText?: string } = {}) {
+/**
+ * Conversation state for one chat: the front desk by default, or another assistant.
+ * With `suggest`, each reply is followed by tappable next replies, fetched in the
+ * background so the reply itself never waits for them.
+ */
+export function useChat({
+  send: sendMessage = sendChat,
+  greetingText = GREETING,
+  suggest,
+}: { send?: Send; greetingText?: string; suggest?: Suggest } = {}) {
   const greeting = (): Message => ({ id: 0, from: "desk", text: greetingText, at: new Date() });
   const [messages, setMessages] = useState<Message[]>(() => [greeting()]);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  // The conversation so far, for suggestions (state inside callbacks would be stale).
+  const history = useRef<Message[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const conversationId = useRef<string | undefined>(undefined);
@@ -25,19 +38,30 @@ export function useChat({ send: sendMessage = sendChat, greetingText = GREETING 
   // Bumped on reset, so a reply to an abandoned conversation is ignored.
   const generation = useRef(0);
 
+  const add = useCallback((message: Message) => {
+    history.current = [...history.current, message];
+    setMessages((all) => [...all, message]);
+  }, []);
+
   const deliver = useCallback(async (text: string) => {
     const gen = generation.current;
     setPending(true);
     setError(null);
+    setSuggestions([]);
     try {
       const { conversationId: id, reply } = await sendMessage(text, conversationId.current);
       if (gen !== generation.current) return;
       conversationId.current = id;
       lastFailed.current = null;
-      setMessages((all) => [
-        ...all,
-        { id: nextId.current++, from: "desk", text: reply, at: new Date() },
-      ]);
+      add({ id: nextId.current++, from: "desk", text: reply, at: new Date() });
+      if (suggest) {
+        const asked = nextId.current;
+        const turns = history.current.map((m): Turn => ({ who: m.from, text: m.text }));
+        // Only if nothing newer was said meanwhile; no suggestions is fine too.
+        suggest(turns)
+          .then((next) => gen === generation.current && asked === nextId.current && setSuggestions(next))
+          .catch(() => {});
+      }
     } catch (err) {
       if (gen !== generation.current) return;
       lastFailed.current = text;
@@ -52,13 +76,10 @@ export function useChat({ send: sendMessage = sendChat, greetingText = GREETING 
     (raw: string) => {
       const text = raw.trim();
       if (!text || pending) return;
-      setMessages((all) => [
-        ...all,
-        { id: nextId.current++, from: "client", text, at: new Date() },
-      ]);
+      add({ id: nextId.current++, from: "client", text, at: new Date() });
       void deliver(text);
     },
-    [deliver, pending],
+    [add, deliver, pending],
   );
 
   const retry = useCallback(() => {
@@ -69,11 +90,13 @@ export function useChat({ send: sendMessage = sendChat, greetingText = GREETING 
     generation.current += 1;
     conversationId.current = undefined;
     lastFailed.current = null;
+    history.current = [];
     setPending(false);
     setError(null);
+    setSuggestions([]);
     setMessages([greeting()]);
     // greeting only depends on greetingText, which is fixed for the life of the chat.
   }, []);
 
-  return { messages, pending, error, send, retry, reset };
+  return { messages, pending, error, suggestions, send, retry, reset };
 }

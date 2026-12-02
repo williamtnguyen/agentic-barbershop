@@ -31,6 +31,22 @@ export async function sendChat(message: string, conversationId?: string): Promis
   return { conversationId: body.conversation_id, reply: body.reply };
 }
 
+export interface Turn {
+  who: "client" | "desk";
+  text: string;
+}
+
+/** Short replies the client can tap next, from the latest turns. */
+export async function getSuggestions(turns: Turn[]): Promise<string[]> {
+  const body = await request<{ suggestions?: unknown }>("/chat/suggestions", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ turns: turns.slice(-6) }),
+  });
+  const list = Array.isArray(body?.suggestions) ? body.suggestions : [];
+  return list.filter((s): s is string => typeof s === "string");
+}
+
 // --- Booking ----------------------------------------------------------------
 
 export interface Service {

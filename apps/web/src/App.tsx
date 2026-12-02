@@ -13,6 +13,7 @@ import { type ConsultResult, ConsultPanel } from "@/features/consult/ConsultPane
 import { preloadFaceTracking } from "@/features/consult/faceTracking";
 import type { StylePick } from "@/features/consult/StylePicks";
 import { useChat } from "@/features/chat/useChat";
+import { getSuggestions } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 type Tab = "book" | "chat" | "consult";
@@ -24,7 +25,7 @@ function initialTab(): Tab {
 
 export function App() {
   const [tab, setTab] = useState<Tab>(initialTab);
-  const chat = useChat();
+  const chat = useChat({ suggest: getSuggestions });
   const [draft, setDraft] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const chatStarted = chat.messages.some((m) => m.from === "client");
