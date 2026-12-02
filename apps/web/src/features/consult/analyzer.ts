@@ -2,12 +2,17 @@
  * The live face guide: runs MediaPipe on each camera frame in the browser, checks the
  * frame, and after about a second of steady good frames reports the median measurements.
  * Nothing leaves the device here; the caller sends only the final numbers.
+ *
+ * Loading order, fastest start first: the engine, then the face model (tracking can start),
+ * then the hair model in the background (only the hairline needs it; see hairGate.ts).
  */
 
 import { FaceLandmarker, FilesetResolver, ImageSegmenter } from "@mediapipe/tasks-vision";
 
 import { type FaceMeasurements, type Landmarks, LANDMARKS, measure, medianOf } from "./geometry";
+import { hairDone, type HairStatus } from "./hairGate";
 import { findHairline, type Hairline } from "./hairline";
+import { timed } from "./loadTimes";
 import type { FaceConnections } from "./overlay";
 import { checkFrame, type FrameCheck, SteadyWindow } from "./quality";
 
@@ -48,9 +53,17 @@ async function withGpuFallback<T>(make: (delegate: "GPU" | "CPU") => Promise<T>)
   }
 }
 
+/** A blank frame: running each model on it once sets up the GPU before real frames arrive. */
+function blankFrame() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  canvas.getContext("2d")?.fillRect(0, 0, 128, 128);
+  return canvas;
+}
+
 export async function createAnalyzer(): Promise<Analyzer> {
-  const fileset = await FilesetResolver.forVisionTasks(WASM_BASE);
-  const [faces, hair] = await Promise.all([
+  const fileset = await timed("engine", () => FilesetResolver.forVisionTasks(WASM_BASE));
+  const faces = await timed("face model", () =>
     withGpuFallback((delegate) =>
       FaceLandmarker.createFromOptions(fileset, {
         baseOptions: { modelAssetPath: FACE_MODEL, delegate },
@@ -59,6 +72,15 @@ export async function createAnalyzer(): Promise<Analyzer> {
         outputFaceBlendshapes: true,
       }),
     ),
+  );
+  const blank = blankFrame();
+  await timed("warm-up", async () => void faces.detectForVideo(blank, performance.now()));
+
+  // The hair model loads while the client gets into position.
+  let hair: ImageSegmenter | null = null;
+  let hairStatus: HairStatus = "loading";
+  let closed = false;
+  timed("hair model", () =>
     withGpuFallback((delegate) =>
       ImageSegmenter.createFromOptions(fileset, {
         baseOptions: { modelAssetPath: HAIR_MODEL, delegate },
@@ -67,7 +89,17 @@ export async function createAnalyzer(): Promise<Analyzer> {
         outputConfidenceMasks: false,
       }),
     ),
-  ]);
+  ).then(
+    (segmenter) => {
+      if (closed) return segmenter.close();
+      segmenter.segmentForVideo(blank, performance.now()).close();
+      hair = segmenter;
+      hairStatus = "ready";
+    },
+    () => {
+      hairStatus = "failed";
+    },
+  );
 
   let frameRequest = 0;
   let running = false;
@@ -83,6 +115,9 @@ export async function createAnalyzer(): Promise<Analyzer> {
       let hairlines: (Hairline | null)[] = [];
       let lastTime = -1;
       let goodFrames = 0;
+      // Set once the face is measured; the capture may still wait briefly for the hairline.
+      let measurements: FaceMeasurements[] | null = null;
+      let measuredAt = 0;
 
       const tick = () => {
         if (!running) return;
@@ -99,7 +134,10 @@ export async function createAnalyzer(): Promise<Analyzer> {
         const check = checkFrame(landmarks, jawOpen, frame);
         const measured = landmarks && check.ok ? measure(landmarks, frame.width, frame.height) : null;
 
-        if (measured && goodFrames++ % HAIR_EVERY === 0) {
+        if (measured) goodFrames++;
+        // While waiting on the hairline after the face is measured, sample every good frame.
+        const sampleHair = measured && hair && (measurements || (goodFrames - 1) % HAIR_EVERY === 0);
+        if (sampleHair && hair) {
           const segmented = hair.segmentForVideo(video, now);
           const mask = segmented.categoryMask;
           if (mask && landmarks) {
@@ -126,14 +164,17 @@ export async function createAnalyzer(): Promise<Analyzer> {
           hairlines = [];
         }
 
-        const done = window.push(check.ok, measured);
-        onFrame({ check, landmarks, progress: done ? 1 : window.progress });
-        if (done) {
+        if (!measurements) {
+          measurements = window.push(check.ok, measured);
+          measuredAt = now;
+        }
+        onFrame({ check, landmarks, progress: measurements ? 1 : window.progress });
+        if (measurements && hairDone(hairStatus, hairlines.length, now - measuredAt)) {
           stop();
           const visible = hairlines.filter((h): h is Hairline => h !== null);
-          const hairlineHidden = visible.length * 2 < hairlines.length;
+          const hairlineHidden = hairlines.length > 0 && visible.length * 2 < hairlines.length;
           onCapture({
-            measurements: medianOf(done),
+            measurements: medianOf(measurements),
             hairline: !hairlineHidden && visible.length ? medianOf(visible) : null,
             hairlineHidden,
           });
@@ -144,8 +185,9 @@ export async function createAnalyzer(): Promise<Analyzer> {
     stop,
     close() {
       stop();
+      closed = true;
       faces.close();
-      hair.close();
+      hair?.close();
     },
   };
 }

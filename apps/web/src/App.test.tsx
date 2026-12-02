@@ -1,9 +1,15 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { GREETING } from "./features/chat/useChat";
+import { preloadFaceTracking } from "./features/consult/faceTracking";
+
+vi.mock("./features/consult/faceTracking", () => ({
+  preloadFaceTracking: vi.fn(),
+  loadFaceTracking: vi.fn(),
+}));
 
 type Reply = { status?: number; body?: unknown } | Error;
 
@@ -146,5 +152,14 @@ describe("Chat tab composer and new chat", () => {
     await type("hi");
     await screen.findByText("Hey again!");
     expect(sentBodies(fetchMock)).toEqual([{ message: "book me in" }, { message: "hi" }]);
+  });
+
+  it("starts loading face tracking when the client reaches for the Consult tab", () => {
+    mockApi();
+    window.history.replaceState(null, "", "/");
+    render(<App />);
+    expect(preloadFaceTracking).not.toHaveBeenCalled();
+    fireEvent.pointerDown(screen.getByRole("tab", { name: "Consult" }));
+    expect(preloadFaceTracking).toHaveBeenCalled();
   });
 });
