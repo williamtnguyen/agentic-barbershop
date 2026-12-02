@@ -77,7 +77,9 @@ and double crowns; leave a prominent occipital bone slightly longer and avoid ti
 fades over it. [1]
 
 **P15 · The client's preference comes first.** Recommend with tact; the consultation
-suggests, the client and barber decide. [1]
+suggests, the client and barber decide. Statement cuts (mohawk, flat top, high top, mullet,
+wolf cut, shag, mod, long layers) are a choice the client makes on purpose: offer them when
+they want something bold, not as a default. [1]
 
 ## Sources
 

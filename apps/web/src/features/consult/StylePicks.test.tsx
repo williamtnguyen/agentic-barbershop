@@ -64,12 +64,13 @@ describe("StylePicks", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Curly" }));
     await user.click(screen.getByRole("button", { name: "Thinning" }));
+    await user.click(screen.getByRole("button", { name: "Something bold" }));
     await user.click(screen.getByRole("button", { name: "5+ weeks" }));
     await user.click(screen.getByRole("button", { name: "No" }));
     expect(sent().at(-1)).toEqual({
       face: FACE,
       hair: { texture: "curly", thinning: true },
-      preferences: { maintenance: "low", beard: "no" },
+      preferences: { maintenance: "low", beard: "no", look: "bold" },
     });
     expect(screen.getByRole("button", { name: "Curly" })).toHaveAttribute("aria-pressed", "true");
 

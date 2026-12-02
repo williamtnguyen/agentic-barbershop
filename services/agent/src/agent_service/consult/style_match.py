@@ -54,6 +54,8 @@ class Preferences(BaseModel):
     maintenance: Literal["low", "medium", "high"] | None = None
     jaw: Literal["soften", "emphasize"] = "soften"
     beard: Literal["yes", "no", "maybe"] = "maybe"
+    # Classic keeps to everyday cuts; bold opens up statement cuts (mohawk, shag, mullet...).
+    look: Literal["classic", "bold"] | None = None
 
 
 @dataclass(frozen=True)
@@ -220,6 +222,8 @@ def _penalties(
         cautions.append("pulls hair off the forehead, which shows the hairline more (P10)")
     if prefs.maintenance == "low" and side.weeks_between_cuts < 4:
         penalty += 2.0 * (4 - side.weeks_between_cuts)
+    if cut.statement:
+        penalty += {"classic": 1.0, "bold": 0.0, None: 0.6}[prefs.look]
     # A cut available today beats one months away; a long wait counts, but doesn't rule it out.
     penalty += 0.15 * (months_to_grow(cut, hair) or 0)
     if prefs.top_length and prefs.top_length != cut.top:
