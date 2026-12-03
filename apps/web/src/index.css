@@ -250,25 +250,6 @@
   opacity: calc(1 - var(--pull, 0) * 1.8);
 }
 
-/* A slot reel (components/slot-text.tsx): spins to --slot-to, blurring mid-spin, and
-   lands with a small overshoot. */
-@keyframes slot-spin {
-  0% {
-    transform: translateY(0);
-    filter: blur(0);
-  }
-  45% {
-    filter: blur(2.5px);
-  }
-  100% {
-    transform: translateY(var(--slot-to));
-    filter: blur(0);
-  }
-}
-@utility slot-spin {
-  animation: slot-spin 950ms cubic-bezier(0.25, 0.9, 0.3, 1.12) both;
-}
-
 /* New messages, opened tabs and cards rise into place. */
 @utility rise-in {
   animation: rise-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
