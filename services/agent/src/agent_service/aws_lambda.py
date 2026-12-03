@@ -47,13 +47,46 @@ def served_under(prefix: str, app: Any) -> Any:
 
 def build_handler(app: Any = None) -> Mangum:
     if app is None:
-        path = os.environ.get("SETTINGS_PARAMETER_PATH")
-        if path:
-            os.environ.update(load_parameters(path))
+        _load_settings_once()
         from agent_service.app import create_app
 
         app = create_app()
     return Mangum(served_under(API_BASE_PATH, app), lifespan="off")
 
 
-handler = build_handler() if os.environ.get("AWS_LAMBDA_FUNCTION_NAME") else None
+_settings_loaded = False
+
+
+def _load_settings_once() -> None:
+    global _settings_loaded
+    path = os.environ.get("SETTINGS_PARAMETER_PATH")
+    if path and not _settings_loaded:
+        os.environ.update(load_parameters(path))
+        _settings_loaded = True
+
+
+def inbound_text_handler(event: dict, context: Any = None, *, texter=None, backend=None) -> dict:
+    """Texts from clients, delivered by SNS from the shop number's two-way channel."""
+    from agent_service.settings import get_settings
+    from agent_service.texting import build_texter, handle_inbound, inbound_messages
+    from agent_service.wiring import build_backend
+
+    _load_settings_once()
+    settings = get_settings()
+    texter = texter or build_texter(settings)
+    if texter is None:
+        return {"forwarded": 0}
+    backend = backend or build_backend(settings)
+    forwarded = sum(
+        handle_inbound(message, texter, backend, settings.owner_mobile)
+        for message in inbound_messages(event)
+    )
+    return {"forwarded": forwarded}
+
+
+# The API function builds the app at import; the texts function doesn't need it.
+handler = (
+    build_handler()
+    if os.environ.get("AWS_LAMBDA_FUNCTION_NAME") and os.environ.get("LAMBDA_ROLE") != "texts"
+    else None
+)

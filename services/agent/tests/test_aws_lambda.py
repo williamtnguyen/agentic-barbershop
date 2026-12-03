@@ -76,6 +76,7 @@ def test_docs_and_redirects_include_the_prefix(fake_square, clock):
 
 def test_cold_start_loads_parameters_before_settings(monkeypatch):
     monkeypatch.setenv("SETTINGS_PARAMETER_PATH", PATH)
+    monkeypatch.setattr("agent_service.aws_lambda._settings_loaded", False)
     monkeypatch.setenv("BUSINESS_NAME", "Env Shop")  # restored after the test
     monkeypatch.setattr(
         "agent_service.aws_lambda.load_parameters",

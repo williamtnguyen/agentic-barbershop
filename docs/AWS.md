@@ -22,7 +22,7 @@ in SSM Parameter Store inside each account.
 | Your sign-in | Identity Center user (+ MFA) | Part 3 |
 | Codespace → AWS | `~/.aws` in the codespace, short-lived | `aws configure sso` (part 5) |
 | GitHub Actions → AWS | An IAM role trusted only for this repo's `beta`/`prod` environments | Part 7 |
-| App secrets (Square, Twilio, ...) | SSM Parameter Store, SecureString, per account | Part 7 |
+| App settings and secrets (Square, texting, ...) | SSM Parameter Store, SecureString, per account | Part 7 |
 
 Use `us-west-2` for everything unless noted.
 
@@ -184,7 +184,7 @@ merge to main
 - **Integration tests** call the deployed beta: health, services and open times from the
   Square sandbox, one chat turn through Bedrock, and the web app loading. A failure stops
   the pipeline before prod.
-- **Beta** uses the Square sandbox (and Twilio test credentials once texting exists).
+- **Beta** uses the Square sandbox (and an SMS simulator number, which can't text real phones; [TEXTING.md](TEXTING.md)).
   **Prod** uses the real Square account.
 - **Rollback**: revert the PR; the pipeline redeploys.
 - **Cost**: idle beta is cents a month (Lambda, DynamoDB on demand and S3 charge for use,
