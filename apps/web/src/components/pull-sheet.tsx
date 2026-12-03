@@ -161,15 +161,15 @@ export function PullSheet({
         className="relative z-10 flex min-h-0 flex-1 flex-col rounded-t-[20px] bg-background text-foreground shadow-[0_-12px_32px_-18px_rgb(0_0_0/0.45)]"
         style={{ transform: `translateY(${offset}px)`, transition: settling ? `transform ${CURVE}` : "none" }}
       >
-        <div className="relative touch-none pt-2 select-none" {...handlers}>
-          {/* The bar sits on the sheet's edge, over the headline's top padding, so it takes no room. */}
+        <div className="relative touch-none pt-5 select-none" {...handlers}>
+          {/* The bar sits in the sheet's top padding, above the grip. */}
           <button
             type="button"
             aria-expanded={open}
             aria-controls={drawerId}
             aria-label={label}
             onClick={() => onClick(true)}
-            className="absolute inset-x-0 top-0 z-30 flex h-6 cursor-grab justify-center rounded-t-[20px] pt-[7px] outline-none focus-visible:[&>span]:bg-foreground/50 active:cursor-grabbing"
+            className="absolute inset-x-0 top-0 z-30 flex h-5 cursor-grab justify-center rounded-t-[20px] pt-[7px] outline-none focus-visible:[&>span]:bg-foreground/50 active:cursor-grabbing"
           >
             <span className="h-[2px] w-10 rounded-full bg-foreground/12 transition-colors" />
           </button>

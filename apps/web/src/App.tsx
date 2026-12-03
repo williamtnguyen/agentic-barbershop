@@ -2,7 +2,7 @@ import { RotateCcw } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Headline, Masthead, PULL_SCOPE, STAGE } from "@/components/masthead";
+import { Masthead, PULL_SCOPE, STAGE } from "@/components/masthead";
 import { PullSheet } from "@/components/pull-sheet";
 import { PAGE, SHELL } from "@/components/shell";
 import { TabIndicator } from "@/components/tab-indicator";
@@ -19,12 +19,6 @@ import { ShopCard } from "@/features/shop/ShopCard";
 import { getSuggestions } from "@/lib/api";
 
 type Tab = "book" | "chat" | "consult";
-
-const HEADLINES: Record<Tab, string> = {
-  chat: "How can we help?",
-  book: "Book a cut",
-  consult: "Find your cut",
-};
 
 function initialTab(): Tab {
   const hash = window.location.hash.slice(1);
@@ -83,19 +77,20 @@ export function App() {
           <PullSheet
             label="Shop info"
             drawer={<ShopCard open={shopOpen} />}
-            grip={<Headline>{HEADLINES[tab]}</Headline>}
             onOpenChange={setShopOpen}
+            // The tabs are the grip: drag them to pull the sheet down, tap one to switch.
+            grip={
+              <TabsList>
+                <TabIndicator active={tab} />
+                <TabsTrigger value="book">Book</TabsTrigger>
+                <TabsTrigger value="chat">Chat</TabsTrigger>
+                {/* Start loading face tracking as soon as the client reaches for the tab. */}
+                <TabsTrigger value="consult" onPointerDown={preloadFaceTracking} onFocus={preloadFaceTracking}>
+                  Consultation
+                </TabsTrigger>
+              </TabsList>
+            }
           >
-            <TabsList>
-              <TabIndicator active={tab} />
-              <TabsTrigger value="book">Book</TabsTrigger>
-              <TabsTrigger value="chat">Chat</TabsTrigger>
-              {/* Start loading face tracking as soon as the client reaches for the tab. */}
-              <TabsTrigger value="consult" onPointerDown={preloadFaceTracking} onFocus={preloadFaceTracking}>
-                Consultation
-              </TabsTrigger>
-            </TabsList>
-
             <TabsContent
               value="book"
               forceMount
