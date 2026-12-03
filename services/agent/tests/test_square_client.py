@@ -448,3 +448,41 @@ def test_get_customers_batches_by_100_and_skips_missing():
     assert sizes == [100, 50]
     assert len(found) == 149 and "C7" not in found
     assert found["C1"].given_name == "NC1"
+
+
+# --- text consent -------------------------------------------------------------
+
+
+def test_records_text_consent_creating_the_field_once():
+    gateway, client = make_gateway()
+    client.customers.custom_attribute_definitions.get.side_effect = ApiError(
+        status_code=404, body={"errors": [{"code": "NOT_FOUND", "detail": "not found"}]}
+    )
+
+    gateway.record_sms_consent("CU1", "2026-12-03T06:50Z on the booking page")
+    gateway.record_sms_consent("CU2", "2026-12-03T07:10Z on the booking page")
+
+    definition = client.customers.custom_attribute_definitions.create.call_args.kwargs
+    assert definition["custom_attribute_definition"]["key"] == "sms_consent"
+    assert definition["custom_attribute_definition"]["visibility"] == "VISIBILITY_READ_ONLY"
+    assert client.customers.custom_attribute_definitions.get.call_count == 1
+    assert client.customers.custom_attribute_definitions.create.call_count == 1
+    client.customers.custom_attributes.upsert.assert_called_with(
+        "CU2", "sms_consent", custom_attribute={"value": "2026-12-03T07:10Z on the booking page"}
+    )
+
+
+def test_consent_field_already_there():
+    gateway, client = make_gateway()
+    gateway.record_sms_consent("CU1", "2026-12-03T06:50Z on the booking page")
+    client.customers.custom_attribute_definitions.create.assert_not_called()
+    client.customers.custom_attributes.upsert.assert_called_once()
+
+
+def test_consent_failure_is_a_square_error():
+    gateway, client = make_gateway()
+    client.customers.custom_attributes.upsert.side_effect = ApiError(
+        status_code=500, body={"errors": [{"code": "INTERNAL_SERVER_ERROR", "detail": "boom"}]}
+    )
+    with pytest.raises(SquareError):
+        gateway.record_sms_consent("CU1", "now")

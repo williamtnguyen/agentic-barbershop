@@ -21,6 +21,12 @@ from agent_service.square.times import from_square_time, to_square_time
 MIN_SEARCH_WINDOW = timedelta(hours=24)
 MAX_SEARCH_WINDOW = timedelta(days=31)
 
+# Consent to appointment texts lives on the client's Square profile, as a custom field.
+SMS_CONSENT_KEY = "sms_consent"
+_STRING_SCHEMA = {
+    "$ref": "https://developer-production-s.squarecdn.com/schemas/v1/common.json#squareup.common.String"
+}
+
 _BOOKING_NAMESPACE = uuid.UUID("6f1c2a3e-7d5b-4c8e-9a0f-2b3c4d5e6f70")
 
 
@@ -94,6 +100,7 @@ class SquareGateway:
         self._client = client
         self.location_id = location_id
         self.tz = tz
+        self._consent_field_ready = False
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "SquareGateway":
@@ -369,6 +376,40 @@ class SquareGateway:
         except ApiError as error:
             raise _square_error(error) from error
         return self._customer_from_square(response.customer)
+
+    def record_sms_consent(self, customer_id: str, record: str) -> None:
+        """Note on the client's Square profile that they agreed to appointment texts.
+
+        `record` says when and where ("2026-12-03T06:50Z on the booking page"). The field
+        ("Text consent") is created the first time it's needed and shows on the profile.
+        """
+        try:
+            self._ensure_consent_field()
+            self._client.customers.custom_attributes.upsert(
+                customer_id, SMS_CONSENT_KEY, custom_attribute={"value": record}
+            )
+        except ApiError as error:
+            raise _square_error(error) from error
+
+    def _ensure_consent_field(self) -> None:
+        if self._consent_field_ready:
+            return
+        try:
+            self._client.customers.custom_attribute_definitions.get(SMS_CONSENT_KEY)
+        except ApiError as error:
+            if error.status_code != 404:
+                raise
+            self._client.customers.custom_attribute_definitions.create(
+                custom_attribute_definition={
+                    "key": SMS_CONSENT_KEY,
+                    "name": "Text consent",
+                    "description": "When and where the client agreed to appointment texts.",
+                    "visibility": "VISIBILITY_READ_ONLY",
+                    "schema": _STRING_SCHEMA,
+                },
+                idempotency_key=f"define-{SMS_CONSENT_KEY}",
+            )
+        self._consent_field_ready = True
 
     @staticmethod
     def _customer_from_square(customer: Any) -> Customer:

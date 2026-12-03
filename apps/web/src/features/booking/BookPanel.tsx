@@ -16,13 +16,14 @@ import {
   type Service,
   type TimeSlot,
 } from "@/lib/api";
+import { config } from "@/config";
 import { cn } from "@/lib/utils";
 
 import { ManageBooking } from "./ManageBooking";
 import { formatDay, messageOf, Notice, Section, validPhone } from "./shared";
 import { SlotPicker } from "./SlotPicker";
 
-const EMPTY_FORM = { firstName: "", lastName: "", phone: "", note: "" };
+const EMPTY_FORM = { firstName: "", lastName: "", phone: "", note: "", texts: false };
 
 /** "2026-11-19T13:30" → "1:30 PM", the same label the time picker shows. */
 function clockLabel(start: string) {
@@ -180,6 +181,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
           firstName: form.firstName.trim(),
           lastName: form.lastName.trim(),
           note: form.note.trim(),
+          smsConsent: form.texts,
         }),
       );
     } catch (err) {
@@ -423,6 +425,30 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
                   className="min-h-0"
                 />
               </div>
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl py-1 text-sm">
+                {/* Never ticked for them: texting rules need a choice the client makes. */}
+                <input
+                  type="checkbox"
+                  checked={form.texts}
+                  onChange={(e) => setForm({ ...form, texts: e.target.checked })}
+                  aria-describedby="texts-fine-print"
+                  className="mt-0.5 size-5 shrink-0 accent-foreground pointer-coarse:size-6"
+                />
+                <span>
+                  Text me about this appointment
+                  <span id="texts-fine-print" className="mt-1 block text-xs text-muted-foreground">
+                    Confirmation, reminder and updates from {config.businessName}, about 2–6 texts. Msg &amp; data rates
+                    may apply. Reply STOP to opt out, HELP for help.{" "}
+                    <a href="/terms.html" className="underline underline-offset-2">
+                      Terms
+                    </a>{" "}
+                    ·{" "}
+                    <a href="/privacy.html" className="underline underline-offset-2">
+                      Privacy
+                    </a>
+                  </span>
+                </span>
+              </label>
               <Button
                 type="submit"
                 className="w-full"

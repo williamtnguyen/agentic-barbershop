@@ -32,6 +32,27 @@ def test_lists_services(client):
     }
 
 
+def test_records_text_consent_on_the_client(client, fake_square):
+    client.post("/bookings", json={**BOOKING, "sms_consent": True})
+    customer = fake_square.find_customer_by_phone(BOOKING["phone"])
+    # NOW is noon Pacific, 8 PM UTC.
+    assert fake_square.sms_consent == {customer.id: "2026-11-18T20:00Z on the booking page"}
+
+
+def test_no_consent_recorded_unless_ticked(client, fake_square):
+    client.post("/bookings", json=BOOKING)
+    assert fake_square.sms_consent == {}
+
+
+def test_booking_stands_when_consent_cant_be_recorded(client, fake_square, monkeypatch):
+    def fail(*_):
+        raise SquareError("down")
+
+    monkeypatch.setattr(fake_square, "record_sms_consent", fail)
+    response = client.post("/bookings", json={**BOOKING, "sms_consent": True})
+    assert response.status_code == 201
+
+
 def test_next_openings_per_service(client):
     # Today is Wed Nov 18 at noon; the shop opens Thu 12-7 and Sat 10-4.
     body = client.get("/availability/next").json()

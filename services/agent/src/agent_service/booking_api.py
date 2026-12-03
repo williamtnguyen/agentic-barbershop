@@ -7,7 +7,7 @@ confirmation. Phone numbers go in request bodies, never in URLs, so they stay ou
 import calendar
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import UTC, date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -95,6 +95,9 @@ class BookingRequest(BaseModel):
     first_name: str = Field(min_length=1, max_length=60)
     last_name: str | None = Field(default=None, max_length=60)
     note: str | None = Field(default=None, max_length=500)
+    # Ticked "Text me about this appointment" (never pre-ticked). Recorded on the client's
+    # Square profile; texts only go to clients who agreed.
+    sms_consent: bool = False
 
     @field_validator("phone")
     @classmethod
@@ -296,6 +299,14 @@ def create_booking(body: BookingRequest, backend: Backend, now: Now) -> BookingO
     except SquareError as error:
         logger.exception("booking failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error
+
+    if body.sms_consent:
+        agreed = now().astimezone(UTC).strftime("%Y-%m-%dT%H:%MZ")
+        try:
+            backend.record_sms_consent(customer.id, f"{agreed} on the booking page")
+        except SquareError:
+            # The booking stands; without the record the client just won't get texts.
+            logger.exception("recording text consent failed")
 
     local = booking.start_at.astimezone(backend.tz)
     return BookingOut(
