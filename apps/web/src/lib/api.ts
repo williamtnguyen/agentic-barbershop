@@ -130,6 +130,29 @@ export async function getServices(): Promise<Service[]> {
   return services as Service[];
 }
 
+/** A service's soonest opening, and how many appointments still fit this week (today and the next 6 days). */
+export interface NextOpening {
+  serviceId: string;
+  /** YYYY-MM-DDTHH:MM, shop-local; null when nothing is open for a month. */
+  start: string | null;
+  /** "Tomorrow, 12:00 PM" */
+  label: string | null;
+  openingsThisWeek: number;
+}
+
+export async function getNextOpenings(): Promise<NextOpening[]> {
+  const body =
+    await request<{ service_id: string; start: string | null; label: string | null; openings_this_week: number }[]>(
+      "/availability/next",
+    );
+  return body.map((o) => ({
+    serviceId: o.service_id,
+    start: o.start,
+    label: o.label,
+    openingsThisWeek: o.openings_this_week,
+  }));
+}
+
 export async function getOpenDays(serviceId: string, month: string): Promise<string[]> {
   const q = new URLSearchParams({ service_id: serviceId, month });
   return (await request<{ days: string[] }>(`/availability/days?${q}`)).days;

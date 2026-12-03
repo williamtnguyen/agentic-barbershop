@@ -43,6 +43,56 @@ def open_slots(
     return backend.find_availability(service, start, end)
 
 
+WEEK_DAYS = 7
+"""How far ahead `next_opening` looks when the coming week is full."""
+SOONEST_SEARCH_DAYS = 30
+
+
+def fits_back_to_back(slots: list[Slot], minutes: int) -> int:
+    """How many appointments still fit: Square lists every possible start time, and these
+    overlap, so count the most that can be booked one after another (earliest first)."""
+    count, free_from = 0, None
+    for slot in sorted(slots, key=lambda s: s.start_at):
+        if free_from is None or slot.start_at >= free_from:
+            count += 1
+            free_from = slot.start_at + timedelta(minutes=slot.duration_minutes or minutes)
+    return count
+
+
+def next_opening(
+    backend: BookingBackend, service: Service, now: Clock = utc_now
+) -> tuple[Slot | None, int]:
+    """The soonest open slot for a service, and how many appointments still fit this week
+    (today and the 6 days after). Past a full week it looks up to a month ahead."""
+    today = now().astimezone(backend.tz).date()
+    week_end = today + timedelta(days=WEEK_DAYS - 1)
+    week = sorted(open_slots(backend, service, today, week_end, now), key=lambda s: s.start_at)
+    if week:
+        return week[0], fits_back_to_back(week, service.duration_minutes)
+    later = open_slots(
+        backend,
+        service,
+        week_end + timedelta(days=1),
+        today + timedelta(days=SOONEST_SEARCH_DAYS),
+        now,
+    )
+    return min(later, key=lambda s: s.start_at, default=None), 0
+
+
+def opening_label(start: datetime, today: date) -> str:
+    """'Today, 3:30 PM', 'Tomorrow, 10:00 AM', 'Thursday, 12:00 PM', or past a week
+    'Mon, Dec 7, 10:00 AM'. `start` is shop-local."""
+    days = (start.date() - today).days
+    clock = start.strftime("%-I:%M %p")
+    if days == 0:
+        return f"Today, {clock}"
+    if days == 1:
+        return f"Tomorrow, {clock}"
+    if days < WEEK_DAYS:
+        return f"{start.strftime('%A')}, {clock}"
+    return f"{start.strftime('%a, %b %-d')}, {clock}"
+
+
 def parse_local_time(value: str, backend: BookingBackend) -> datetime:
     """Parse YYYY-MM-DDTHH:MM as shop-local time (an explicit offset is respected)."""
     try:

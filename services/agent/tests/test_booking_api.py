@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -29,6 +29,48 @@ def test_lists_services(client):
         "minutes": 55,
         "price": "$30.00",
         "description": "Clippers only, with a straight razor line-up.",
+    }
+
+
+def test_next_openings_per_service(client):
+    # Today is Wed Nov 18 at noon; the shop opens Thu 12-7 and Sat 10-4.
+    body = client.get("/availability/next").json()
+    assert [o["service_id"] for o in body] == ["SV_FULL", "SV_CLIPPER", "SV_BEARD"]
+    clipper = body[1]
+    assert clipper["start"] == "2026-11-19T12:00"
+    assert clipper["label"] == "Tomorrow, 12:00 PM"
+    # 55 min back to back: Thu 12:00-6:30 fits 7 (every hour from 12:00), Sat 10:00-4:00 fits 6.
+    assert clipper["openings_this_week"] == 13
+
+
+def test_next_opening_skips_booked_time(client):
+    client.post("/bookings", json=BOOKING)  # Thu 12:00, clipper cut
+    clipper = client.get("/availability/next").json()[1]
+    assert clipper["start"] == "2026-11-19T13:00"
+    assert clipper["openings_this_week"] == 12
+
+
+def test_next_opening_past_a_full_week(fake_square, clock):
+    # Wednesday mornings only: today's has passed, so the next is a week out.
+    fake_square.hours = {2: [(time(8, 0), time(11, 0))]}
+    client = TestClient(create_app(backend=fake_square, clock=clock))
+    beard = client.get("/availability/next").json()[2]
+    assert beard == {
+        "service_id": "SV_BEARD",
+        "start": "2026-11-25T08:00",
+        "label": "Wed, Nov 25, 8:00 AM",
+        "openings_this_week": 0,
+    }
+
+
+def test_no_opening_for_a_month(fake_square, clock):
+    fake_square.hours = {}
+    client = TestClient(create_app(backend=fake_square, clock=clock))
+    assert client.get("/availability/next").json()[0] == {
+        "service_id": "SV_FULL",
+        "start": None,
+        "label": None,
+        "openings_this_week": 0,
     }
 
 
