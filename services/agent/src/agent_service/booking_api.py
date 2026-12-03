@@ -6,6 +6,7 @@ confirmation. Phone numbers go in request bodies, never in URLs, so they stay ou
 
 import calendar
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from typing import Annotated
 
@@ -18,7 +19,9 @@ from agent_service.booking import (
     book,
     cancel,
     find_booking,
+    next_opening,
     open_slots,
+    opening_label,
     parse_local_time,
     reschedule,
     service_for,
@@ -76,6 +79,13 @@ class OpenDays(BaseModel):
     service_id: str
     month: str
     days: list[date]
+
+
+class NextOpening(BaseModel):
+    service_id: str
+    start: str | None  # YYYY-MM-DDTHH:MM, shop-local; None when nothing is open for a month
+    label: str | None  # "Today, 3:30 PM"
+    openings_this_week: int  # appointments that still fit, today and the next 6 days
 
 
 class BookingRequest(BaseModel):
@@ -191,6 +201,32 @@ def list_services(backend: Backend) -> list[ServiceOut]:
         )
         for s in services
     ]
+
+
+@router.get("/availability/next")
+def next_openings(backend: Backend, now: Now) -> list[NextOpening]:
+    """For each service, the soonest opening and how many appointments still fit this week."""
+    try:
+        services = backend.list_services()
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            found = list(pool.map(lambda s: next_opening(backend, s, now), services))
+    except SquareError as error:
+        logger.exception("availability overview failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error
+    tz = backend.tz
+    today = now().astimezone(tz).date()
+    out = []
+    for service, (slot, count) in zip(services, found, strict=True):
+        local = slot.local_start(tz) if slot else None
+        out.append(
+            NextOpening(
+                service_id=service.variation_id,
+                start=local.strftime("%Y-%m-%dT%H:%M") if local else None,
+                label=opening_label(local, today) if local else None,
+                openings_this_week=count,
+            )
+        )
+    return out
 
 
 @router.get("/availability/days")

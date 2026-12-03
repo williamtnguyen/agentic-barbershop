@@ -80,6 +80,7 @@ Each line is roughly one small PR.
 - [x] Web app (React): chat with the front desk, runs locally and builds for production
 - [x] Codespaces dev environment and one-command local start
 - [x] Booking calendar: pick a service, day and time without chatting
+- [x] Soonest opening on the Book tab: next time and how many still fit this week, per service, with one-tap booking
 - [x] Reschedule and cancel by chat or on the web, with a booking reference
 - [x] Reply suggestions: tappable next replies after every answer, from a separate background call; never personal details, and some open the consult or the booking calendar
 

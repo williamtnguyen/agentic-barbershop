@@ -6,7 +6,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { ApiError, type BookingResult, createBooking, getServices, type Service, type TimeSlot } from "@/lib/api";
+import {
+  ApiError,
+  type BookingResult,
+  createBooking,
+  getNextOpenings,
+  getServices,
+  type NextOpening,
+  type Service,
+  type TimeSlot,
+} from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 import { ManageBooking } from "./ManageBooking";
@@ -14,6 +23,71 @@ import { formatDay, messageOf, Notice, Section, validPhone } from "./shared";
 import { SlotPicker } from "./SlotPicker";
 
 const EMPTY_FORM = { firstName: "", lastName: "", phone: "", note: "" };
+
+/** "2026-11-19T13:30" → "1:30 PM", the same label the time picker shows. */
+function clockLabel(start: string) {
+  const [h, m] = start.slice(11, 16).split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+
+function weekLeft(count: number) {
+  if (count === 0) return "Booked up this week";
+  return `${count} left this week`;
+}
+
+function WeekLeft({ opening }: { opening: NextOpening | undefined }) {
+  if (!opening) return null;
+  // Short, to stay on one line beside the length; the hero above spells out "this week".
+  return <> · {opening.openingsThisWeek === 0 ? "Booked up" : `${opening.openingsThisWeek} left`}</>;
+}
+
+/**
+ * The soonest anyone can get in, for the chosen service (or the shop's first one), with
+ * how full the week is and a one-tap way to take it. Hidden if it can't be loaded: the
+ * steps below still work.
+ */
+function SoonestOpening({
+  service,
+  opening,
+  taken,
+  onTake,
+}: {
+  service: Service | undefined;
+  opening: NextOpening | undefined | null;
+  taken: boolean;
+  onTake: () => void;
+}) {
+  if (opening === null || !service) {
+    return (
+      <div className="space-y-2.5" aria-label="Loading the soonest opening" aria-busy>
+        <div className="h-2.5 w-24 animate-pulse rounded-full bg-muted" />
+        <div className="h-7 w-52 animate-pulse rounded-full bg-muted" />
+        <div className="h-3 w-40 animate-pulse rounded-full bg-muted" />
+      </div>
+    );
+  }
+  if (!opening) return null;
+  return (
+    <section aria-labelledby="soonest-heading" className="rise-in">
+      <h2 id="soonest-heading" className="font-mono text-[10.5px] tracking-[0.08em] text-muted-foreground uppercase">
+        Soonest opening
+      </h2>
+      <p className="mt-1.5 text-[30px] leading-[1.05] font-light tracking-[-0.035em]">
+        {opening.label ?? "Fully booked"}
+      </p>
+      <div className="mt-2 flex items-center justify-between gap-3">
+        <p className="min-w-0 truncate text-sm text-muted-foreground">
+          {service.name} · {opening.label ? weekLeft(opening.openingsThisWeek) : "Nothing open in the next month"}
+        </p>
+        {opening.start && !taken && (
+          <Button size="sm" className="shrink-0 rounded-full" onClick={onTake}>
+            Book it
+          </Button>
+        )}
+      </div>
+    </section>
+  );
+}
 
 /** A style picked in the consult: shown at the top, its spec goes into the barber's note. */
 export interface ChosenStyle {
@@ -36,6 +110,10 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
   const [error, setError] = useState<string | null>(null);
   const [booked, setBooked] = useState<BookingResult | null>(null);
   const [reloadTimes, setReloadTimes] = useState(0);
+  const [openings, setOpenings] = useState<NextOpening[] | null>(null);
+  const [openingsFailed, setOpeningsFailed] = useState(false);
+  /** Bumped when the soonest opening is taken, so the day and time pickers start on it. */
+  const [jumps, setJumps] = useState(0);
 
   const detailsRef = useRef<HTMLDivElement>(null);
 
@@ -47,6 +125,15 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
   };
   useEffect(loadServices, []);
 
+  const loadOpenings = () => {
+    setOpenings(null);
+    setOpeningsFailed(false);
+    getNextOpenings()
+      .then(setOpenings)
+      .catch(() => setOpeningsFailed(true));
+  };
+  useEffect(loadOpenings, []);
+
   useEffect(() => {
     if (!chosen) return;
     setManaging(false);
@@ -55,8 +142,9 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
     setStyle(chosen.style);
   }, [chosen]);
 
+  const showDetails = () => detailsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
   useEffect(() => {
-    if (time) detailsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    if (time) showDetails();
   }, [time]);
 
   function chooseService(next: Service) {
@@ -64,6 +152,17 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
     setService(next);
     setTime(null);
     setError(null);
+  }
+
+  const leadService = service ?? services?.[0];
+  const leadOpening = openingsFailed ? undefined : openings && openings.find((o) => o.serviceId === leadService?.id);
+
+  function takeSoonest() {
+    if (!leadService || !leadOpening?.start) return;
+    setService(leadService);
+    setTime({ start: leadOpening.start, label: clockLabel(leadOpening.start) });
+    setError(null);
+    setJumps((n) => n + 1);
   }
 
   async function submit(event: FormEvent) {
@@ -88,6 +187,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
       if (err instanceof ApiError && err.status === 409) {
         setTime(null);
         setReloadTimes((n) => n + 1);
+        loadOpenings();
       }
     } finally {
       setSubmitting(false);
@@ -102,6 +202,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
     setStyle(null);
     setPhoneTouched(false);
     setError(null);
+    loadOpenings();
   }
 
   if (managing) {
@@ -153,6 +254,14 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
             <p className="mt-0.5 text-xs text-muted-foreground">The cut details are in your note for the barber.</p>
           </div>
         </div>
+      )}
+      {!servicesError && (
+        <SoonestOpening
+          service={leadService}
+          opening={openings === null && !openingsFailed ? null : leadOpening}
+          taken={!!time && time.start === leadOpening?.start && service?.id === leadService?.id}
+          onTake={takeSoonest}
+        />
       )}
       <Section title="Service" step={1} id="service-heading" chosen={service && `${service.name} · ${service.price}`}>
         {servicesError && (
@@ -208,6 +317,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
                       )}
                     >
                       {s.minutes} min
+                      {openings && <WeekLeft opening={openings.find((o) => o.serviceId === s.id)} />}
                     </span>
                     {s.description && (
                       <span
@@ -242,13 +352,14 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
 
       {service && (
         <SlotPicker
-          key={service.id}
+          key={`${service.id}-${jumps}`}
           serviceId={service.id}
           time={time}
           onTimeChange={setTime}
           onError={setError}
           reload={reloadTimes}
           firstStep={2}
+          onSettled={showDetails}
         />
       )}
 

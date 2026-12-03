@@ -15,9 +15,15 @@ const SLOTS = [
 
 type Handler = (url: URL, init?: RequestInit) => { status?: number; body: unknown } | Error;
 
-function mockApi(overrides: Partial<Record<"services" | "days" | "times" | "book", Handler>> = {}) {
+const NEXT = [
+  { service_id: "SV_FULL", start: "2026-11-19T13:30", label: "Tomorrow, 1:30 PM", openings_this_week: 9 },
+  { service_id: "SV_CLIPPER", start: "2026-11-19T12:00", label: "Tomorrow, 12:00 PM", openings_this_week: 0 },
+];
+
+function mockApi(overrides: Partial<Record<"services" | "next" | "days" | "times" | "book", Handler>> = {}) {
   const routes: Record<string, Handler> = {
     services: () => ({ body: SERVICES }),
+    next: () => ({ body: NEXT }),
     days: () => ({ body: { days: ["2026-11-19", "2026-11-21"] } }),
     times: () => ({ body: { slots: SLOTS } }),
     book: () => ({
@@ -37,11 +43,13 @@ function mockApi(overrides: Partial<Record<"services" | "days" | "times" | "book
     const url = new URL(input, "http://test");
     const route = url.pathname.endsWith("/services")
       ? "services"
-      : url.pathname.endsWith("/availability/days")
-        ? "days"
-        : url.pathname.endsWith("/availability")
-          ? "times"
-          : "book";
+      : url.pathname.endsWith("/availability/next")
+        ? "next"
+        : url.pathname.endsWith("/availability/days")
+          ? "days"
+          : url.pathname.endsWith("/availability")
+            ? "times"
+            : "book";
     const result = routes[route](url, init);
     if (result instanceof Error) throw result;
     return new Response(JSON.stringify(result.body), { status: result.status ?? 200 });
@@ -70,6 +78,38 @@ describe("BookPanel", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it("leads with the soonest opening and how full the week is", async () => {
+    mockApi();
+    render(<BookPanel />);
+    const soonest = await screen.findByRole("region", { name: "Soonest opening" });
+    expect(soonest).toHaveTextContent("Tomorrow, 1:30 PM");
+    expect(soonest).toHaveTextContent("Full Service · 9 left this week");
+    expect(screen.getByRole("radio", { name: /Clipper Cut/ })).toHaveTextContent("55 min · Booked up");
+
+    // Following the chosen service.
+    await userEvent.setup().click(screen.getByRole("radio", { name: /Clipper Cut/ }));
+    expect(soonest).toHaveTextContent("Tomorrow, 12:00 PM");
+  });
+
+  it("books the soonest opening in one tap, starting the pickers on it", async () => {
+    mockApi();
+    const user = userEvent.setup();
+    render(<BookPanel />);
+    await user.click(await screen.findByRole("button", { name: "Book it" }));
+
+    expect(screen.getByRole("radio", { name: /Full Service/ })).toHaveAttribute("aria-checked", "true");
+    expect(await screen.findByRole("button", { name: /Book Thursday, Nov 19 at 1:30 PM/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Book it" })).not.toBeInTheDocument();
+  });
+
+  it("leaves the soonest opening out when it can't be loaded", async () => {
+    mockApi({ next: () => ({ status: 502, body: { detail: "down" } }) });
+    render(<BookPanel />);
+    await screen.findByRole("radio", { name: /Clipper Cut/ });
+    await waitFor(() => expect(screen.queryByLabelText("Loading the soonest opening")).not.toBeInTheDocument());
+    expect(screen.queryByRole("region", { name: "Soonest opening" })).not.toBeInTheDocument();
   });
 
   it("books a service, day and time", async () => {

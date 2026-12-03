@@ -16,9 +16,14 @@ interface SlotPickerProps {
   dayTitle?: string;
   /** The day's step number in a numbered flow; the time is the next one. */
   firstStep?: number;
+  /** Mounted on a chosen time: called once that day's times have loaded and the layout has settled. */
+  onSettled?: () => void;
 }
 
-/** Pick a day with openings, then an open time, for one service. Remount to reset. */
+/**
+ * Pick a day with openings, then an open time, for one service. Remount to reset; mounted
+ * with a time already chosen (the soonest opening), it starts on that day.
+ */
 export function SlotPicker({
   serviceId,
   time,
@@ -27,11 +32,16 @@ export function SlotPicker({
   reload = 0,
   dayTitle = "Day",
   firstStep,
+  onSettled,
 }: SlotPickerProps) {
   const thisMonth = useRef(new Date(new Date().getFullYear(), new Date().getMonth(), 1)).current;
-  const [month, setMonth] = useState(thisMonth);
+  const [month, setMonth] = useState(() => {
+    if (!time) return thisMonth;
+    const [y, m] = time.start.split("-").map(Number);
+    return new Date(y, m - 1, 1);
+  });
   const [openDays, setOpenDays] = useState<Set<string> | null>(null);
-  const [day, setDay] = useState<DateString | null>(null);
+  const [day, setDay] = useState<DateString | null>(() => (time ? (time.start.slice(0, 10) as DateString) : null));
   const [times, setTimes] = useState<TimeSlot[] | null>(null);
   const timesRef = useRef<HTMLDivElement>(null);
 
@@ -68,9 +78,17 @@ export function SlotPicker({
     };
   }, [serviceId, day, reload]);
 
+  // Bring the times into view when a day is picked. Mounted on one, the time is chosen
+  // too: the parent scrolls on to the details once the times are in (onSettled).
+  const startDay = useRef(day);
   useEffect(() => {
-    if (day) timesRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    if (day && day !== startDay.current) timesRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
   }, [day]);
+  useEffect(() => {
+    if (!startDay.current || times === null || openDays === null) return;
+    startDay.current = null;
+    onSettled?.();
+  }, [times, openDays]);
 
   return (
     <>
