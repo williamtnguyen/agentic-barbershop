@@ -6,6 +6,7 @@ import react from "@vitejs/plugin-react";
 import { loadEnv, type Plugin } from "vite";
 
 import { brandHtml } from "./brand-html";
+import { legalPages } from "./legal-pages";
 import { defineConfig } from "vitest/config";
 
 const mediapipeDir = fileURLToPath(new URL("./node_modules/@mediapipe/tasks-vision/", import.meta.url));
@@ -49,27 +50,30 @@ function mediapipeEngine(): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => ({
-  plugins: [react(), tailwindcss(), mediapipeEngine(), brandHtml(loadEnv(mode, process.cwd(), "VITE_"))],
-  define: { __MEDIAPIPE_VERSION__: JSON.stringify(MEDIAPIPE_VERSION) },
-  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  server: {
-    port: 5173,
-    // In Codespaces, listen on all interfaces so the port is detected and forwarded.
-    host: process.env.CODESPACES === "true" ? "0.0.0.0" : "localhost",
-    // Codespaces serves forwarded ports from *.app.github.dev.
-    allowedHosts: [".app.github.dev"],
-    proxy: {
-      "/api": {
-        target: "http://localhost:8000",
-        changeOrigin: true,
-        rewrite: (p) => p.replace(/^\/api/, ""),
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), "VITE_");
+  return {
+    plugins: [react(), tailwindcss(), mediapipeEngine(), brandHtml(env), legalPages(env)],
+    define: { __MEDIAPIPE_VERSION__: JSON.stringify(MEDIAPIPE_VERSION) },
+    resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
+    server: {
+      port: 5173,
+      // In Codespaces, listen on all interfaces so the port is detected and forwarded.
+      host: process.env.CODESPACES === "true" ? "0.0.0.0" : "localhost",
+      // Codespaces serves forwarded ports from *.app.github.dev.
+      allowedHosts: [".app.github.dev"],
+      proxy: {
+        "/api": {
+          target: "http://localhost:8000",
+          changeOrigin: true,
+          rewrite: (p) => p.replace(/^\/api/, ""),
+        },
       },
     },
-  },
-  test: {
-    environment: "jsdom",
-    setupFiles: ["./src/test-setup.ts"],
-    css: false,
-  },
-}));
+    test: {
+      environment: "jsdom",
+      setupFiles: ["./src/test-setup.ts"],
+      css: false,
+    },
+  };
+});

@@ -112,6 +112,24 @@ describe("BookPanel", () => {
     expect(screen.queryByRole("region", { name: "Soonest opening" })).not.toBeInTheDocument();
   });
 
+  it("asks before texting: unticked by default, sent when ticked", async () => {
+    const fetchMock = mockApi();
+    render(<BookPanel />);
+    const user = await pickClipperThursdayNoon();
+    const texts = screen.getByRole("checkbox", { name: /Text me about this appointment/ });
+    expect(texts).not.toBeChecked();
+    expect(texts).toHaveAccessibleDescription(/Reply STOP to opt out/);
+    expect(screen.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms.html");
+
+    await user.type(screen.getByLabelText("First name"), "Sam");
+    await user.type(screen.getByLabelText("Mobile number"), "(408) 555-0123");
+    await user.click(texts);
+    await user.click(screen.getByRole("button", { name: "Book Thursday, Nov 19 at 12:00 PM" }));
+
+    await screen.findByRole("heading", { name: "You're booked, Sam" });
+    expect(JSON.parse(calls(fetchMock, "/bookings")[0][1]!.body as string).sms_consent).toBe(true);
+  });
+
   it("books a service, day and time", async () => {
     const fetchMock = mockApi();
     render(<BookPanel />);

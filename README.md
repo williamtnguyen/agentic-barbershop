@@ -91,8 +91,9 @@ Each line is roughly one small PR.
 - [ ] Square webhook endpoint with signature verification
 
 **Texting**
-- [ ] Privacy policy, terms and SMS opt-in pages; submit Twilio A2P registration
-- [ ] Twilio inbound webhook, queue, outbound replies, message batching
+- [x] Privacy policy and terms pages (`/privacy.html`, `/terms.html`); text opt-in on the booking form, recorded on the client's Square profile
+- [ ] Texting on AWS End User Messaging: toll-free number and registration, sender, opt-outs, incoming replies (replaces the Twilio plan)
+- [ ] Our own appointment texts (Square's turned off): confirmations, a daily reminder run that reads Square, custom-time requests at 1.5×, payment links for unpaid cuts
 - [ ] Barber approval and takeover by text
 - [ ] Notifications from Square webhooks, rebooking nudges, waitlist
 - [ ] Running-late check-ins: confirm timing with the barber mid-cut, warn the next client

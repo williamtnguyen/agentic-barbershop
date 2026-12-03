@@ -80,6 +80,8 @@ export interface BookingInput {
   firstName: string;
   lastName?: string;
   note?: string;
+  /** Ticked "Text me about this appointment". */
+  smsConsent?: boolean;
 }
 
 export interface BookingResult {
@@ -181,6 +183,7 @@ export async function createBooking(input: BookingInput): Promise<BookingResult>
       first_name: input.firstName,
       last_name: input.lastName || undefined,
       note: input.note || undefined,
+      sms_consent: input.smsConsent || undefined,
     }),
   });
   return {
