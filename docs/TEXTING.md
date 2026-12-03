@@ -1,0 +1,103 @@
+# Texting setup (AWS End User Messaging SMS)
+
+The shop texts clients from its own number in AWS: confirmations, reminders and replies.
+Square stays the source of truth for bookings and payments, but Square's own client texts
+are turned off, so clients hear from one number only.
+
+What's built so far:
+
+- **Opt-in** on the booking form, recorded as "Text consent" on the client's Square profile.
+  Only clients who agreed get appointment texts.
+- **Replies**: a text to the shop number is forwarded to the owner's phone, with the
+  client's name when they're a Square client. STOP, HELP and START are answered by AWS,
+  which also keeps the opt-out list.
+- Sending appointment texts comes next (see the README roadmap).
+
+Cost at a small shop's volume (about 120 texts a month): around $3 a month, mostly the
+number's $2 lease. Registration has no fee on AWS's pricing page.
+
+## 1. Beta: a simulator number
+
+Beta can't text real phones, which is what we want. A simulator number sends to AWS's
+test numbers only, so the whole flow can be checked without a registration.
+
+1. Sign in to the **beta** account, region us-west-2, and open **AWS End User Messaging SMS**.
+2. Request a **simulator** phone number for the United States (the console has a
+   "Test SMS sending with SMS simulator" shortcut that links to it).
+3. Add Parameter Store settings (part 4 below): `SMS_ORIGINATION_IDENTITY` = the simulator
+   number's ID, and `OWNER_MOBILE` = `+14254147755` (AWS's "success" test number).
+
+## 2. Prod: request and register a toll-free number
+
+Do this early: a third party reviews the registration and it can take a while.
+
+**Before you start**
+
+- The site is live at your own domain, so `https://<domain>/privacy.html` and
+  `https://<domain>/terms.html` load.
+- An email address at that domain (set it as `VITE_BRAND_EMAIL`, which the pages show).
+  The registration's contact email has to match the company's domain.
+- Your legal business name and address.
+
+**Steps** (prod account, us-west-2; console names can shift a little)
+
+1. In AWS End User Messaging SMS, request a phone number: country **United States**,
+   type **Toll-free**, capability **SMS**, message type **Transactional**.
+2. Open **Registrations** and register that number (US toll-free registration). Use the
+   wording below for the use case, opt-in and samples.
+3. Screenshot the booking form's "Text me about this appointment" checkbox (book a time on
+   the site to reach it) and attach it as the opt-in image.
+4. Submit. While it's reviewed, request **production access** for SMS (the account starts
+   in a sandbox that only texts verified numbers, with a $1 monthly spend limit). Ask for a
+   monthly limit like $10.
+
+**Registration wording** (replace `<Shop>`, `<domain>` and `<email>`)
+
+- *Use case*: appointment notifications for a barbershop. Clients who book online and opt
+  in get a confirmation, a reminder the day before, replies to their texts, answers to
+  requests (such as a custom time), and a payment link if an appointment wasn't paid at
+  the shop. No marketing.
+- *Monthly volume*: under 1,000 messages.
+- *Opt-in workflow*: on the booking page at https://<domain>, the client enters their
+  mobile number and can tick an unticked checkbox, "Text me about this appointment",
+  with: "Confirmation, reminder and updates from <Shop>, about 2–6 texts. Msg & data rates
+  may apply. Reply STOP to opt out, HELP for help." followed by links to the Terms
+  (https://<domain>/terms.html) and Privacy policy (https://<domain>/privacy.html).
+  Booking doesn't require it. The time of consent is recorded on the client's profile.
+- *Sample messages*:
+  - `<Shop>: You're booked for Sun, Dec 6 at 2:00 PM (Clipper Cut). Ref #7KQ2XD. Reply STOP to opt out.`
+  - `<Shop>: Reminder, your Clipper Cut is tomorrow at 2:00 PM. Need to change it? <domain>`
+  - `<Shop>: Your custom time request for Sun, Dec 6 at 7:30 PM is approved. See you then!`
+- *Privacy policy URL*: https://<domain>/privacy.html. *Terms URL*: https://<domain>/terms.html.
+- *Help message*: `<Shop>: appointment texts. Help: <email>. Reply STOP to opt out.`
+
+## 3. Prod: once the number is approved
+
+1. On the number, turn on **two-way SMS**: destination **Amazon SNS**, existing topic, the
+   stack's `InboundTextsTopic` output, and **use SNS topic policies** (the stack already
+   lets AWS publish to it).
+2. Set the HELP keyword response to the help message above. Leave STOP as is.
+3. Add the Parameter Store settings below.
+4. Text the shop number from another phone: it should arrive on yours as
+   "Text from (408) 555-0123: …".
+
+## 4. Settings
+
+In Parameter Store under `/agentic-barbershop` in each account (String is fine; none are
+secret), like the other settings in [AWS.md](AWS.md):
+
+| Setting | What |
+|---|---|
+| `SMS_ORIGINATION_IDENTITY` | The shop number's ID or ARN (End User Messaging → Phone numbers). Empty keeps texting off |
+| `OWNER_MOBILE` | Your own phone. Client replies are forwarded here |
+| `SMS_CONFIGURATION_SET` | Optional, for delivery events |
+
+New settings reach a function on its next cold start; redeploy to apply them at once.
+
+Locally, `TEXTING_MODE=fake` prints texts to the terminal instead of sending them.
+
+## 5. Turn off Square's client texts
+
+Only once the shop's own confirmations and reminders are live (the next roadmap step):
+Square Dashboard → **Appointments → Settings → Communications**, and turn off text (and
+email, if you like) for confirmations and reminders. Until then, leave Square's on.

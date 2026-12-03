@@ -10,6 +10,8 @@ import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as s3deploy from "aws-cdk-lib/aws-s3-deployment";
+import * as sns from "aws-cdk-lib/aws-sns";
+import * as subscriptions from "aws-cdk-lib/aws-sns-subscriptions";
 import type { Construct } from "constructs";
 import { compressEngine } from "./engine";
 import { SETTINGS_PARAMETER_PATH, type StageConfig } from "./stages";
@@ -83,6 +85,57 @@ export class ShopStack extends Stack {
       }),
     );
 
+    // --- Texts --------------------------------------------------------------------------
+    // The shop's number lives in AWS End User Messaging SMS. It's requested and registered
+    // in the console (docs/TEXTING.md), then named in Parameter Store
+    // (SMS_ORIGINATION_IDENTITY); until then texting stays off. Replies to it arrive on this
+    // topic, and a small function forwards them to the owner's phone.
+    const inboundTexts = new sns.Topic(this, "InboundTexts", { displayName: "Texts to the shop number" });
+    inboundTexts.addToResourcePolicy(
+      new iam.PolicyStatement({
+        principals: [new iam.ServicePrincipal("sms-voice.amazonaws.com")],
+        actions: ["sns:Publish"],
+        resources: [inboundTexts.topicArn],
+      }),
+    );
+
+    const textsFn = new lambda.Function(this, "Texts", {
+      runtime: lambda.Runtime.PYTHON_3_13,
+      architecture: lambda.Architecture.ARM_64,
+      code: lambda.Code.fromAsset(path.resolve(props.apiBundle)),
+      handler: "agent_service.aws_lambda.inbound_text_handler",
+      memorySize: 256,
+      timeout: Duration.seconds(30),
+      logGroup: new logs.LogGroup(this, "TextsLogs", {
+        retention: logs.RetentionDays.TWO_WEEKS,
+        removalPolicy: RemovalPolicy.DESTROY,
+      }),
+      environment: {
+        SETTINGS_PARAMETER_PATH,
+        SQUARE_MODE: "live",
+        SQUARE_ENVIRONMENT: stage.squareEnvironment,
+        TEXTING_MODE: "aws",
+        // Tells the shared entry module not to build the web API on cold start.
+        LAMBDA_ROLE: "texts",
+      },
+    });
+    inboundTexts.addSubscription(new subscriptions.LambdaSubscription(textsFn));
+    textsFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["ssm:GetParametersByPath"],
+        resources: [
+          this.formatArn({ service: "ssm", resource: "parameter", resourceName: SETTINGS_PARAMETER_PATH.slice(1) }),
+        ],
+      }),
+    );
+    textsFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["sms-voice:SendTextMessage"],
+        // Only this account's numbers, pools, configuration sets and opt-out lists.
+        resources: [this.formatArn({ service: "sms-voice", resource: "*" })],
+      }),
+    );
+
     const api = new HttpApi(this, "HttpApi", { createDefaultStage: false });
     api.addStage("Stage", {
       stageName: "$default",
@@ -153,5 +206,9 @@ export class ShopStack extends Stack {
 
     new CfnOutput(this, "SiteUrl", { value: `https://${distribution.distributionDomainName}` });
     new CfnOutput(this, "ApiUrl", { value: `${api.apiEndpoint}/api` });
+    new CfnOutput(this, "InboundTextsTopic", {
+      value: inboundTexts.topicArn,
+      description: "Choose this topic for two-way texts on the shop's number (docs/TEXTING.md)",
+    });
   }
 }

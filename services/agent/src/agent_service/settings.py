@@ -39,6 +39,13 @@ class Settings(BaseSettings):
     # Admin page (/#admin): the owner's password, 12+ characters. Empty turns admin off.
     admin_password: str = ""
 
+    # Texting (AWS End User Messaging SMS; docs/TEXTING.md). "off" until the shop's number
+    # is registered; "fake" prints texts instead of sending them.
+    texting_mode: Literal["off", "fake", "aws"] = "off"
+    sms_origination_identity: str = ""  # the shop's number: its ID, ARN or +1 number
+    sms_configuration_set: str = ""  # optional, for delivery events
+    owner_mobile: str = ""  # the owner's own phone: client replies are forwarded here
+
     @field_validator("bedrock_model_id")
     @classmethod
     def _default_when_blank(cls, value: str) -> str:

@@ -68,6 +68,34 @@ describe("ShopStack", () => {
     expect(bedrock.Resource).toContain("arn:aws:bedrock:*::foundation-model/anthropic.*");
   });
 
+  it("forwards texts to the shop number from an SNS topic AWS can publish to", () => {
+    const template = shop("beta");
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      Handler: "agent_service.aws_lambda.inbound_text_handler",
+      Environment: { Variables: Match.objectLike({ TEXTING_MODE: "aws", LAMBDA_ROLE: "texts" }) },
+    });
+    template.hasResourceProperties("AWS::SNS::Subscription", { Protocol: "lambda" });
+    template.hasResourceProperties("AWS::SNS::TopicPolicy", {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({ Action: "sns:Publish", Principal: { Service: "sms-voice.amazonaws.com" } }),
+        ]),
+      },
+    });
+    template.hasOutput("InboundTextsTopic", {});
+  });
+
+  it("lets only the texts function send texts, from this account's numbers", () => {
+    const template = shop("beta");
+    const policies = Object.values(template.findResources("AWS::IAM::Policy"));
+    const senders = policies.filter((p) =>
+      p.Properties.PolicyDocument.Statement.some((s: { Action: unknown }) => s.Action === "sms-voice:SendTextMessage"),
+    );
+    expect(senders).toHaveLength(1);
+    expect(JSON.stringify(senders[0].Properties.Roles)).toContain("Texts");
+    expect(JSON.stringify(senders[0].Properties.PolicyDocument)).toContain(":sms-voice:");
+  });
+
   it("throttles the API and routes /api/* to the function", () => {
     const template = shop("beta");
     template.hasResourceProperties("AWS::ApiGatewayV2::Stage", {

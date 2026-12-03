@@ -11,7 +11,7 @@ unusual, and keep Square as the single source of truth for bookings and payments
 ```mermaid
 flowchart LR
   web["Web app<br/>chat, booking"]:::people
-  sms["Text messages<br/>Twilio"]:::people
+  sms["Text messages<br/>AWS End User Messaging"]:::people
   barber["Barber<br/>approvals, admin"]:::people
 
   api["Agent service<br/>FastAPI"]:::service
@@ -46,16 +46,16 @@ Purple: people and how they reach us. Blue: our service. Green: agents. Orange: 
 Pink: devices. Dashed borders are planned; solid are built. As pieces ship, remove them from the
 `class ... planned` line.
 
-How a text flows: Twilio calls the webhook, the service acknowledges right away and
-queues the message, the front desk agent works it (calling the consultation agent or
-Square as needed), then replies through the Twilio API. Twilio gives a webhook only
-15 seconds, so replies are never sent inline.
+How a text flows: a client texts the shop's number in AWS End User Messaging, which
+publishes it to an SNS topic; a small function forwards it to the barber's phone (later,
+the front desk agent will answer). The shop's own texts (confirmations, reminders) go out
+from the same number, only to clients who opted in. Square's client texts are turned off.
 
 ## Repo layout
 
 | Path | What | Status |
 |---|---|---|
-| `services/agent/` | Python service: FastAPI app, Strands agents, Square/Twilio integrations | skeleton |
+| `services/agent/` | Python service: FastAPI app, Strands agents, Square integration, texting | skeleton |
 | `apps/web/` | React web app (Vite + TypeScript + Tailwind + shadcn/ui): Book, Chat and Consultation tabs; owner page at `/#admin` | built |
 | `infra/` | AWS CDK (TypeScript): API on Lambda, web app on S3 + CloudFront, per account (beta, prod). See [infra/README.md](infra/README.md) | deployable |
 
@@ -92,7 +92,7 @@ Each line is roughly one small PR.
 
 **Texting**
 - [x] Privacy policy and terms pages (`/privacy.html`, `/terms.html`); text opt-in on the booking form, recorded on the client's Square profile
-- [ ] Texting on AWS End User Messaging: toll-free number and registration, sender, opt-outs, incoming replies (replaces the Twilio plan)
+- [x] Texting on AWS End User Messaging: sender, replies forwarded to the barber, setup guide ([docs/TEXTING.md](docs/TEXTING.md)); the number is requested and registered by hand
 - [ ] Our own appointment texts (Square's turned off): confirmations, a daily reminder run that reads Square, custom-time requests at 1.5×, payment links for unpaid cuts
 - [ ] Barber approval and takeover by text
 - [ ] Notifications from Square webhooks, rebooking nudges, waitlist
@@ -118,7 +118,7 @@ Each line is roughly one small PR.
 No local setup: everything runs in a cloud Linux machine and opens in your browser.
 
 Full step-by-step, what's testable at each stage and where keys go: [docs/DEVELOPING.md](docs/DEVELOPING.md). AWS accounts and
-sign-in: [docs/AWS.md](docs/AWS.md). Texting: [docs/TWILIO.md](docs/TWILIO.md).
+sign-in: [docs/AWS.md](docs/AWS.md). Texting: [docs/TEXTING.md](docs/TEXTING.md).
 
 1. On GitHub: **Code → Codespaces → Create codespace on main**. The first start installs
    everything (a few minutes).
