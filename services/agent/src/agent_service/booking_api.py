@@ -293,20 +293,17 @@ def create_booking(body: BookingRequest, backend: Backend, now: Now) -> BookingO
             body.last_name,
             body.note,
             now=now,
+            sms_consent=(
+                f"{now().astimezone(UTC).strftime('%Y-%m-%dT%H:%MZ')} on the booking page"
+                if body.sms_consent
+                else None
+            ),
         )
     except BookingError as error:
         raise _booking_error(error) from error
     except SquareError as error:
         logger.exception("booking failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error
-
-    if body.sms_consent:
-        agreed = now().astimezone(UTC).strftime("%Y-%m-%dT%H:%MZ")
-        try:
-            backend.record_sms_consent(customer.id, f"{agreed} on the booking page")
-        except SquareError:
-            # The booking stands; without the record the client just won't get texts.
-            logger.exception("recording text consent failed")
 
     local = booking.start_at.astimezone(backend.tz)
     return BookingOut(

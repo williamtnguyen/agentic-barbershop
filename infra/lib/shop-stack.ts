@@ -10,6 +10,8 @@ import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as s3deploy from "aws-cdk-lib/aws-s3-deployment";
+import * as events from "aws-cdk-lib/aws-events";
+import * as targets from "aws-cdk-lib/aws-events-targets";
 import * as sns from "aws-cdk-lib/aws-sns";
 import * as subscriptions from "aws-cdk-lib/aws-sns-subscriptions";
 import type { Construct } from "constructs";
@@ -63,6 +65,8 @@ export class ShopStack extends Stack {
         SQUARE_MODE: "live",
         SQUARE_ENVIRONMENT: stage.squareEnvironment,
         MODEL_PROVIDER: "bedrock",
+        // Texts clients about their bookings once SMS_ORIGINATION_IDENTITY is set.
+        TEXTING_MODE: "aws",
       },
     });
 
@@ -88,8 +92,9 @@ export class ShopStack extends Stack {
     // --- Texts --------------------------------------------------------------------------
     // The shop's number lives in AWS End User Messaging SMS. It's requested and registered
     // in the console (docs/TEXTING.md), then named in Parameter Store
-    // (SMS_ORIGINATION_IDENTITY); until then texting stays off. Replies to it arrive on this
-    // topic, and a small function forwards them to the owner's phone.
+    // (SMS_ORIGINATION_IDENTITY); until then texting stays off. The API texts booking
+    // confirmations; replies to the number arrive on this topic and a small function
+    // forwards them to the owner's phone; another sends the day-before reminders.
     const inboundTexts = new sns.Topic(this, "InboundTexts", { displayName: "Texts to the shop number" });
     inboundTexts.addToResourcePolicy(
       new iam.PolicyStatement({
@@ -99,42 +104,56 @@ export class ShopStack extends Stack {
       }),
     );
 
-    const textsFn = new lambda.Function(this, "Texts", {
-      runtime: lambda.Runtime.PYTHON_3_13,
-      architecture: lambda.Architecture.ARM_64,
-      code: lambda.Code.fromAsset(path.resolve(props.apiBundle)),
-      handler: "agent_service.aws_lambda.inbound_text_handler",
-      memorySize: 256,
-      timeout: Duration.seconds(30),
-      logGroup: new logs.LogGroup(this, "TextsLogs", {
-        retention: logs.RetentionDays.TWO_WEEKS,
-        removalPolicy: RemovalPolicy.DESTROY,
-      }),
-      environment: {
-        SETTINGS_PARAMETER_PATH,
-        SQUARE_MODE: "live",
-        SQUARE_ENVIRONMENT: stage.squareEnvironment,
-        TEXTING_MODE: "aws",
-        // Tells the shared entry module not to build the web API on cold start.
-        LAMBDA_ROLE: "texts",
-      },
-    });
+    /** A small function from the same code that reads settings and texts. */
+    const textsWorker = (id: string, handler: string, timeout: Duration) => {
+      const worker = new lambda.Function(this, id, {
+        runtime: lambda.Runtime.PYTHON_3_13,
+        architecture: lambda.Architecture.ARM_64,
+        code: lambda.Code.fromAsset(path.resolve(props.apiBundle)),
+        handler,
+        memorySize: 256,
+        timeout,
+        logGroup: new logs.LogGroup(this, `${id}Logs`, {
+          retention: logs.RetentionDays.TWO_WEEKS,
+          removalPolicy: RemovalPolicy.DESTROY,
+        }),
+        environment: {
+          SETTINGS_PARAMETER_PATH,
+          SQUARE_MODE: "live",
+          SQUARE_ENVIRONMENT: stage.squareEnvironment,
+          TEXTING_MODE: "aws",
+          // Tells the shared entry module not to build the web API on cold start.
+          LAMBDA_ROLE: "texts",
+        },
+      });
+      worker.addToRolePolicy(
+        new iam.PolicyStatement({
+          actions: ["ssm:GetParametersByPath"],
+          resources: [
+            this.formatArn({ service: "ssm", resource: "parameter", resourceName: SETTINGS_PARAMETER_PATH.slice(1) }),
+          ],
+        }),
+      );
+      return worker;
+    };
+
+    const textsFn = textsWorker("Texts", "agent_service.aws_lambda.inbound_text_handler", Duration.seconds(30));
     inboundTexts.addSubscription(new subscriptions.LambdaSubscription(textsFn));
-    textsFn.addToRolePolicy(
-      new iam.PolicyStatement({
-        actions: ["ssm:GetParametersByPath"],
-        resources: [
-          this.formatArn({ service: "ssm", resource: "parameter", resourceName: SETTINGS_PARAMETER_PATH.slice(1) }),
-        ],
-      }),
-    );
-    textsFn.addToRolePolicy(
-      new iam.PolicyStatement({
-        actions: ["sms-voice:SendTextMessage"],
-        // Only this account's numbers, pools, configuration sets and opt-out lists.
-        resources: [this.formatArn({ service: "sms-voice", resource: "*" })],
-      }),
-    );
+
+    // Hourly; the function sends only at REMINDER_HOUR in the shop's time zone, so the
+    // time zone and hour live in settings, and daylight saving takes care of itself.
+    const remindersFn = textsWorker("Reminders", "agent_service.aws_lambda.reminder_handler", Duration.minutes(2));
+    new events.Rule(this, "HourlyReminders", {
+      schedule: events.Schedule.cron({ minute: "0" }),
+      targets: [new targets.LambdaFunction(remindersFn, { retryAttempts: 2 })],
+    });
+
+    const sendTexts = new iam.PolicyStatement({
+      actions: ["sms-voice:SendTextMessage"],
+      // Only this account's numbers, pools, configuration sets and opt-out lists.
+      resources: [this.formatArn({ service: "sms-voice", resource: "*" })],
+    });
+    for (const texting of [fn, textsFn, remindersFn]) texting.addToRolePolicy(sendTexts);
 
     const api = new HttpApi(this, "HttpApi", { createDefaultStage: false });
     api.addStage("Stage", {

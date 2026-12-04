@@ -11,7 +11,11 @@ What's built so far:
 - **Replies**: a text to the shop number is forwarded to the owner's phone, with the
   client's name when they're a Square client. STOP, HELP and START are answered by AWS,
   which also keeps the opt-out list.
-- Sending appointment texts comes next (see the README roadmap).
+- **Confirmations** when a booking is made, moved or cancelled, however it happens (the
+  booking page, the chat, the owner's assistant), sent once Square has accepted it.
+- **Reminders** the day before, at `REMINDER_HOUR` shop time (10 AM by default), read from
+  Square's bookings at that moment, so cancelled or moved ones are skipped.
+- Next: asking for text consent in chat, custom-time requests, payment links.
 
 Cost at a small shop's volume (about 120 texts a month): around $3 a month, mostly the
 number's $2 lease. Registration has no fee on AWS's pricing page.
@@ -91,6 +95,8 @@ secret), like the other settings in [AWS.md](AWS.md):
 | `SMS_ORIGINATION_IDENTITY` | The shop number's ID or ARN (End User Messaging → Phone numbers). Empty keeps texting off |
 | `OWNER_MOBILE` | Your own phone. Client replies are forwarded here |
 | `SMS_CONFIGURATION_SET` | Optional, for delivery events |
+| `SITE_URL` | The booking site (`https://<domain>`), linked from texts so clients can change a booking |
+| `REMINDER_HOUR` | Shop-time hour for day-before reminders; default 10 |
 
 New settings reach a function on its next cold start; redeploy to apply them at once.
 
@@ -98,6 +104,8 @@ Locally, `TEXTING_MODE=fake` prints texts to the terminal instead of sending the
 
 ## 5. Turn off Square's client texts
 
-Only once the shop's own confirmations and reminders are live (the next roadmap step):
+Once the shop's number is live and you've seen a confirmation and a reminder arrive:
 Square Dashboard → **Appointments → Settings → Communications**, and turn off text (and
-email, if you like) for confirmations and reminders. Until then, leave Square's on.
+email, if you like) for confirmations and reminders, so clients don't get both. Until
+then, leave Square's on. Clients who haven't agreed to the shop's texts then hear nothing
+by text; Square's emails can stay on for them.

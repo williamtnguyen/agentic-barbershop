@@ -85,15 +85,24 @@ describe("ShopStack", () => {
     template.hasOutput("InboundTextsTopic", {});
   });
 
-  it("lets only the texts function send texts, from this account's numbers", () => {
+  it("sends texts from the API and the texts functions, from this account's numbers", () => {
     const template = shop("beta");
     const policies = Object.values(template.findResources("AWS::IAM::Policy"));
     const senders = policies.filter((p) =>
       p.Properties.PolicyDocument.Statement.some((s: { Action: unknown }) => s.Action === "sms-voice:SendTextMessage"),
     );
-    expect(senders).toHaveLength(1);
-    expect(JSON.stringify(senders[0].Properties.Roles)).toContain("Texts");
+    const roles = JSON.stringify(senders.map((p) => p.Properties.Roles));
+    expect(senders).toHaveLength(3);
+    for (const fn of ["Api", "Texts", "Reminders"]) expect(roles).toContain(fn);
     expect(JSON.stringify(senders[0].Properties.PolicyDocument)).toContain(":sms-voice:");
+  });
+
+  it("runs the reminder function every hour", () => {
+    const template = shop("beta");
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      Handler: "agent_service.aws_lambda.reminder_handler",
+    });
+    template.hasResourceProperties("AWS::Events::Rule", { ScheduleExpression: "cron(0 * * * ? *)" });
   });
 
   it("throttles the API and routes /api/* to the function", () => {
