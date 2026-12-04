@@ -65,9 +65,10 @@ sees new or changed secrets after you stop and restart it.
 | `VITE_BRAND_PALETTE` | Optional; the header ombre: `sky`, `sunset`, `matcha`, or `rotate` (default, eases through all three) | Your choice |
 | `VITE_BRAND_HOURS`, `VITE_BRAND_ADDRESS`, `VITE_BRAND_INSTAGRAM`, `VITE_BRAND_PHONE` | Optional; the shop card revealed by pulling the sheet down (address links to maps, Instagram to the profile, phone to a call). Each shows only when set | Your choice |
 | `VITE_BRAND_EMAIL` | Contact email on the privacy and terms pages (`/privacy.html`, `/terms.html`); texting providers expect an address at your own domain. Phone is listed there too when set | Your choice |
-| `TEXTING_MODE` | `off` (default), `fake` (prints texts in the terminal) or `aws` (the stack sets this) | [TEXTING.md](TEXTING.md) |
+| `TEXTING_MODE` | `off` (default), `fake` (prints texts in the terminal, including the booking code to type in) or `aws` (the stack sets this) | [TEXTING.md](TEXTING.md) |
 | `SMS_ORIGINATION_IDENTITY`, `SMS_CONFIGURATION_SET` | The shop's texting number in AWS End User Messaging; empty keeps texting off | [TEXTING.md](TEXTING.md) |
 | `OWNER_MOBILE` | Your own phone: texts clients send to the shop number are forwarded here | Your choice |
+| `VERIFICATION_SECRET` | Optional; signs the booking codes. Empty derives one from the Square access token | Your choice |
 | `SITE_URL`, `REMINDER_HOUR` | The booking site linked from texts; the shop-time hour day-before reminders go out (default 10) | Your choice |
 | `ADMIN_PASSWORD` | Owner's sign-in for the admin page (`/#admin`), 12+ characters. Empty turns admin off | Your choice; a passphrase from your password manager |
 

@@ -24,6 +24,7 @@ describe("legal pages", () => {
       expect(html).toContain("about 2 to 6 texts per appointment");
     }
     expect(privacyPage(SHOP)).toContain("never shared with third parties");
+    expect(termsPage(SHOP)).toContain("we text a one-time code");
   });
 
   it("give the configured ways to reach the shop", () => {

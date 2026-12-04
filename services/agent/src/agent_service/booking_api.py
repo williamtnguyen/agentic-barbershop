@@ -13,6 +13,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field, field_validator
 
+from agent_service import verification
+from agent_service.appointment_texts import TextingBackend
 from agent_service.booking import (
     BookingError,
     Clock,
@@ -29,18 +31,31 @@ from agent_service.booking import (
 from agent_service.square.backend import BookingBackend
 from agent_service.square.client import SquareError, normalize_phone
 from agent_service.square.models import Booking, Service
+from agent_service.texting import TextingError
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
 SQUARE_DOWN = "Booking is unavailable right now. Try again in a moment."
+# Upcoming bookings one phone number can hold online.
+MAX_UPCOMING = 2
+
 API_MESSAGES = {
     "slot_taken": "That time was just taken. Pick another time.",
     "name_required": "Add your first name to book.",
     "bad_time": "That time isn't valid. Pick a time from the list.",
     "not_found": "We couldn't find an upcoming booking with that phone number and reference.",
     "same_time": "Your booking is already at that time.",
+    "too_many": f"This number already has {MAX_UPCOMING} upcoming bookings. "
+    "Change or cancel one first.",
 }
+VERIFY_FIRST = "verify_phone"
+CODE_NOT_SENT = "We couldn't send a code just now. Try again in a minute."
+BAD_CODE = "That code didn't match or has expired. Check it, or send a new one."
+OPTED_OUT = (
+    "This number replied STOP to our texts, so we can't send a code. "
+    "Text START to the number we texted from, then try again."
+)
 CANT_CHANGE = "This booking can't be changed online. Text or call the shop."
 
 
@@ -52,7 +67,19 @@ def get_clock(request: Request) -> Clock:
     return request.app.state.clock
 
 
+def get_texting(request: Request) -> TextingBackend | None:
+    """The texting backend when texting is on: then bookings need a verified phone."""
+    backend = request.app.state.get_backend()
+    return backend if isinstance(backend, TextingBackend) else None
+
+
+def get_verification_key(request: Request) -> bytes:
+    return request.app.state.get_verification_key()
+
+
 Backend = Annotated[BookingBackend, Depends(get_backend)]
+Texting = Annotated[TextingBackend | None, Depends(get_texting)]
+VerificationKey = Annotated[bytes, Depends(get_verification_key)]
 Now = Annotated[Clock, Depends(get_clock)]
 
 
@@ -88,6 +115,25 @@ class NextOpening(BaseModel):
     openings_this_week: int  # appointments that still fit, today and the next 6 days
 
 
+class CodeRequest(BaseModel):
+    phone: str
+
+    @field_validator("phone")
+    @classmethod
+    def _phone(cls, value: str) -> str:
+        return normalize_phone(value)
+
+
+class CodeSent(BaseModel):
+    required: bool  # False while texting is off: book without a code
+    token: str | None = None  # send back with the code
+
+
+class Verification(BaseModel):
+    code: str = Field(max_length=12)
+    token: str = Field(max_length=200)
+
+
 class BookingRequest(BaseModel):
     service_id: str = Field(min_length=1)
     start: str = Field(min_length=1)
@@ -98,6 +144,8 @@ class BookingRequest(BaseModel):
     # Ticked "Text me about this appointment" (never pre-ticked). Recorded on the client's
     # Square profile; texts only go to clients who agreed.
     sms_consent: bool = False
+    # The texted code and its slip from POST /bookings/code; needed while texting is on.
+    verification: Verification | None = None
 
     @field_validator("phone")
     @classmethod
@@ -279,8 +327,35 @@ def open_times(backend: Backend, now: Now, service_id: str, date: date) -> OpenT
     )
 
 
+@router.post("/bookings/code")
+def send_code(body: CodeRequest, texting: Texting, key: VerificationKey, now: Now) -> CodeSent:
+    """Text a code that proves the client holds this phone. Not needed while texting is off."""
+    if texting is None:
+        return CodeSent(required=False)
+    code, token = verification.issue(key, body.phone, now())
+    try:
+        sent = texting.texter.send(
+            body.phone, verification.code_text(texting.shop_name, code, texting.site_url)
+        )
+    except TextingError as error:
+        logger.exception("sending a code failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, CODE_NOT_SENT) from error
+    if not sent:
+        raise HTTPException(status.HTTP_409_CONFLICT, OPTED_OUT)
+    return CodeSent(required=True, token=token)
+
+
 @router.post("/bookings", status_code=status.HTTP_201_CREATED)
-def create_booking(body: BookingRequest, backend: Backend, now: Now) -> BookingOut:
+def create_booking(
+    body: BookingRequest, backend: Backend, texting: Texting, key: VerificationKey, now: Now
+) -> BookingOut:
+    if texting is not None:
+        if body.verification is None:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, VERIFY_FIRST)
+        if not verification.check(
+            key, body.phone, body.verification.code, body.verification.token, now()
+        ):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, BAD_CODE)
     service = _service(backend, body.service_id)
     try:
         start = parse_local_time(body.start, backend)
@@ -298,6 +373,7 @@ def create_booking(body: BookingRequest, backend: Backend, now: Now) -> BookingO
                 if body.sms_consent
                 else None
             ),
+            max_upcoming=MAX_UPCOMING,
         )
     except BookingError as error:
         raise _booking_error(error) from error

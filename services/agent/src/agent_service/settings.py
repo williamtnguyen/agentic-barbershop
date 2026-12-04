@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     sms_origination_identity: str = ""  # the shop's number: its ID, ARN or +1 number
     sms_configuration_set: str = ""  # optional, for delivery events
     owner_mobile: str = ""  # the owner's own phone: client replies are forwarded here
+    # Signs phone verification slips; empty derives one from the Square access token.
+    verification_secret: str = ""
     site_url: str = ""  # the booking site, linked from texts ("https://example.com")
     reminder_hour: int = 10  # local hour the day-before reminders go out
 
