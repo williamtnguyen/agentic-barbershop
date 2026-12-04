@@ -68,6 +68,7 @@ sees new or changed secrets after you stop and restart it.
 | `TEXTING_MODE` | `off` (default), `fake` (prints texts in the terminal) or `aws` (the stack sets this) | [TEXTING.md](TEXTING.md) |
 | `SMS_ORIGINATION_IDENTITY`, `SMS_CONFIGURATION_SET` | The shop's texting number in AWS End User Messaging; empty keeps texting off | [TEXTING.md](TEXTING.md) |
 | `OWNER_MOBILE` | Your own phone: texts clients send to the shop number are forwarded here | Your choice |
+| `SITE_URL`, `REMINDER_HOUR` | The booking site linked from texts; the shop-time hour day-before reminders go out (default 10) | Your choice |
 | `ADMIN_PASSWORD` | Owner's sign-in for the admin page (`/#admin`), 12+ characters. Empty turns admin off | Your choice; a passphrase from your password manager |
 
 Deployed, these live in SSM Parameter Store in each AWS account ([AWS.md](AWS.md)); `.env`

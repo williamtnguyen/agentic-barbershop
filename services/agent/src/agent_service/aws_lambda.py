@@ -84,7 +84,32 @@ def inbound_text_handler(event: dict, context: Any = None, *, texter=None, backe
     return {"forwarded": forwarded}
 
 
-# The API function builds the app at import; the texts function doesn't need it.
+def reminder_handler(
+    event: dict, context: Any = None, *, texts=None, backend=None, now=None
+) -> dict:
+    """Runs hourly; at REMINDER_HOUR (shop time) texts tomorrow's clients a reminder."""
+    from datetime import UTC, datetime
+
+    from agent_service.appointment_texts import AppointmentTexts, send_reminders
+    from agent_service.settings import get_settings
+    from agent_service.square.client import SquareGateway
+    from agent_service.texting import build_texter
+
+    _load_settings_once()
+    settings = get_settings()
+    clock = now or (lambda: datetime.now(UTC))
+    if clock().astimezone(settings.tz).hour != settings.reminder_hour:
+        return {"reminded": 0}
+    if texts is None:
+        texter = build_texter(settings)
+        if texter is None:
+            return {"reminded": 0}
+        backend = backend or SquareGateway.from_settings(settings)
+        texts = AppointmentTexts(backend, texter, settings.business_name, settings.site_url)
+    return {"reminded": send_reminders(texts, backend, clock)}
+
+
+# The API function builds the app at import; the texts functions don't need it.
 handler = (
     build_handler()
     if os.environ.get("AWS_LAMBDA_FUNCTION_NAME") and os.environ.get("LAMBDA_ROLE") != "texts"

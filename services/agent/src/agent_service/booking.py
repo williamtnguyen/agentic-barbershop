@@ -4,13 +4,17 @@ Square stays the source of truth: availability is always read live, and a slot i
 re-checked right before booking.
 """
 
+import logging
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 from agent_service.square.backend import BookingBackend
+from agent_service.square.client import SquareError
 from agent_service.square.models import Booking, Customer, Service, Slot, booking_reference
 from agent_service.square.times import day_range
+
+logger = logging.getLogger(__name__)
 
 Clock = Callable[[], datetime]
 
@@ -111,8 +115,13 @@ def book(
     last_name: str | None = None,
     note: str | None = None,
     now: Clock = utc_now,
+    sms_consent: str | None = None,
 ) -> tuple[Booking, Customer]:
     """Re-check the slot, find or create the client, then book.
+
+    `sms_consent` ("2026-12-03T06:50Z on the booking page") records that the client agreed
+    to texts. It's saved before the booking, so the confirmation text can go out; if saving
+    it fails, the booking still goes ahead and the client just isn't texted.
 
     Asking again for a time the client already holds returns that booking instead of an
     error, so a repeated request (an agent retrying a tool call, a double-tapped button)
@@ -143,6 +152,11 @@ def book(
         if not first_name:
             raise BookingError("name_required", "A first name is needed for a new client.")
         customer = backend.create_customer(phone, first_name, last_name)
+    if sms_consent:
+        try:
+            backend.record_sms_consent(customer.id, sms_consent)
+        except SquareError:
+            logger.exception("recording text consent failed")
     return backend.create_booking(slot, customer.id, note), customer
 
 

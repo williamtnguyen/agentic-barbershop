@@ -93,7 +93,8 @@ Each line is roughly one small PR.
 **Texting**
 - [x] Privacy policy and terms pages (`/privacy.html`, `/terms.html`); text opt-in on the booking form, recorded on the client's Square profile
 - [x] Texting on AWS End User Messaging: sender, replies forwarded to the barber, setup guide ([docs/TEXTING.md](docs/TEXTING.md)); the number is requested and registered by hand
-- [ ] Our own appointment texts (Square's turned off): confirmations, a daily reminder run that reads Square, custom-time requests at 1.5×, payment links for unpaid cuts
+- [x] Appointment texts to clients who opted in: confirmations when booked, moved or cancelled, and day-before reminders read from Square
+- [ ] Text consent in chat; custom-time requests at 1.5×; payment links for unpaid cuts
 - [ ] Barber approval and takeover by text
 - [ ] Notifications from Square webhooks, rebooking nudges, waitlist
 - [ ] Running-late check-ins: confirm timing with the barber mid-cut, warn the next client

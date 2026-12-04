@@ -1,0 +1,139 @@
+"""Appointment texts: confirmations when a booking is made, moved or cancelled, and a
+reminder the day before.
+
+`TextingBackend` wraps the Square backend, so every way a booking changes (the booking
+page, the chat front desk, the owner's assistant) texts the client the same way, and only
+after Square has accepted the change. Only clients with "Text consent" on their Square
+profile are texted; anyone who replied STOP is skipped by AWS. A text that fails is
+logged and never undoes the booking change.
+"""
+
+import logging
+from datetime import datetime, timedelta
+
+from agent_service.booking import Clock, shop_bookings, utc_now
+from agent_service.square.backend import BookingBackend
+from agent_service.square.models import Booking, Customer, Slot
+from agent_service.texting import Texter
+
+logger = logging.getLogger(__name__)
+
+
+def _when(start: datetime) -> str:
+    """'Sun, Dec 6 at 2:00 PM'. `start` is shop-local."""
+    return f"{start.strftime('%a, %b %-d')} at {start.strftime('%-I:%M %p')}"
+
+
+class AppointmentTexts:
+    """Writes and sends the texts. `site_url` is where clients manage bookings."""
+
+    def __init__(self, backend: BookingBackend, texter: Texter, shop_name: str, site_url: str = ""):
+        self._backend = backend
+        self._texter = texter
+        self._shop = shop_name
+        self._site = site_url.rstrip("/")
+
+    def _service_name(self, booking: Booking) -> str:
+        for service in self._backend.list_services():
+            if service.variation_id == booking.service_variation_id:
+                return service.name
+        return "appointment"
+
+    def _client(self, booking: Booking, customer: Customer | None = None) -> Customer | None:
+        """The booking's client, if they agreed to texts and have a phone number."""
+        if not booking.customer_id:
+            return None
+        if customer is None or customer.id != booking.customer_id:
+            customer = self._backend.get_customers([booking.customer_id]).get(booking.customer_id)
+        if customer is None or not customer.phone_number:
+            return None
+        if not self._backend.sms_consent(customer.id):
+            return None
+        return customer
+
+    def _send(self, booking: Booking, body: str, customer: Customer | None = None) -> bool:
+        try:
+            client = self._client(booking, customer)
+            if client is None:
+                return False
+            return self._texter.send(client.phone_number or "", f"{self._shop}: {body}")
+        except Exception:
+            logger.exception("appointment text failed")
+            return False
+
+    def booked(self, booking: Booking) -> bool:
+        local = booking.start_at.astimezone(self._backend.tz)
+        return self._send(
+            booking,
+            f"You're booked for {_when(local)} ({self._service_name(booking)}). "
+            f"Ref #{booking.reference}. Reply STOP to opt out.",
+        )
+
+    def moved(self, booking: Booking) -> bool:
+        local = booking.start_at.astimezone(self._backend.tz)
+        return self._send(
+            booking,
+            f"Your {self._service_name(booking)} moved to {_when(local)}. "
+            f"Ref #{booking.reference}.",
+        )
+
+    def cancelled(self, booking: Booking) -> bool:
+        local = booking.start_at.astimezone(self._backend.tz)
+        again = f" Book again anytime: {self._site}" if self._site else ""
+        return self._send(
+            booking, f"Your {self._service_name(booking)} on {_when(local)} is cancelled.{again}"
+        )
+
+    def reminder(self, booking: Booking, customer: Customer | None = None) -> bool:
+        local = booking.start_at.astimezone(self._backend.tz)
+        change = (
+            f"Need to change it? {self._site}" if self._site else "Need to change it? Reply here."
+        )
+        return self._send(
+            booking,
+            f"Reminder, your {self._service_name(booking)} is tomorrow at "
+            f"{local.strftime('%-I:%M %p')}. Ref #{booking.reference}. {change}",
+            customer,
+        )
+
+
+class TextingBackend:
+    """The Square backend, texting the client after each booking change Square accepts.
+
+    Everything else passes straight through to the wrapped backend.
+    """
+
+    def __init__(self, inner: BookingBackend, texter: Texter, shop_name: str, site_url: str = ""):
+        self._inner = inner
+        self.texts = AppointmentTexts(inner, texter, shop_name, site_url)
+
+    def __getattr__(self, name: str):
+        return getattr(self._inner, name)
+
+    def create_booking(self, slot: Slot, customer_id: str, note: str | None = None) -> Booking:
+        booking = self._inner.create_booking(slot, customer_id, note)
+        self.texts.booked(booking)
+        return booking
+
+    def reschedule_booking(self, booking: Booking, slot: Slot) -> Booking:
+        moved = self._inner.reschedule_booking(booking, slot)
+        self.texts.moved(moved)
+        return moved
+
+    def cancel_booking(self, booking: Booking) -> Booking:
+        cancelled = self._inner.cancel_booking(booking)
+        self.texts.cancelled(cancelled)
+        return cancelled
+
+
+def send_reminders(texts: AppointmentTexts, backend: BookingBackend, now: Clock = utc_now) -> int:
+    """Text tomorrow's clients (shop-local days) a reminder. Returns how many were sent.
+
+    Reads the day's bookings from Square at the time it runs, so cancelled or moved
+    bookings are never reminded.
+    """
+    tomorrow = now().astimezone(backend.tz).date() + timedelta(days=1)
+    return sum(
+        texts.reminder(booking, customer)
+        for booking, customer in shop_bookings(backend, tomorrow, tomorrow)
+    )

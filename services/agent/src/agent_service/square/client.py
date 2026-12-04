@@ -391,6 +391,17 @@ class SquareGateway:
         except ApiError as error:
             raise _square_error(error) from error
 
+    def sms_consent(self, customer_id: str) -> str | None:
+        try:
+            response = self._client.customers.custom_attributes.get(customer_id, SMS_CONSENT_KEY)
+        except ApiError as error:
+            if error.status_code == 404:  # never agreed, or the field doesn't exist yet
+                return None
+            raise _square_error(error) from error
+        attribute = response.custom_attribute
+        value = getattr(attribute, "value", None) if attribute else None
+        return value if isinstance(value, str) and value else None
+
     def _ensure_consent_field(self) -> None:
         if self._consent_field_ready:
             return
