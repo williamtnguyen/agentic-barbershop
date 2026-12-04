@@ -13,6 +13,9 @@ What's built so far:
   which also keeps the opt-out list.
 - **Confirmations** when a booking is made, moved or cancelled, however it happens (the
   booking page, the chat, the owner's assistant), sent once Square has accepted it.
+- **A one-time code to confirm the number** before any online booking, so nobody books with a
+  number that isn't theirs. It's a single text the client asks for by booking, separate from
+  the opt-in. Each number can hold at most 2 upcoming bookings.
 - **Reminders** the day before, at `REMINDER_HOUR` shop time (10 AM by default), read from
   Square's bookings at that moment, so cancelled or moved ones are skipped.
 - Next: asking for text consent in chat, custom-time requests, payment links.
@@ -57,10 +60,11 @@ Do this early: a third party reviews the registration and it can take a while.
 
 **Registration wording** (replace `<Shop>`, `<domain>` and `<email>`)
 
-- *Use case*: appointment notifications for a barbershop. Clients who book online and opt
-  in get a confirmation, a reminder the day before, replies to their texts, answers to
-  requests (such as a custom time), and a payment link if an appointment wasn't paid at
-  the shop. No marketing.
+- *Use case*: appointment notifications for a barbershop, plus one-time codes. Booking
+  online texts the client a one-time code to confirm their number (user-initiated, one
+  message). Clients who also opt in get a confirmation, a reminder the day before, replies
+  to their texts, answers to requests (such as a custom time), and a payment link if an
+  appointment wasn't paid at the shop. No marketing.
 - *Monthly volume*: under 1,000 messages.
 - *Opt-in workflow*: on the booking page at https://<domain>, the client enters their
   mobile number and can tick an unticked checkbox, "Text me about this appointment",
@@ -68,7 +72,10 @@ Do this early: a third party reviews the registration and it can take a while.
   may apply. Reply STOP to opt out, HELP for help." followed by links to the Terms
   (https://<domain>/terms.html) and Privacy policy (https://<domain>/privacy.html).
   Booking doesn't require it. The time of consent is recorded on the client's profile.
+  Separately, the phone field says "We'll text a code to confirm it's your number. No other
+  texts unless you tick the box below." That code is the only text sent without the box.
 - *Sample messages*:
+  - `<Shop>: 482913 is your code to confirm your booking. It expires in 10 minutes.`
   - `<Shop>: You're booked for Sun, Dec 6 at 2:00 PM (Clipper Cut). Ref #7KQ2XD. Reply STOP to opt out.`
   - `<Shop>: Reminder, your Clipper Cut is tomorrow at 2:00 PM. Need to change it? <domain>`
   - `<Shop>: Your custom time request for Sun, Dec 6 at 7:30 PM is approved. See you then!`
@@ -97,6 +104,7 @@ secret), like the other settings in [AWS.md](AWS.md):
 | `SMS_CONFIGURATION_SET` | Optional, for delivery events |
 | `SITE_URL` | The booking site (`https://<domain>`), linked from texts so clients can change a booking |
 | `REMINDER_HOUR` | Shop-time hour for day-before reminders; default 10 |
+| `VERIFICATION_SECRET` | Optional (SecureString): signs booking codes. Empty derives one from the Square access token |
 
 New settings reach a function on its next cold start; redeploy to apply them at once.
 

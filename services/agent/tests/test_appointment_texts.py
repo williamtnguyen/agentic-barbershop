@@ -85,6 +85,8 @@ def test_opted_out_clients_are_skipped(shop, fake_square, texter, clock):
 
 def test_the_booking_page_texts_through_the_same_backend(shop, fake_square, texter, clock):
     client = TestClient(create_app(backend=shop, clock=clock))
+    token = client.post("/bookings/code", json={"phone": SAM}).json()["token"]
+    code = texter.sent[0][1].split(": ")[1][:6]
     response = client.post(
         "/bookings",
         json={
@@ -93,10 +95,11 @@ def test_the_booking_page_texts_through_the_same_backend(shop, fake_square, text
             "first_name": "Sam",
             "phone": SAM,
             "sms_consent": True,
+            "verification": {"code": code, "token": token},
         },
     )
     assert response.status_code == 201
-    assert texter.sent[0][1].startswith("Fade Studio: You're booked for Thu, Nov 19 at 12:00 PM")
+    assert texter.sent[1][1].startswith("Fade Studio: You're booked for Thu, Nov 19 at 12:00 PM")
 
 
 # --- reminders ----------------------------------------------------------------

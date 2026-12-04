@@ -116,12 +116,16 @@ def book(
     note: str | None = None,
     now: Clock = utc_now,
     sms_consent: str | None = None,
+    max_upcoming: int | None = None,
 ) -> tuple[Booking, Customer]:
     """Re-check the slot, find or create the client, then book.
 
     `sms_consent` ("2026-12-03T06:50Z on the booking page") records that the client agreed
     to texts. It's saved before the booking, so the confirmation text can go out; if saving
     it fails, the booking still goes ahead and the client just isn't texted.
+
+    `max_upcoming` caps how many upcoming bookings one phone number can hold, so nobody
+    fills the day; the owner books without a cap.
 
     Asking again for a time the client already holds returns that booking instead of an
     error, so a repeated request (an agent retrying a tool call, a double-tapped button)
@@ -148,6 +152,12 @@ def book(
             return held, customer
         raise BookingError("slot_taken", "That time isn't open.")
 
+    if (
+        customer is not None
+        and max_upcoming is not None
+        and len(upcoming_bookings(backend, phone, now)) >= max_upcoming
+    ):
+        raise BookingError("too_many", f"This number already has {max_upcoming} upcoming bookings.")
     if customer is None:
         if not first_name:
             raise BookingError("name_required", "A first name is needed for a new client.")

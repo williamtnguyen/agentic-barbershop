@@ -82,6 +82,20 @@ export interface BookingInput {
   note?: string;
   /** Ticked "Text me about this appointment". */
   smsConsent?: boolean;
+  /** The code texted by sendBookingCode, with its token; needed while texting is on. */
+  verification?: { code: string; token: string };
+}
+
+/**
+ * Text a code proving the client holds this phone. `required: false` (texting not set up
+ * yet) means book without one.
+ */
+export async function sendBookingCode(phone: string): Promise<{ required: boolean; token: string | null }> {
+  return request("/bookings/code", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ phone }),
+  });
 }
 
 export interface BookingResult {
@@ -184,6 +198,7 @@ export async function createBooking(input: BookingInput): Promise<BookingResult>
       last_name: input.lastName || undefined,
       note: input.note || undefined,
       sms_consent: input.smsConsent || undefined,
+      verification: input.verification,
     }),
   });
   return {
