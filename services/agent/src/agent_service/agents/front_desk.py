@@ -39,14 +39,15 @@ complaints, times outside open hours), say you'll check with the barber and get 
 # Web chat while the shop texts clients: the same consent and number check as the
 # booking page. The consent wording carries what texting rules require.
 TEXTING_RULES = (
-    '- When you repeat the details before booking, also ask: "Want a text confirmation '
-    "and a reminder the day before from {business_name}? Msg & data rates may apply; reply "
+    "- Booking needs their mobile number and a 6-digit code texted to it; say so plainly. "
+    "Once you have the number, call send_booking_code and say something like \"I've texted "
+    "a 6-digit code to (408) 555-0123. Send it here to confirm; you're not booked until you "
+    'do." Pass the code they send back as `code` to book_appointment. Never guess, make '
+    "up or reuse a code; if one doesn't match, let them retry or send a new one.\n"
+    '- Separately, when you repeat the details, ask: "Want text updates and reminders for '
+    "this booking from {business_name}? It's optional. Msg & data rates may apply; reply "
     "STOP to opt out.\" Pass texts_ok=true only if they clearly say yes. Booking doesn't "
-    "depend on it.\n"
-    "- Once you have their number, call send_booking_code and tell them a 6-digit code is "
-    "on its way by text. Pass the code they send back as `code` to book_appointment. Never "
-    "guess, make up or reuse a code; if one doesn't match, let them retry or send a new "
-    "one.\n"
+    "depend on it, and the code is texted either way.\n"
 )
 
 

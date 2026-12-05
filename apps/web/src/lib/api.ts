@@ -118,7 +118,7 @@ export interface BookingInput {
   firstName: string;
   lastName?: string;
   note?: string;
-  /** Ticked "Text me about this appointment". */
+  /** Ticked "Text me updates and reminders" (optional). */
   smsConsent?: boolean;
   /** The code texted by sendBookingCode, with its token; needed while texting is on. */
   verification?: { code: string; token: string };
@@ -128,6 +128,12 @@ export interface BookingInput {
  * Text a code proving the client holds this phone. `required: false` (texting not set up
  * yet) means book without one.
  */
+/** Whether booking needs a texted code (texting is on), so the form can say so up front. */
+export async function bookingNeedsCode(): Promise<boolean> {
+  const body = await request<{ required?: unknown }>("/bookings/code");
+  return body.required === true;
+}
+
 export async function sendBookingCode(phone: string): Promise<{ required: boolean; token: string | null }> {
   return request("/bookings/code", {
     method: "POST",

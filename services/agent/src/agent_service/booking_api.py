@@ -141,7 +141,7 @@ class BookingRequest(BaseModel):
     first_name: str = Field(min_length=1, max_length=60)
     last_name: str | None = Field(default=None, max_length=60)
     note: str | None = Field(default=None, max_length=500)
-    # Ticked "Text me about this appointment" (never pre-ticked). Recorded on the client's
+    # Ticked "Text me updates and reminders" (optional, never pre-ticked). Recorded on the client's
     # Square profile; texts only go to clients who agreed.
     sms_consent: bool = False
     # The texted code and its slip from POST /bookings/code; needed while texting is on.
@@ -325,6 +325,12 @@ def open_times(backend: Backend, now: Now, service_id: str, date: date) -> OpenT
             for s in slots
         ],
     )
+
+
+@router.get("/bookings/code")
+def code_needed(texting: Texting) -> CodeSent:
+    """Whether booking needs a texted code right now, so the form can say so up front."""
+    return CodeSent(required=texting is not None)
 
 
 @router.post("/bookings/code")

@@ -120,13 +120,13 @@ describe("BookPanel", () => {
     const fetchMock = mockApi();
     render(<BookPanel />);
     const user = await pickClipperThursdayNoon();
-    const texts = screen.getByRole("checkbox", { name: /Text me about this appointment/ });
+    const texts = screen.getByRole("checkbox", { name: /Text me updates and reminders/ });
     expect(texts).not.toBeChecked();
     expect(texts).toHaveAccessibleDescription(/Reply STOP to opt out/);
     expect(screen.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms.html");
 
     await user.type(screen.getByLabelText("First name"), "Sam");
-    await user.type(screen.getByLabelText("Mobile number"), "(408) 555-0123");
+    await user.type(screen.getByLabelText(/Mobile number/), "(408) 555-0123");
     await user.click(texts);
     await user.click(screen.getByRole("button", { name: "Book Thursday, Nov 19 at 12:00 PM" }));
 
@@ -138,13 +138,13 @@ describe("BookPanel", () => {
     const fetchMock = mockApi({ code: () => ({ body: { required: true, token: "1700000000.sig" } }) });
     render(<BookPanel />);
     const user = await pickClipperThursdayNoon();
-    expect(screen.getByLabelText("Mobile number")).toHaveAccessibleDescription(/text a code to confirm/);
+    expect(screen.getByLabelText(/Mobile number/)).toHaveAccessibleDescription(/text a 6-digit code to this number/);
 
     await user.type(screen.getByLabelText("First name"), "Sam");
-    await user.type(screen.getByLabelText("Mobile number"), "(408) 555-0123");
-    await user.click(screen.getByRole("button", { name: "Book Thursday, Nov 19 at 12:00 PM" }));
+    await user.type(screen.getByLabelText(/Mobile number/), "(408) 555-0123");
+    await user.click(screen.getByRole("button", { name: "Text me a code to book" }));
 
-    const code = await screen.findByLabelText("Code from your texts");
+    const code = await screen.findByLabelText("6-digit code · required");
     expect(code).toHaveAttribute("autocomplete", "one-time-code");
     expect(calls(fetchMock, "/bookings")).toHaveLength(0);
     await user.type(code, "123456"); // a full code books right away
@@ -164,12 +164,12 @@ describe("BookPanel", () => {
     render(<BookPanel />);
     const user = await pickClipperThursdayNoon();
     await user.type(screen.getByLabelText("First name"), "Sam");
-    await user.type(screen.getByLabelText("Mobile number"), "(408) 555-0123");
-    await user.click(screen.getByRole("button", { name: /Book Thursday/ }));
-    await user.type(await screen.findByLabelText("Code from your texts"), "000000");
+    await user.type(screen.getByLabelText(/Mobile number/), "(408) 555-0123");
+    await user.click(screen.getByRole("button", { name: "Text me a code to book" }));
+    await user.type(await screen.findByLabelText("6-digit code · required"), "000000");
 
     // Said by the code field (where the client is looking), and the field is cleared to retry.
-    const code = screen.getByLabelText("Code from your texts");
+    const code = screen.getByLabelText("6-digit code · required");
     expect(code).toHaveAccessibleDescription(/That code didn't match or has expired/);
     expect(code).toHaveValue("");
     expect(code).toHaveAttribute("aria-invalid", "true");
@@ -184,19 +184,19 @@ describe("BookPanel", () => {
     render(<BookPanel />);
     const user = await pickClipperThursdayNoon();
     await user.type(screen.getByLabelText("First name"), "Sam");
-    await user.type(screen.getByLabelText("Mobile number"), "(408) 555-0123");
-    await user.click(screen.getByRole("button", { name: /Book Thursday/ }));
-    await user.type(await screen.findByLabelText("Code from your texts"), "123456");
+    await user.type(screen.getByLabelText(/Mobile number/), "(408) 555-0123");
+    await user.click(screen.getByRole("button", { name: "Text me a code to book" }));
+    await user.type(await screen.findByLabelText("6-digit code · required"), "123456");
 
     // The limit shows next to the button, and the code step is gone.
-    const details = screen.getByRole("button", { name: /Book Thursday/ }).closest("form")!;
+    const details = screen.getByRole("button", { name: "Text me a code to book" }).closest("form")!;
     expect(await within(details).findByText("This number already has 2 upcoming bookings.")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Code from your texts")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("6-digit code · required")).not.toBeInTheDocument();
 
-    await user.clear(screen.getByLabelText("Mobile number"));
-    await user.type(screen.getByLabelText("Mobile number"), "(408) 555-0199");
+    await user.clear(screen.getByLabelText(/Mobile number/));
+    await user.type(screen.getByLabelText(/Mobile number/), "(408) 555-0199");
     expect(screen.queryByText("This number already has 2 upcoming bookings.")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Book Thursday/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Text me a code to book" })).toBeEnabled();
   });
 
   it("books a service, day and time", async () => {
@@ -208,7 +208,7 @@ describe("BookPanel", () => {
     expect(calls(fetchMock, "/availability/days")[0][0]).toContain("service_id=SV_CLIPPER&month=2026-11");
 
     await user.type(screen.getByLabelText("First name"), "Sam");
-    await user.type(screen.getByLabelText("Mobile number"), "(408) 555-0123");
+    await user.type(screen.getByLabelText(/Mobile number/), "(408) 555-0123");
     await user.type(screen.getByLabelText(/Note for the barber/), "low fade");
     await user.click(screen.getByRole("button", { name: "Book Thursday, Nov 19 at 12:00 PM" }));
 
@@ -232,7 +232,7 @@ describe("BookPanel", () => {
     const user = await pickClipperThursdayNoon();
 
     await user.type(screen.getByLabelText("First name"), "Sam");
-    await user.type(screen.getByLabelText("Mobile number"), "555");
+    await user.type(screen.getByLabelText(/Mobile number/), "555");
     await user.click(screen.getByRole("button", { name: /^Book Thursday/ }));
 
     expect(screen.getByText("Enter a 10-digit US number.")).toBeInTheDocument();
@@ -247,7 +247,7 @@ describe("BookPanel", () => {
     const user = await pickClipperThursdayNoon();
 
     await user.type(screen.getByLabelText("First name"), "Sam");
-    await user.type(screen.getByLabelText("Mobile number"), "4085550123");
+    await user.type(screen.getByLabelText(/Mobile number/), "4085550123");
     await user.click(screen.getByRole("button", { name: /^Book Thursday/ }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("That time was just taken");
@@ -272,7 +272,7 @@ describe("BookPanel", () => {
     render(<BookPanel />);
     const user = await pickClipperThursdayNoon();
     await user.type(screen.getByLabelText("First name"), "Sam");
-    await user.type(screen.getByLabelText("Mobile number"), "4085550123");
+    await user.type(screen.getByLabelText(/Mobile number/), "4085550123");
     await user.click(screen.getByRole("button", { name: /^Book Thursday/ }));
 
     expect(await screen.findByText("#7KQ2XD")).toBeInTheDocument();
@@ -303,7 +303,7 @@ describe("BookPanel", () => {
     const user = await pickClipperThursdayNoon();
     expect(screen.getByLabelText(/Note for the barber/)).toHaveValue(note);
     await user.type(screen.getByLabelText("First name"), "Sam");
-    await user.type(screen.getByLabelText("Mobile number"), "(408) 555-0123");
+    await user.type(screen.getByLabelText(/Mobile number/), "(408) 555-0123");
     await user.click(screen.getByRole("button", { name: "Book Thursday, Nov 19 at 12:00 PM" }));
     await screen.findByRole("heading", { name: "You're booked, Sam" });
     expect(JSON.parse(calls(fetchMock, "/bookings")[0][1]!.body as string).note).toBe(note);
@@ -339,7 +339,7 @@ describe("BookPanel", () => {
     expect(screen.getByLabelText("Loading services")).toHaveAttribute("aria-busy", "true");
     const user = await pickClipperThursdayNoon();
     await user.type(screen.getByLabelText("First name"), "Sam");
-    await user.type(screen.getByLabelText("Mobile number"), "(408) 555-0123");
+    await user.type(screen.getByLabelText(/Mobile number/), "(408) 555-0123");
     await user.click(screen.getByRole("button", { name: /^Book Thursday/ }));
     const button = screen.getByRole("button", { name: "Booking…" });
     expect(button).toBeDisabled();
