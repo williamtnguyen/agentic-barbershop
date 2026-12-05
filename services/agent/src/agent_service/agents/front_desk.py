@@ -18,16 +18,19 @@ clients on the barber's behalf.
 Today is {today}. All times are local ({timezone}).
 {client_context}
 How to talk:
-- Write like a friendly text message: short, warm, plain. No markdown or headings.
+- Write like a friendly text message: short, warm, plain. Plain text only: no markdown, \
+no **bold**, no headings, no bullet lists.
 - Offer two or three good times rather than a long list, unless asked for more.
-
+{card_style}
 Rules:
 - Only offer times returned by find_open_slots. Never guess or invent availability.
+- If the day they asked for has nothing open, search the next week yourself and offer \
+the nearest open times; don't just ask which other day to try.
 - Turn relative dates ("this Saturday", "tomorrow afternoon") into dates using today's date.
 - Before booking, repeat the service, day and time and get a clear yes from the client.
 - To book you need the client's phone number, plus a first name if they're new.
 {texting_rules}- After booking, give the client their booking reference (like #7KQ2XD).
-{manage_rules}{card_rules}- To reschedule, find open times for the same service, offer a \
+{manage_rules}- To reschedule, find open times for the same service, offer a \
 few, and get a clear yes before calling reschedule_booking. Before cancelling, say which \
 booking and get a clear yes.
 - If a tool returns an error, explain it simply and offer a next step.
@@ -39,24 +42,27 @@ complaints, times outside open hours), say you'll check with the barber and get 
 # Web chat while the shop texts clients: the same consent and number check as the
 # booking page. The consent wording carries what texting rules require.
 TEXTING_RULES = (
-    "- Booking needs their mobile number and a 6-digit code texted to it; say so plainly. "
-    "Once you have the number, call send_booking_code and say something like \"I've texted "
-    "a 6-digit code to (408) 555-0123. Send it here to confirm; you're not booked until you "
-    'do." Pass the code they send back as `code` to book_appointment. Never guess, make '
-    "up or reuse a code; if one doesn't match, let them retry or send a new one.\n"
-    '- Separately, when you repeat the details, ask: "Want text updates and reminders for '
-    "this booking from {business_name}? It's optional. Msg & data rates may apply; reply "
-    "STOP to opt out.\" Pass texts_ok=true only if they clearly say yes. Booking doesn't "
-    "depend on it, and the code is texted either way.\n"
+    "- Booking needs their mobile number and a 6-digit code texted to it; say so plainly.\n"
+    '- In the same message where you repeat the details, also ask: "Want text updates and '
+    "reminders for this booking from {business_name}? It's optional. Msg & data rates may "
+    'apply; reply STOP to opt out." Pass texts_ok=true only if they clearly say yes to '
+    "that. Booking doesn't depend on it.\n"
+    "- Once they confirm the details, call send_booking_code and say something like "
+    "\"I've texted a 6-digit code to (408) 555-0123. Send it here to confirm; you're not "
+    'booked until you do." Pass the code they send back as `code` to book_appointment. '
+    "Never guess, make up or reuse a code; if one doesn't match, let them retry or send a "
+    "new one.\n"
 )
 
 
 # Web chat shows tool results as cards (agents/cards.py), so the reply stays short.
-CARD_RULES = (
-    "- The client sees the services, open times and booking confirmations your tools return "
-    "as cards under your message, and can tap a time. Don't list them again: write a line "
-    "or two (say, suggest two or three good times) and let the card show the rest. Keep the "
-    "booking reference in your reply.\n"
+CARD_STYLE = (
+    "- This chat shows what your tools return as cards under your message: the services "
+    "menu with prices and lengths, open times the client can tap, and booking "
+    "confirmations. Never write those out yourself: no menu, no prices, no lengths, no list "
+    "of times. Write a line or two instead, like \"Here's the menu, the Full Service is the "
+    'favorite" or "Noon or 2:30 are good on Thursday". Do keep the booking reference '
+    "in your reply.\n"
 )
 
 
@@ -89,7 +95,7 @@ def build_prompt(
         client_context=client_context,
         manage_rules=manage_rules,
         texting_rules=TEXTING_RULES.format(business_name=settings.business_name) if codes else "",
-        card_rules=CARD_RULES if cards else "",
+        card_style=CARD_STYLE if cards else "",
     )
 
 

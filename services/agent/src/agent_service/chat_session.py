@@ -10,6 +10,7 @@ things up again when it needs to. The state can't be forged: a pending code only
 out against the code actually texted, and proof of a confirmed number is signed.
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
@@ -80,6 +81,15 @@ class ChatContext:
 AgentFactory = Callable[[list[dict], ChatContext], ChatAgent]
 
 
+_MARKDOWN = re.compile(r"\*\*(.+?)\*\*|__(.+?)__|^#{1,6}\s+", re.MULTILINE)
+
+
+def plain_text(reply: str) -> str:
+    """The chat shows replies as plain text, so markdown the model slips in (**bold**,
+    __bold__, # headings) is stripped rather than shown as symbols."""
+    return _MARKDOWN.sub(lambda m: m.group(1) or m.group(2) or "", reply)
+
+
 async def run_chat(
     factory: AgentFactory, message: str, history: list[ChatTurn], state: ChatState | None
 ) -> tuple[str, ChatContext]:
@@ -88,4 +98,4 @@ async def run_chat(
     context = ChatContext(state=state.model_copy(deep=True) if state else ChatState())
     agent = factory(history_messages(history), context)
     result = await agent.invoke_async(message)
-    return str(result).strip(), context
+    return plain_text(str(result).strip()), context

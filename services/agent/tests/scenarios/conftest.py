@@ -52,6 +52,19 @@ class Chat:
     def __str__(self) -> str:
         return "\n".join(self.transcript)
 
+    # pytest shows an assert's message with repr(): make that the transcript, with the
+    # tools called, so a failure says what the agent did.
+    def __repr__(self) -> str:
+        tools = []
+        for message in self.agent.messages:
+            for block in message["content"]:
+                if use := block.get("toolUse"):
+                    tools.append(f"  tool {use['name']}({use['input']})")
+                if result := block.get("toolResult"):
+                    text = str(result.get("content"))[:300]
+                    tools.append(f"    -> {text}")
+        return "\n".join(["", *self.transcript, "tools:", *tools])
+
 
 @pytest.fixture
 def chat_with():

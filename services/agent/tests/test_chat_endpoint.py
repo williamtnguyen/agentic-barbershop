@@ -134,3 +134,11 @@ def test_only_the_latest_turns_are_kept():
 def test_health_needs_no_model_or_square_config():
     response = TestClient(create_app()).get("/health")
     assert response.status_code == 200
+
+
+def test_markdown_in_a_reply_is_shown_as_plain_text():
+    from agent_service.chat_session import plain_text
+
+    assert plain_text("**Full Service** $40\n## Times\n__noon__ or 2:30, 3 * 2") == (
+        "Full Service $40\nTimes\nnoon or 2:30, 3 * 2"
+    )
