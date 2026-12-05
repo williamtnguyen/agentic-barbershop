@@ -12,6 +12,7 @@ import {
   createBooking,
   getNextOpenings,
   getServices,
+  sendBookingCode,
   type NextOpening,
   type Service,
   type TimeSlot,
@@ -107,6 +108,9 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [style, setStyle] = useState<string | null>(null);
   const [phoneTouched, setPhoneTouched] = useState(false);
+  /** Set once a code is texted: the client types it in to confirm the booking. */
+  const [verify, setVerify] = useState<{ token: string; code: string } | null>(null);
+  const [sendingCode, setSendingCode] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [booked, setBooked] = useState<BookingResult | null>(null);
@@ -166,10 +170,23 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
     setJumps((n) => n + 1);
   }
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setPhoneTouched(true);
-    if (!service || !time || !form.firstName.trim() || !validPhone(form.phone)) return;
+  /** Text a code to the number; books straight away while texting isn't set up. */
+  async function sendCode() {
+    setSendingCode(true);
+    setError(null);
+    try {
+      const sent = await sendBookingCode(form.phone);
+      if (!sent.required || !sent.token) return void (await bookNow());
+      setVerify({ token: sent.token, code: "" });
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setSendingCode(false);
+    }
+  }
+
+  async function bookNow(verification?: { code: string; token: string }) {
+    if (!service || !time) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -182,11 +199,15 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
           lastName: form.lastName.trim(),
           note: form.note.trim(),
           smsConsent: form.texts,
+          verification,
         }),
       );
+      setVerify(null);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 403) return void (await sendCode()); // texting just came on
       setError(messageOf(err));
       if (err instanceof ApiError && err.status === 409) {
+        setVerify(null);
         setTime(null);
         setReloadTimes((n) => n + 1);
         loadOpenings();
@@ -196,6 +217,22 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
     }
   }
 
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setPhoneTouched(true);
+    if (!service || !time || !form.firstName.trim() || !validPhone(form.phone)) return;
+    if (!verify) return sendCode();
+    if (verify.code.length === 6) return bookNow(verify);
+  }
+
+  function enterCode(value: string) {
+    if (!verify) return;
+    const code = value.replace(/\D/g, "").slice(0, 6);
+    setVerify({ ...verify, code });
+    // A full code (typed, or offered by the keyboard from the text) books right away.
+    if (code.length === 6 && !submitting) void bookNow({ token: verify.token, code });
+  }
+
   function startOver() {
     setBooked(null);
     setService(null);
@@ -203,6 +240,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
     setForm(EMPTY_FORM);
     setStyle(null);
     setPhoneTouched(false);
+    setVerify(null);
     setError(null);
     loadOpenings();
   }
@@ -402,14 +440,21 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
                   inputMode="tel"
                   required
                   aria-invalid={phoneInvalid}
-                  aria-describedby={phoneInvalid ? "phone-error" : undefined}
+                  aria-describedby={phoneInvalid ? "phone-error" : "phone-hint"}
                   value={form.phone}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  onChange={(e) => {
+                    setForm({ ...form, phone: e.target.value });
+                    setVerify(null); // a code belongs to one number
+                  }}
                   onBlur={() => form.phone && setPhoneTouched(true)}
                 />
-                {phoneInvalid && (
+                {phoneInvalid ? (
                   <p id="phone-error" className="text-xs text-destructive">
                     Enter a 10-digit US number.
+                  </p>
+                ) : (
+                  <p id="phone-hint" className="text-xs text-muted-foreground">
+                    We'll text a code to confirm it's your number. No other texts unless you tick the box below.
                   </p>
                 )}
               </div>
@@ -449,14 +494,53 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
                   </span>
                 </span>
               </label>
+              {verify && (
+                <div className="rise-in space-y-2">
+                  <Label htmlFor="code">Code from your texts</Label>
+                  <Input
+                    id="code"
+                    autoFocus
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    aria-describedby="code-hint"
+                    value={verify.code}
+                    onChange={(e) => enterCode(e.target.value)}
+                    className="text-center font-mono text-lg tracking-[0.4em]"
+                  />
+                  <p id="code-hint" className="text-xs text-muted-foreground">
+                    Sent to {form.phone}.{" "}
+                    <button
+                      type="button"
+                      onClick={sendCode}
+                      disabled={sendingCode}
+                      className="underline underline-offset-2 disabled:opacity-50 pointer-coarse:py-3"
+                    >
+                      Send a new code
+                    </button>
+                  </p>
+                </div>
+              )}
               <Button
                 type="submit"
                 className="w-full"
                 size="lg"
-                disabled={submitting || !form.firstName.trim() || !form.phone.trim()}
+                disabled={
+                  submitting ||
+                  sendingCode ||
+                  !form.firstName.trim() ||
+                  !form.phone.trim() ||
+                  (!!verify && verify.code.length < 6)
+                }
               >
-                {submitting && <Spinner />}
-                {submitting ? "Booking…" : `Book ${formatDay(day)} at ${time.label}`}
+                {(submitting || sendingCode) && <Spinner />}
+                {submitting
+                  ? "Booking…"
+                  : sendingCode
+                    ? "Sending code…"
+                    : verify
+                      ? "Confirm and book"
+                      : `Book ${formatDay(day)} at ${time.label}`}
               </Button>
               <p className="text-center font-mono text-[10.5px] tracking-[0.08em] text-muted-foreground uppercase">
                 {service.name} · {service.minutes} min · {service.price}

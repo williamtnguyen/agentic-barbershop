@@ -21,6 +21,7 @@ from agent_service.conversations import (
 )
 from agent_service.settings import get_settings
 from agent_service.square.backend import BookingBackend
+from agent_service.verification import verification_key
 from agent_service.wiring import build_backend, build_model
 
 logger = logging.getLogger(__name__)
@@ -61,6 +62,7 @@ def create_app(
     admin_password: str | None = None,
     consult_model: Model | None = None,
     suggestions_model: Model | None = None,
+    verification_key_bytes: bytes | None = None,
 ) -> FastAPI:
     """Build the app. Anything not passed in is built from settings on first use.
 
@@ -78,6 +80,14 @@ def create_app(
         return app.state.backend
 
     app.state.get_backend = get_backend
+
+    def get_verification_key() -> bytes:
+        if app.state.verification_key is None:
+            app.state.verification_key = verification_key(get_settings())
+        return app.state.verification_key
+
+    app.state.verification_key = verification_key_bytes
+    app.state.get_verification_key = get_verification_key
 
     def get_consult_model() -> Model:
         if app.state.consult_model is None:
