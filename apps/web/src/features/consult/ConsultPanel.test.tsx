@@ -124,6 +124,23 @@ describe("ConsultPanel", () => {
     });
   });
 
+  it("says so when tracking never reports a frame, instead of sitting there", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<ConsultPanel />);
+      await userEvent
+        .setup({ advanceTimers: vi.advanceTimersByTime })
+        .click(screen.getByRole("button", { name: "Start camera" }));
+      await screen.findByRole("status");
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Face tracking stopped responding");
+      expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+      expect(stopTrack).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("explains a blocked camera", async () => {
     navigator.mediaDevices.getUserMedia = vi.fn(async () => {
       throw new DOMException("denied", "NotAllowedError");
@@ -233,29 +250,44 @@ describe("ConsultPanel", () => {
 });
 
 describe("settled", () => {
-  it("waits until the camera's picture keeps one size for a few frames", async () => {
-    const sizes = [
-      [640, 480],
-      [1280, 960],
-      [1280, 960],
-      [1280, 960],
-      [1280, 960],
-    ];
-    let shown = 0;
-    const video = {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  /** A video whose size follows `sizes`, one entry per 50 ms. */
+  function camera(sizes: [number, number][]) {
+    const started = Date.now();
+    const at = () => sizes[Math.min(Math.floor((Date.now() - started) / 50), sizes.length - 1)];
+    return {
       get videoWidth() {
-        return sizes[Math.min(shown, sizes.length - 1)][0];
+        return at()[0];
       },
       get videoHeight() {
-        return sizes[Math.min(shown, sizes.length - 1)][1];
-      },
-      requestVideoFrameCallback(cb: () => void) {
-        shown++;
-        setTimeout(cb, 0);
+        return at()[1];
       },
     } as unknown as HTMLVideoElement;
-    await settled(video);
-    expect(shown).toBe(4); // one frame at the first size, then three that held
+  }
+
+  it("waits until the picture keeps one size for 250 ms", async () => {
+    let done = false;
+    void settled(
+      camera([
+        [640, 480],
+        [640, 480],
+        [1280, 960],
+      ]),
+    ).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(done).toBe(false); // the size changed at 100 ms
+    await vi.advanceTimersByTimeAsync(100);
+    expect(done).toBe(true);
+  });
+
+  it("always finishes, even if the size keeps changing or no frames come", async () => {
+    let done = false;
+    const flicker = Array.from({ length: 40 }, (_, i): [number, number] => (i % 2 ? [640, 480] : [1280, 960]));
+    void settled(camera(flicker)).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(800);
+    expect(done).toBe(true);
   });
 
   it("doesn't wait without a picture", async () => {

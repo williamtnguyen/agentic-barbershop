@@ -61,6 +61,10 @@ function cameraError(error: unknown) {
 }
 
 const TRACKING_FAILED = "Face tracking couldn't load. Check your connection and try again.";
+const TRACKING_STALLED = "Face tracking stopped responding. Try again.";
+/** Longest wait for face tracking to load, and then for its first frame, before saying so. */
+const LOAD_TIMEOUT_MS = 20_000;
+const FIRST_FRAME_TIMEOUT_MS = 10_000;
 
 /** A finished consult, kept by the app so it survives switching tabs. */
 export interface ConsultResult {
@@ -82,25 +86,33 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   return Promise.race([work, new Promise<T>((_, reject) => setTimeout(() => reject(new Error("timed out")), ms))]);
 }
 
+/** How long the picture must keep one size to count as settled, and the most we wait. */
+const SETTLE_MS = 250;
+const SETTLE_MAX_MS = 800;
+
 /**
- * Resolves once the camera's picture keeps one size for a few frames (or after 800 ms),
+ * Resolves once the camera's picture keeps one size for 250 ms, and always within 800 ms,
  * so the first visible frame is the one that stays.
+ *
+ * Polled with a timer on purpose: browsers may hold back frame and animation callbacks
+ * for a video that isn't visible yet, and this runs while it's hidden.
  */
 export function settled(video: HTMLVideoElement): Promise<void> {
   return new Promise((resolve) => {
     if (!video.videoWidth) return resolve(); // no picture to measure (never on a real camera)
-    const until = performance.now() + 800;
-    let last = "";
-    let same = 0;
-    const check = () => {
-      const size = `${video.videoWidth}x${video.videoHeight}`;
-      same = size === last && video.videoWidth > 0 ? same + 1 : 0;
-      last = size;
-      if (same >= 3 || performance.now() > until) return resolve();
-      if ("requestVideoFrameCallback" in video) video.requestVideoFrameCallback(check);
-      else requestAnimationFrame(check);
-    };
-    check();
+    let size = `${video.videoWidth}x${video.videoHeight}`;
+    let steadyFor = 0;
+    let waited = 0;
+    const timer = setInterval(() => {
+      waited += 50;
+      const now = `${video.videoWidth}x${video.videoHeight}`;
+      steadyFor = now === size ? steadyFor + 50 : 0;
+      size = now;
+      if (steadyFor >= SETTLE_MS || waited >= SETTLE_MAX_MS) {
+        clearInterval(timer);
+        resolve();
+      }
+    }, 50);
   });
 }
 
@@ -195,7 +207,7 @@ export function ConsultPanel({
     // 2. Face tracking, usually already loaded since the tab opened.
     let loaded;
     try {
-      loaded = await loadFaceTracking();
+      loaded = await withTimeout(loadFaceTracking(), LOAD_TIMEOUT_MS);
     } catch {
       stopCamera();
       setError(TRACKING_FAILED);
@@ -208,9 +220,21 @@ export function ConsultPanel({
     const { analyzer, connections } = loaded;
     stopTracking.current = analyzer.stop;
     let lastNudge = "";
+    // A watchdog: tracking that never reports a frame says so instead of sitting there.
+    let framed = false;
+    const watchdog = setTimeout(() => {
+      if (framed || stream.current !== media) return;
+      stopCamera();
+      setError(TRACKING_STALLED);
+      setStep("error");
+    }, FIRST_FRAME_TIMEOUT_MS);
     analyzer.start(
       video.current!,
       (state: FrameState) => {
+        if (!framed) {
+          framed = true;
+          clearTimeout(watchdog);
+        }
         const ctx = canvas.current?.getContext("2d");
         if (ctx) drawFace(ctx, state.landmarks, connections, { ok: state.check.ok, progress: state.progress });
         if (state.check.nudge !== lastNudge) setNudge((lastNudge = state.check.nudge));
