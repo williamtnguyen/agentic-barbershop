@@ -52,7 +52,7 @@ Do this early: a third party reviews the registration and it can take a while.
    type **Toll-free**, capability **SMS**, message type **Transactional**.
 2. Open **Registrations** and register that number (US toll-free registration). Use the
    wording below for the use case, opt-in and samples.
-3. Screenshot the booking form's "Text me about this appointment" checkbox (book a time on
+3. Screenshot the booking form's "Text me updates and reminders · optional" checkbox (book a time on
    the site to reach it) and attach it as the opt-in image.
 4. Submit. While it's reviewed, request **production access** for SMS (the account starts
    in a sandbox that only texts verified numbers, with a $1 monthly spend limit). Ask for a
@@ -67,13 +67,15 @@ Do this early: a third party reviews the registration and it can take a while.
   appointment wasn't paid at the shop. No marketing.
 - *Monthly volume*: under 1,000 messages.
 - *Opt-in workflow*: on the booking page at https://<domain>, the client enters their
-  mobile number and can tick an unticked checkbox, "Text me about this appointment",
-  with: "Confirmation, reminder and updates from <Shop>, about 2–6 texts. Msg & data rates
-  may apply. Reply STOP to opt out, HELP for help." followed by links to the Terms
+  mobile number and can tick an unticked, optional checkbox, "Text me updates and
+  reminders", with: "Your confirmation, any changes and a reminder the day before, from
+  <Shop>. About 2–6 texts per booking. Msg & data rates may apply. Reply STOP to opt out,
+  HELP for help." followed by links to the Terms
   (https://<domain>/terms.html) and Privacy policy (https://<domain>/privacy.html).
   Booking doesn't require it. The time of consent is recorded on the client's profile.
-  Separately, the phone field says "We'll text a code to confirm it's your number. No other
-  texts unless you tick the box below." That code is the only text sent without the box.
+  Separately, the phone field says "We'll text a 6-digit code to this number. You'll enter
+  it below to confirm your booking." That code is the only text sent without the box. In
+  chat, the assistant asks the same optional question with the same disclosure.
 - *Sample messages*:
   - `<Shop>: 482913 is your code to confirm your booking. It expires in 10 minutes.`
   - `<Shop>: You're booked for Sun, Dec 6 at 2:00 PM (Clipper Cut). Ref #7KQ2XD. Reply STOP to opt out.`

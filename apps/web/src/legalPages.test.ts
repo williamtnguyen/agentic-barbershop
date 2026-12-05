@@ -17,7 +17,7 @@ describe("legal pages", () => {
 
   it("cover what texting providers check for", () => {
     for (const html of [privacyPage(SHOP), termsPage(SHOP)]) {
-      expect(html).toContain("Text me about this appointment");
+      expect(html).toContain("Text me updates and reminders");
       expect(html).toContain("Message and data rates may apply");
       expect(html).toMatch(/Reply <strong>STOP<\/strong>/);
       expect(html).toMatch(/<strong>HELP<\/strong>/);

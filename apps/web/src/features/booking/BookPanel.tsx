@@ -11,6 +11,7 @@ import {
   type BookingResult,
   createBooking,
   getNextOpenings,
+  bookingNeedsCode,
   getServices,
   sendBookingCode,
   type NextOpening,
@@ -111,6 +112,13 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
   /** Set once a code is texted: the client types it in to confirm the booking. */
   const [verify, setVerify] = useState<{ token: string; code: string } | null>(null);
   const [sendingCode, setSendingCode] = useState(false);
+  /** Booking needs a texted code (texting is on): known up front, so the form can say so. */
+  const [needsCode, setNeedsCode] = useState(false);
+  useEffect(() => {
+    bookingNeedsCode()
+      .then(setNeedsCode)
+      .catch(() => {}); // unknown: the plain wording, and the code step still appears if needed
+  }, []);
   /** A wrong or expired code: shown under the code field, where the client is looking. */
   const [codeError, setCodeError] = useState<string | null>(null);
   const codeRef = useRef<HTMLInputElement>(null);
@@ -192,6 +200,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
     setCodeError(null);
     try {
       const sent = await sendBookingCode(form.phone);
+      setNeedsCode(sent.required);
       if (!sent.required || !sent.token) return void (await bookNow());
       setVerify({ token: sent.token, code: "" });
       codeRef.current?.focus();
@@ -460,7 +469,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
                 </div>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="phone">Mobile number</Label>
+                <Label htmlFor="phone">Mobile number · required</Label>
                 <Input
                   id="phone"
                   type="tel"
@@ -485,7 +494,9 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
                   </p>
                 ) : (
                   <p id="phone-hint" className="text-xs text-muted-foreground">
-                    We'll text a code to confirm it's your number. No other texts unless you tick the box below.
+                    {needsCode
+                      ? "We'll text a 6-digit code to this number. You'll enter it below to confirm your booking."
+                      : "So we can reach you about your booking."}
                   </p>
                 )}
               </div>
@@ -511,10 +522,11 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
                   className="mt-0.5 size-5 shrink-0 accent-foreground pointer-coarse:size-6"
                 />
                 <span>
-                  Text me about this appointment
+                  Text me updates and reminders <span className="text-muted-foreground">· optional</span>
                   <span id="texts-fine-print" className="mt-1 block text-xs text-muted-foreground">
-                    Confirmation, reminder and updates from {config.businessName}, about 2–6 texts. Msg &amp; data rates
-                    may apply. Reply STOP to opt out, HELP for help.{" "}
+                    Your confirmation, any changes and a reminder the day before, from {config.businessName}. About 2–6
+                    texts per booking. Msg &amp; data rates may apply. Reply STOP to opt out, HELP for help.
+                    {needsCode && " Your booking code is texted either way."}{" "}
                     <a href="/terms.html" className="underline underline-offset-2">
                       Terms
                     </a>{" "}
@@ -527,7 +539,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
               </label>
               {verify && (
                 <div ref={codeStepRef} className="rise-in space-y-2">
-                  <Label htmlFor="code">Code from your texts</Label>
+                  <Label htmlFor="code">6-digit code · required</Label>
                   <Input
                     id="code"
                     ref={codeRef}
@@ -547,16 +559,16 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
                     </p>
                   )}
                   <p id="code-hint" className="text-xs text-muted-foreground">
-                    Texted to {form.phone}.{" "}
-                    <button
-                      type="button"
-                      onClick={sendCode}
-                      disabled={sendingCode}
-                      className="underline underline-offset-2 disabled:opacity-50 pointer-coarse:py-3"
-                    >
-                      Send a new code
-                    </button>
+                    Texted to {form.phone}. Enter it to confirm; you're not booked until you do.
                   </p>
+                  <button
+                    type="button"
+                    onClick={sendCode}
+                    disabled={sendingCode}
+                    className="text-xs text-muted-foreground underline underline-offset-2 disabled:opacity-50 pointer-coarse:min-h-11"
+                  >
+                    Send a new code
+                  </button>
                 </div>
               )}
               {error && (
@@ -582,8 +594,10 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
                   : sendingCode
                     ? "Sending code…"
                     : verify
-                      ? "Confirm and book"
-                      : `Book ${formatDay(day)} at ${time.label}`}
+                      ? "Confirm booking"
+                      : needsCode
+                        ? "Text me a code to book"
+                        : `Book ${formatDay(day)} at ${time.label}`}
               </Button>
               <p className="text-center font-mono text-[10.5px] tracking-[0.08em] text-muted-foreground uppercase">
                 {service.name} · {service.minutes} min · {service.price}
