@@ -29,7 +29,7 @@ function mockApi(routes: Record<string, (body: Record<string, string>) => Reply>
 
 async function findBooking(reference = "7kq2xd") {
   const user = userEvent.setup();
-  await user.type(screen.getByLabelText("Mobile number"), "408 555 0123");
+  await user.type(screen.getByLabelText(/Mobile number/), "408 555 0123");
   await user.type(screen.getByLabelText("Booking reference"), reference);
   await user.click(screen.getByRole("button", { name: "Find booking" }));
   return user;

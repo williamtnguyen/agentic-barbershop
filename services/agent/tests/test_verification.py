@@ -81,6 +81,12 @@ def test_booking_needs_a_texted_code_while_texting_is_on(client, texter):
     assert client.post("/bookings", json={**BOOKING, "verification": right}).status_code == 201
 
 
+def test_the_form_can_ask_up_front_whether_a_code_is_needed(client, fake_square, clock):
+    assert client.get("/bookings/code").json() == {"required": True, "token": None}
+    plain = TestClient(create_app(backend=fake_square, clock=clock, verification_key_bytes=KEY))
+    assert plain.get("/bookings/code").json() == {"required": False, "token": None}
+
+
 def test_no_code_while_texting_is_off(fake_square, clock):
     plain = TestClient(create_app(backend=fake_square, clock=clock, verification_key_bytes=KEY))
     assert plain.post("/bookings/code", json={"phone": SAM}).json() == {
