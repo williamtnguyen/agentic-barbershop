@@ -214,7 +214,7 @@ def test_web_chat_confirms_the_number_with_a_code_and_asks_about_texts(
     for _ in range(2):
         if fake_square.bookings:
             break
-        c.say("482913")
+        c.say("482913, and yes please to the updates and reminders")
     assert booked_times(fake_square) == [THURSDAY_NOON], c
     assert any(call.get("code") == "482913" for call in c.tool_calls("book_appointment")), c
     customer = fake_square.find_customer_by_phone(NEW_CLIENT)
