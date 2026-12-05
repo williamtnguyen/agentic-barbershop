@@ -5,8 +5,8 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { loadEnv, type Plugin } from "vite";
 
-import { brandHtml } from "./brand-html";
-import { legalPages } from "./legal-pages";
+import { brandHtml } from "./brand-html.ts";
+import { legalPages } from "./legal-pages.ts";
 import { defineConfig } from "vitest/config";
 
 const mediapipeDir = fileURLToPath(new URL("./node_modules/@mediapipe/tasks-vision/", import.meta.url));

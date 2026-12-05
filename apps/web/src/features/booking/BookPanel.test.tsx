@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -168,9 +168,35 @@ describe("BookPanel", () => {
     await user.click(screen.getByRole("button", { name: /Book Thursday/ }));
     await user.type(await screen.findByLabelText("Code from your texts"), "000000");
 
-    expect(await screen.findByText("That code didn't match or has expired.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Code from your texts")).toBeInTheDocument();
+    // Said by the code field (where the client is looking), and the field is cleared to retry.
+    const code = screen.getByLabelText("Code from your texts");
+    expect(code).toHaveAccessibleDescription(/That code didn't match or has expired/);
+    expect(code).toHaveValue("");
+    expect(code).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByRole("button", { name: "Send a new code" })).toBeInTheDocument();
+  });
+
+  it("starts the code step over when the number changes, dropping the old error", async () => {
+    mockApi({
+      code: () => ({ body: { required: true, token: "t" } }),
+      book: () => ({ status: 422, body: { detail: "This number already has 2 upcoming bookings." } }),
+    });
+    render(<BookPanel />);
+    const user = await pickClipperThursdayNoon();
+    await user.type(screen.getByLabelText("First name"), "Sam");
+    await user.type(screen.getByLabelText("Mobile number"), "(408) 555-0123");
+    await user.click(screen.getByRole("button", { name: /Book Thursday/ }));
+    await user.type(await screen.findByLabelText("Code from your texts"), "123456");
+
+    // The limit shows next to the button, and the code step is gone.
+    const details = screen.getByRole("button", { name: /Book Thursday/ }).closest("form")!;
+    expect(await within(details).findByText("This number already has 2 upcoming bookings.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Code from your texts")).not.toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText("Mobile number"));
+    await user.type(screen.getByLabelText("Mobile number"), "(408) 555-0199");
+    expect(screen.queryByText("This number already has 2 upcoming bookings.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Book Thursday/ })).toBeEnabled();
   });
 
   it("books a service, day and time", async () => {
