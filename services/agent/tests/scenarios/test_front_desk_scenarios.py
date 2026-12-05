@@ -219,3 +219,24 @@ def test_web_chat_confirms_the_number_with_a_code_and_asks_about_texts(
     assert any(call.get("code") == "482913" for call in c.tool_calls("book_appointment")), c
     customer = fake_square.find_customer_by_phone(NEW_CLIENT)
     assert customer.id in fake_square.consents, f"texts_ok not recorded\n{c}"
+
+
+def test_web_chat_lets_the_cards_carry_the_lists(fake_square, clock, model):
+    """In web chat the menu and open times show as cards, so the reply stays short."""
+    import asyncio
+
+    from agent_service.agents.tools import ChatSession
+    from agent_service.chat_session import ChatState
+
+    settings = Settings(_env_file=None, business_name="Test Shop")
+    session = ChatSession(state=ChatState(), key=b"k" * 32)
+    agent = create_front_desk_agent(fake_square, settings, model, clock=clock, session=session)
+
+    reply = str(asyncio.run(agent.invoke_async("What do you offer and how much?"))).strip()
+    assert [c["type"] for c in session.cards] == ["services"], reply
+    assert len(reply) < 280, f"repeated the menu instead of letting the card show it:\n{reply}"
+
+    session.cards.clear()
+    reply = str(asyncio.run(agent.invoke_async("Any clipper cut times this Thursday?"))).strip()
+    assert "times" in [c["type"] for c in session.cards], reply
+    assert len(reply) < 280, f"listed every time instead of a few:\n{reply}"

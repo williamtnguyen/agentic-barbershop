@@ -96,6 +96,7 @@ Each line is roughly one small PR.
 - [x] Appointment texts to clients who opted in: confirmations when booked, moved or cancelled, and day-before reminders read from Square
 - [x] A texted one-time code confirms the number before an online booking (while texting is on); at most 2 upcoming bookings per number
 - [x] Text consent and the booking code in chat, with the same 2-booking limit
+- [x] Chat cards: services, open times (tap to pick) and booking confirmations shown from Square's data under the reply
 - [ ] Custom-time requests at 1.5×; payment links for unpaid cuts
 - [ ] Barber approval and takeover by text
 - [ ] Notifications from Square webhooks, rebooking nudges, waitlist

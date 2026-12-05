@@ -6,9 +6,29 @@ import { config } from "@/config";
  */
 export type ChatState = Record<string, unknown>;
 
+/** Exact details from Square, shown as a card under a reply. */
+export type ChatCard =
+  | {
+      type: "services";
+      services: { name: string; minutes: number; price: string; description?: string | null }[];
+    }
+  | {
+      type: "times";
+      service: string;
+      days: { date: string; label: string; slots: { start: string; label: string }[] }[];
+    }
+  | {
+      type: "booking";
+      status: "booked" | "moved" | "cancelled";
+      service: string;
+      when: string;
+      reference: string;
+    };
+
 export interface ChatReply {
   reply: string;
   state?: ChatState;
+  cards?: ChatCard[];
 }
 
 export class ChatError extends Error {}
@@ -46,7 +66,7 @@ export async function sendChat(message: string, history: Turn[] = [], state?: Ch
         : "The front desk didn't answer. Try again in a moment.",
     );
   }
-  return { reply: body.reply, state: body.state };
+  return { reply: body.reply, state: body.state, cards: Array.isArray(body.cards) ? body.cards : [] };
 }
 
 export interface Turn {

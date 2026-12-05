@@ -10,9 +10,9 @@ from agent_service.chat_session import MAX_HISTORY, ChatTurn, history_messages
 class EchoAgent:
     """Stands in for a model-backed agent: says what it was given."""
 
-    def __init__(self, messages, state):
+    def __init__(self, messages, context):
         self.messages = messages
-        self.state = state
+        self.state = context.state
 
     async def invoke_async(self, prompt):
         await asyncio.sleep(0)
@@ -31,8 +31,8 @@ def agents():
 
 @pytest.fixture
 def client(agents):
-    def factory(messages, state):
-        agent = EchoAgent(messages, state)
+    def factory(messages, context):
+        agent = EchoAgent(messages, context)
         agents.append(agent)
         return agent
 
@@ -46,6 +46,7 @@ def test_a_reply_and_the_state_to_send_back(client):
     assert response.json() == {
         "reply": "heard hi after 0 earlier messages",
         "state": {"pending": None, "verified": None},
+        "cards": [],
     }
 
 

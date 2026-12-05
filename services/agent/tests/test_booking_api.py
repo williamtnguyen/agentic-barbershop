@@ -182,7 +182,7 @@ def test_calendar_and_chat_share_one_backend(fake_square, clock, monkeypatch):
 
     def fake_factory(backend, settings, model, key):
         seen["backend"] = backend
-        return lambda messages, state: None
+        return lambda messages, context: None
 
     monkeypatch.setattr("agent_service.app.front_desk_factory", fake_factory)
     monkeypatch.setattr("agent_service.app.build_model", lambda *_: None)

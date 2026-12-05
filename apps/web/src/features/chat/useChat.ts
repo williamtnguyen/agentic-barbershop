@@ -1,12 +1,22 @@
 import { useCallback, useRef, useState } from "react";
 
-import { type ChatReply, ChatError, type ChatState, sendChat, type Suggestion, type Turn } from "@/lib/api";
+import {
+  type ChatCard,
+  type ChatReply,
+  ChatError,
+  type ChatState,
+  sendChat,
+  type Suggestion,
+  type Turn,
+} from "@/lib/api";
 
 export interface Message {
   id: number;
   from: "client" | "desk";
   text: string;
   at: Date;
+  /** Exact details shown under a desk reply: services, open times, a booking. */
+  cards?: ChatCard[];
 }
 
 export const GREETING = "Hey! I can book you in or answer questions about cuts, prices and hours. What do you need?";
@@ -51,11 +61,11 @@ export function useChat({
     try {
       // Everything before this message (it's always the last turn, on retry too).
       const before = history.current.slice(0, -1).map((m): Turn => ({ who: m.from, text: m.text }));
-      const { reply, state } = await sendMessage(text, before, chatState.current);
+      const { reply, state, cards } = await sendMessage(text, before, chatState.current);
       if (gen !== generation.current) return;
       chatState.current = state;
       lastFailed.current = null;
-      add({ id: nextId.current++, from: "desk", text: reply, at: new Date() });
+      add({ id: nextId.current++, from: "desk", text: reply, at: new Date(), cards });
       if (suggest) {
         const asked = nextId.current;
         const turns = history.current.map((m): Turn => ({ who: m.from, text: m.text }));

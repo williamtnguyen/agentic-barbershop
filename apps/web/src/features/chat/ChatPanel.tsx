@@ -6,6 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { Suggestion } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
+import { ChatCards } from "./ChatCards";
 import type { Message, useChat } from "./useChat";
 
 export type PillAction = NonNullable<Suggestion["action"]>;
@@ -32,7 +33,18 @@ const FRONT_DESK: Voice = {
 };
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
-function Bubble({ message, lastInRun, name }: { message: Message; lastInRun: boolean; name: string }) {
+function Bubble({
+  message,
+  lastInRun,
+  name,
+  onPick,
+}: {
+  message: Message;
+  lastInRun: boolean;
+  name: string;
+  /** Sends a tapped time or service from a card; only the latest reply's cards are live. */
+  onPick?: (text: string) => void;
+}) {
   const mine = message.from === "client";
   return (
     <li className={cn("rise-in flex flex-col gap-1", mine ? "items-end" : "items-start")}>
@@ -48,6 +60,7 @@ function Bubble({ message, lastInRun, name }: { message: Message; lastInRun: boo
           {message.text}
         </div>
       </div>
+      {message.cards && message.cards.length > 0 && <ChatCards cards={message.cards} onPick={onPick} />}
       {lastInRun && (
         <time
           className={cn("font-mono text-[10px] tracking-wide text-muted-foreground", mine ? "pr-1" : "pl-1")}
@@ -127,6 +140,7 @@ export function ChatPanel({
               message={m}
               lastInRun={i === messages.length - 1 || messages[i + 1].from !== m.from}
               name={voice.name}
+              onPick={i === messages.length - 1 && !pending ? send : undefined}
             />
           ))}
           {pending && (
@@ -141,10 +155,7 @@ export function ChatPanel({
         </ol>
 
         {!pending && !error && pills.length > 0 && (
-          <div
-            className="rise-in mt-4 flex flex-wrap justify-end gap-2 pl-12"
-            aria-label="Suggestions"
-          >
+          <div className="rise-in mt-4 flex flex-wrap justify-end gap-2 pl-12" aria-label="Suggestions">
             {pills.map((pill) => {
               const action = pill.action && onAction ? pill.action : null;
               const Icon = action ? ACTION_ICONS[action] : null;

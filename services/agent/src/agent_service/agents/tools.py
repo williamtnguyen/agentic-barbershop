@@ -11,13 +11,14 @@ reference together, and while texting is on, booking needs the code texted to th
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any
 
 from strands import tool
 
 from agent_service import verification
+from agent_service.agents.cards import booking_card, services_card, times_card
 from agent_service.appointment_texts import TextingBackend
 from agent_service.booking import (
     BookingError,
@@ -93,10 +94,12 @@ def resolve_service(services: list[Service], name: str) -> Service | str:
 
 @dataclass
 class ChatSession:
-    """What a web chat carries between messages (see chat_session), and the key that signs it."""
+    """What a web chat carries between messages (see chat_session), the key that signs it,
+    and the cards for this reply."""
 
     state: ChatState
     key: bytes
+    cards: list[dict] = field(default_factory=list)
 
 
 def texting_backend(backend: BookingBackend) -> TextingBackend | None:
@@ -155,9 +158,29 @@ def build_tools(
     def client_phone(given: str | None) -> str | None:
         return verified_phone or (given.strip() if given else None)
 
+    def show(card: dict) -> None:
+        """Add a card under the reply (web chat only)."""
+        if session is not None:
+            session.cards.append(card)
+
+    def show_booking(status: str, booking: Booking) -> None:
+        if session is None:
+            return
+        service = service_for(backend, booking)
+        show(
+            booking_card(
+                status,
+                service.name if service else "Appointment",
+                booking.start_at.astimezone(tz),
+                booking.reference,
+            )
+        )
+
     @tool
     def list_services() -> list[dict]:
         """List the services clients can book, with length and price."""
+        services = backend.list_services()
+        show(services_card(services))
         return [
             {
                 "name": s.name,
@@ -165,7 +188,7 @@ def build_tools(
                 "price": s.price_display,
                 "description": s.description,
             }
-            for s in backend.list_services()
+            for s in services
         ]
 
     @tool
@@ -195,6 +218,7 @@ def build_tools(
             slots = open_slots(backend, found, first, last, now)
         except (SquareError, ValueError) as error:
             return {"error": str(error)}
+        show(times_card(found.name, [s.local_start(tz) for s in slots[:MAX_SLOTS_RETURNED]]))
         return {
             "service": found.name,
             "minutes": found.duration_minutes,
@@ -307,6 +331,7 @@ def build_tools(
         except (SquareError, ValueError) as error:
             return {"error": str(error)}
 
+        show_booking("booked", booking)
         return {
             "booked": True,
             "reference": booking.reference,
@@ -362,6 +387,7 @@ def build_tools(
             return {"error": TOOL_MESSAGES[error.code]}
         except (SquareError, ValueError) as error:
             return {"error": str(error)}
+        show_booking("cancelled", booking)
         return {"cancelled": True} | describe(booking)
 
     @tool
@@ -386,6 +412,7 @@ def build_tools(
             return {"error": TOOL_MESSAGES[error.code]}
         except (SquareError, ValueError) as error:
             return {"error": str(error)}
+        show_booking("moved", booking)
         return {"rescheduled": True} | describe(booking)
 
     tools = [
