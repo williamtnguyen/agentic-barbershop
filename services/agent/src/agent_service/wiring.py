@@ -9,9 +9,20 @@ from agent_service.square.fake import FakeSquareGateway
 
 
 def build_backend(settings: Settings) -> BookingBackend:
-    if settings.square_mode == "fake":
-        return FakeSquareGateway(settings.tz)
-    return SquareGateway.from_settings(settings)
+    """Square (or the practice shop), texting clients about their bookings once a texting
+    number is set up."""
+    from agent_service.appointment_texts import TextingBackend
+    from agent_service.texting import build_texter
+
+    square: BookingBackend = (
+        FakeSquareGateway(settings.tz)
+        if settings.square_mode == "fake"
+        else SquareGateway.from_settings(settings)
+    )
+    texter = build_texter(settings)
+    if texter is None:
+        return square
+    return TextingBackend(square, texter, settings.business_name, settings.site_url)  # type: ignore[return-value]
 
 
 def build_model(settings: Settings, model_id: str = "") -> Model:

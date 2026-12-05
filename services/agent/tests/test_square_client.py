@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 from zoneinfo import ZoneInfo
 
@@ -486,3 +487,20 @@ def test_consent_failure_is_a_square_error():
     )
     with pytest.raises(SquareError):
         gateway.record_sms_consent("CU1", "now")
+
+
+def test_reads_text_consent():
+    gateway, client = make_gateway()
+    client.customers.custom_attributes.get.return_value = SimpleNamespace(
+        custom_attribute=SimpleNamespace(value="2026-12-03T06:50Z on the booking page")
+    )
+    assert gateway.sms_consent("CU1") == "2026-12-03T06:50Z on the booking page"
+    client.customers.custom_attributes.get.assert_called_with("CU1", "sms_consent")
+
+
+def test_no_consent_on_record_is_none():
+    gateway, client = make_gateway()
+    client.customers.custom_attributes.get.side_effect = ApiError(
+        status_code=404, body={"errors": [{"code": "NOT_FOUND", "detail": "not found"}]}
+    )
+    assert gateway.sms_consent("CU1") is None

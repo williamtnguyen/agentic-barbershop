@@ -69,7 +69,7 @@ class FakeSquareGateway:
         self._clock = clock or (lambda: datetime.now(UTC))
         self.bookings: list[Booking] = []
         self.customers: dict[str, Customer] = {}
-        self.sms_consent: dict[str, str] = {}  # customer ID -> when and where
+        self.consents: dict[str, str] = {}  # customer ID -> when and where they agreed to texts
 
     # --- services and availability -----------------------------------------
 
@@ -216,4 +216,7 @@ class FakeSquareGateway:
         return self.customers[phone_number]
 
     def record_sms_consent(self, customer_id: str, record: str) -> None:
-        self.sms_consent[customer_id] = record
+        self.consents[customer_id] = record
+
+    def sms_consent(self, customer_id: str) -> str | None:
+        return self.consents.get(customer_id)
