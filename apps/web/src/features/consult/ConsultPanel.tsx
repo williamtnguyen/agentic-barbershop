@@ -53,12 +53,12 @@ export function toRequest(capture: Capture): FaceProfileRequest {
 
 function cameraError(error: unknown) {
   const name = error instanceof DOMException ? error.name : "";
-  if (name === "NotAllowedError") return "Camera access is off. Allow the camera for this site in your browser, then try again.";
+  if (name === "NotAllowedError")
+    return "Camera access is off. Allow the camera for this site in your browser, then try again.";
   if (name === "NotFoundError") return "No camera found on this device.";
   if (name === "NotReadableError") return "Another app is using the camera. Close it and try again.";
   return "The camera couldn't start. Try again.";
 }
-
 
 const TRACKING_FAILED = "Face tracking couldn't load. Check your connection and try again.";
 
@@ -82,6 +82,28 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   return Promise.race([work, new Promise<T>((_, reject) => setTimeout(() => reject(new Error("timed out")), ms))]);
 }
 
+/**
+ * Resolves once the camera's picture keeps one size for a few frames (or after 800 ms),
+ * so the first visible frame is the one that stays.
+ */
+export function settled(video: HTMLVideoElement): Promise<void> {
+  return new Promise((resolve) => {
+    if (!video.videoWidth) return resolve(); // no picture to measure (never on a real camera)
+    const until = performance.now() + 800;
+    let last = "";
+    let same = 0;
+    const check = () => {
+      const size = `${video.videoWidth}x${video.videoHeight}`;
+      same = size === last && video.videoWidth > 0 ? same + 1 : 0;
+      last = size;
+      if (same >= 3 || performance.now() > until) return resolve();
+      if ("requestVideoFrameCallback" in video) video.requestVideoFrameCallback(check);
+      else requestAnimationFrame(check);
+    };
+    check();
+  });
+}
+
 export function ConsultPanel({
   remembered = null,
   onResult = () => {},
@@ -92,6 +114,8 @@ export function ConsultPanel({
   onBook?: (pick: StylePick) => void;
 }) {
   const [step, setStep] = useState<Step>(remembered ? "result" : "intro");
+  /** The camera's picture has settled; until then it stays hidden behind "Starting…". */
+  const [pictureReady, setPictureReady] = useState(false);
   const [nudge, setNudge] = useState("");
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -127,6 +151,7 @@ export function ConsultPanel({
   async function start() {
     attempt.current++;
     setStep("starting");
+    setPictureReady(false);
     setError(null);
     setProfile(null);
     setNudge("");
@@ -142,11 +167,20 @@ export function ConsultPanel({
       stream.current = media;
       const el = video.current!;
       el.srcObject = media;
+      // Keep the overlay the size of the picture, whatever size the camera settles on.
+      const sizeOverlay = () => {
+        if (canvas.current && el.videoWidth) {
+          canvas.current.width = el.videoWidth;
+          canvas.current.height = el.videoHeight;
+        }
+      };
+      el.onresize = sizeOverlay;
       await el.play();
-      if (canvas.current) {
-        canvas.current.width = el.videoWidth;
-        canvas.current.height = el.videoHeight;
-      }
+      sizeOverlay();
+      // Phones often send a few frames at another size first, which looks like a zoom: wait
+      // until the size holds, then fade the picture in.
+      await settled(el);
+      setPictureReady(true);
     } catch (err) {
       stopCamera();
       setError(cameraError(err));
@@ -239,8 +273,8 @@ export function ConsultPanel({
           <FaceGuideArt />
           <ScanTips />
           <p className="text-xs leading-relaxed text-muted-foreground">
-            Your face shape is measured on your device. One photo goes to our AI to read your hair type and length,
-            just for this consult; it isn't stored.
+            Your face shape is measured on your device. One photo goes to our AI to read your hair type and length, just
+            for this consult; it isn't stored.
           </p>
           <Button className="w-full" size="lg" onClick={start}>
             <Camera />
@@ -249,11 +283,26 @@ export function ConsultPanel({
         </div>
       )}
 
-      <div className={cn("relative mx-auto aspect-[3/4] w-full max-w-sm overflow-hidden rounded-2xl bg-black", !showCamera && "hidden")}>
-        <video ref={video} playsInline muted className="absolute inset-0 size-full -scale-x-100 object-cover" />
+      <div
+        className={cn(
+          "relative mx-auto aspect-[3/4] w-full max-w-sm overflow-hidden rounded-2xl bg-black",
+          !showCamera && "hidden",
+        )}
+      >
+        <video
+          ref={video}
+          playsInline
+          muted
+          className={cn(
+            "absolute inset-0 size-full -scale-x-100 object-cover transition-opacity duration-300 motion-reduce:transition-none",
+            !pictureReady && "opacity-0",
+          )}
+        />
         <canvas ref={canvas} className="absolute inset-0 size-full -scale-x-100 object-cover" aria-hidden />
-        {step === "starting" && (
-          <p className="absolute inset-0 flex items-center justify-center text-sm text-white/80">Starting the camera…</p>
+        {(step === "starting" || !pictureReady) && (
+          <p className="absolute inset-0 flex items-center justify-center text-sm text-white/80">
+            Starting the camera…
+          </p>
         )}
         {step === "live" && (
           <div className="absolute inset-x-3 bottom-3">
@@ -268,7 +317,10 @@ export function ConsultPanel({
               {!tracking ? "Starting face tracking…" : nudge || "Looking for your face"}
             </div>
             <div className="mx-6 mt-2 h-1 overflow-hidden rounded-full bg-white/25" aria-hidden>
-              <div className="h-full bg-white transition-[width] duration-100" style={{ width: `${progress * 100}%` }} />
+              <div
+                className="h-full bg-white transition-[width] duration-100"
+                style={{ width: `${progress * 100}%` }}
+              />
             </div>
           </div>
         )}
@@ -309,9 +361,14 @@ export function ConsultPanel({
               <li key={s.shape} className="grid grid-cols-[5rem_1fr_2.5rem] items-center gap-3 text-sm">
                 <span className="capitalize">{s.shape}</span>
                 <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                  <div className="h-full rounded-full bg-primary" style={{ width: `${Math.round(s.confidence * 100)}%` }} />
+                  <div
+                    className="h-full rounded-full bg-primary"
+                    style={{ width: `${Math.round(s.confidence * 100)}%` }}
+                  />
                 </div>
-                <span className="text-right text-xs text-muted-foreground tabular-nums">{Math.round(s.confidence * 100)}%</span>
+                <span className="text-right text-xs text-muted-foreground tabular-nums">
+                  {Math.round(s.confidence * 100)}%
+                </span>
               </li>
             ))}
           </ul>

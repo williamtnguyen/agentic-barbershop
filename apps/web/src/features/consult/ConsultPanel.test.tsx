@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Analyzer, Capture, FrameState } from "./analyzer";
-import { ConsultPanel } from "./ConsultPanel";
+import { ConsultPanel, settled } from "./ConsultPanel";
 import { resetFaceTracking } from "./faceTracking";
 import { HOLD_STILL } from "./quality";
 import { HAIR_READ, STYLES } from "./styleFixtures";
@@ -232,3 +232,33 @@ describe("ConsultPanel", () => {
   });
 });
 
+describe("settled", () => {
+  it("waits until the camera's picture keeps one size for a few frames", async () => {
+    const sizes = [
+      [640, 480],
+      [1280, 960],
+      [1280, 960],
+      [1280, 960],
+      [1280, 960],
+    ];
+    let shown = 0;
+    const video = {
+      get videoWidth() {
+        return sizes[Math.min(shown, sizes.length - 1)][0];
+      },
+      get videoHeight() {
+        return sizes[Math.min(shown, sizes.length - 1)][1];
+      },
+      requestVideoFrameCallback(cb: () => void) {
+        shown++;
+        setTimeout(cb, 0);
+      },
+    } as unknown as HTMLVideoElement;
+    await settled(video);
+    expect(shown).toBe(4); // one frame at the first size, then three that held
+  });
+
+  it("doesn't wait without a picture", async () => {
+    await settled({ videoWidth: 0, videoHeight: 0 } as HTMLVideoElement);
+  });
+});
