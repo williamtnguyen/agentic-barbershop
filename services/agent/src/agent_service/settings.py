@@ -1,6 +1,7 @@
 """Runtime configuration, read from environment variables (or a local .env file)."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -9,9 +10,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_BEDROCK_MODEL_ID = "global.anthropic.claude-sonnet-4-6"
 
+# The repo's .env, found from this file, so settings load the same whichever folder a
+# command runs in (say, pytest from services/agent). A .env in the current folder wins.
+# Deployed, neither exists and settings come from the environment.
+_HERE = Path(__file__).resolve()
+REPO_ENV = _HERE.parents[4] / ".env" if len(_HERE.parents) > 4 else Path(".env")
+
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=(REPO_ENV, ".env"), extra="ignore")
 
     # Business
     business_name: str = "the barbershop"
