@@ -9,6 +9,7 @@ from strands.models import Model
 
 from agent_service import __version__
 from agent_service.admin_api import router as admin_router
+from agent_service.agents.cards import Card, latest_per_type
 from agent_service.agents.front_desk import front_desk_factory
 from agent_service.agents.owner_desk import owner_factory
 from agent_service.agents.suggestions import MAX_TURNS, Suggestion, Turn, suggest_replies
@@ -48,6 +49,8 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     reply: str
     state: ChatState  # send back with the next message
+    # Exact details from Square to show under the reply: services, open times, a booking.
+    cards: list[Card] = Field(default_factory=list)
 
 
 class SuggestionsRequest(BaseModel):
@@ -151,11 +154,13 @@ def create_app(
     @app.post("/chat")
     async def chat(body: ChatRequest) -> ChatResponse:
         try:
-            reply, state = await run_chat(get_front_desk(), body.message, body.history, body.state)
+            reply, context = await run_chat(
+                get_front_desk(), body.message, body.history, body.state
+            )
         except Exception as error:
             logger.exception("chat failed")
             raise HTTPException(502, "The assistant couldn't respond. Try again.") from error
-        return ChatResponse(reply=reply, state=state)
+        return ChatResponse(reply=reply, state=context.state, cards=latest_per_type(context.cards))
 
     @app.post("/chat/suggestions")
     def chat_suggestions(body: SuggestionsRequest) -> SuggestionsResponse:

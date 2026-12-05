@@ -11,6 +11,7 @@ out against the code actually texted, and proof of a confirmed number is signed.
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, Field
@@ -66,16 +67,25 @@ class ChatAgent(Protocol):
     async def invoke_async(self, prompt: str) -> Any: ...
 
 
-# Builds an agent for one request from the earlier messages and the chat's state. Tools
-# update the state in place; the endpoint returns it to the browser.
-AgentFactory = Callable[[list[dict], ChatState], ChatAgent]
+@dataclass
+class ChatContext:
+    """One message's working space: the chat's state, which tools update in place and the
+    browser gets back, and the cards tools add for the reply (agents/cards.py)."""
+
+    state: ChatState
+    cards: list[dict] = field(default_factory=list)
+
+
+# Builds an agent for one request from the earlier messages and the chat's context.
+AgentFactory = Callable[[list[dict], ChatContext], ChatAgent]
 
 
 async def run_chat(
     factory: AgentFactory, message: str, history: list[ChatTurn], state: ChatState | None
-) -> tuple[str, ChatState]:
-    """Answer one message. Returns the reply and the state to send back next time."""
-    state = state.model_copy(deep=True) if state else ChatState()
-    agent = factory(history_messages(history), state)
+) -> tuple[str, ChatContext]:
+    """Answer one message. Returns the reply, and the context: the state to send back next
+    time and the cards to show under the reply."""
+    context = ChatContext(state=state.model_copy(deep=True) if state else ChatState())
+    agent = factory(history_messages(history), context)
     result = await agent.invoke_async(message)
-    return str(result).strip(), state
+    return str(result).strip(), context

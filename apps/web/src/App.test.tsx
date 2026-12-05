@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -90,6 +90,58 @@ describe("Chat tab", () => {
         state: { pending: null, verified: null },
       },
     ]);
+  });
+
+  it("shows open times as a card and books one with a tap", async () => {
+    const fetchMock = mockApi(
+      {
+        body: {
+          reply: "Thursday has a few. Noon or 2:30?",
+          cards: [
+            {
+              type: "times",
+              service: "Clipper Cut",
+              days: [
+                {
+                  date: "2026-11-19",
+                  label: "Thu, Nov 19",
+                  slots: [
+                    { start: "2026-11-19T12:00", label: "12:00 PM" },
+                    { start: "2026-11-19T14:30", label: "2:30 PM" },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        body: {
+          reply: "You're booked! Ref #7KQ2XD.",
+          cards: [
+            {
+              type: "booking",
+              status: "booked",
+              service: "Clipper Cut",
+              when: "Thu, Nov 19 at 2:30 PM",
+              reference: "7KQ2XD",
+            },
+          ],
+        },
+      },
+    );
+    await renderChat();
+    await type("clipper cut thursday?");
+
+    const times = await screen.findByLabelText("Open times for Clipper Cut");
+    expect(within(times).getByText("Thu, Nov 19")).toBeInTheDocument();
+    await userEvent.click(within(times).getByRole("button", { name: "Thu, Nov 19 at 2:30 PM" }));
+
+    expect(await screen.findByText("Thu, Nov 19 at 2:30 PM")).toBeInTheDocument();
+    expect(screen.getByText("#7KQ2XD")).toBeInTheDocument();
+    expect(sentBodies(fetchMock).at(-1)).toMatchObject({ message: "Thu, Nov 19 at 2:30 PM, please" });
+    // Only the latest reply's card is live.
+    expect(within(times).getByRole("button", { name: "Thu, Nov 19 at 12:00 PM" })).toBeDisabled();
   });
 
   it("sends a quick reply when tapped", async () => {

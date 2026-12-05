@@ -7,7 +7,7 @@ from strands import Agent
 from strands.models import Model
 
 from agent_service.agents.tools import ChatSession, build_tools, texting_backend
-from agent_service.chat_session import AgentFactory, ChatState
+from agent_service.chat_session import AgentFactory, ChatContext
 from agent_service.settings import Settings
 from agent_service.square.backend import BookingBackend
 
@@ -27,9 +27,9 @@ Rules:
 - Before booking, repeat the service, day and time and get a clear yes from the client.
 - To book you need the client's phone number, plus a first name if they're new.
 {texting_rules}- After booking, give the client their booking reference (like #7KQ2XD).
-{manage_rules}- To reschedule, find open times for the same service, offer a few, and get a \
-clear yes before calling reschedule_booking. Before cancelling, say which booking and get a \
-clear yes.
+{manage_rules}{card_rules}- To reschedule, find open times for the same service, offer a \
+few, and get a clear yes before calling reschedule_booking. Before cancelling, say which \
+booking and get a clear yes.
 - If a tool returns an error, explain it simply and offer a next step.
 - For anything you can't handle (special requests, pricing questions beyond the menu, \
 complaints, times outside open hours), say you'll check with the barber and get back to them.
@@ -50,8 +50,21 @@ TEXTING_RULES = (
 )
 
 
+# Web chat shows tool results as cards (agents/cards.py), so the reply stays short.
+CARD_RULES = (
+    "- The client sees the services, open times and booking confirmations your tools return "
+    "as cards under your message, and can tap a time. Don't list them again: write a line "
+    "or two (say, suggest two or three good times) and let the card show the rest. Keep the "
+    "booking reference in your reply.\n"
+)
+
+
 def build_prompt(
-    settings: Settings, now: datetime, client_phone: str | None = None, codes: bool = False
+    settings: Settings,
+    now: datetime,
+    client_phone: str | None = None,
+    codes: bool = False,
+    cards: bool = False,
 ) -> str:
     local = now.astimezone(settings.tz)
     client_context = (
@@ -75,6 +88,7 @@ def build_prompt(
         client_context=client_context,
         manage_rules=manage_rules,
         texting_rules=TEXTING_RULES.format(business_name=settings.business_name) if codes else "",
+        card_rules=CARD_RULES if cards else "",
     )
 
 
@@ -95,7 +109,7 @@ def create_front_desk_agent(
         model=model,
         messages=messages or [],
         tools=build_tools(backend, clock=now, verified_phone=client_phone, session=session),
-        system_prompt=build_prompt(settings, now(), client_phone, codes),
+        system_prompt=build_prompt(settings, now(), client_phone, codes, cards=session is not None),
         callback_handler=None,
     )
 
@@ -109,14 +123,14 @@ def front_desk_factory(
 ) -> AgentFactory:
     """Web chat: a fresh agent per message, from the turns and state the browser sent."""
 
-    def factory(messages: list[dict], state: ChatState) -> Agent:
+    def factory(messages: list[dict], context: ChatContext) -> Agent:
         return create_front_desk_agent(
             backend,
             settings,
             model,
             clock=clock,
             messages=messages,
-            session=ChatSession(state=state, key=key),
+            session=ChatSession(state=context.state, key=key, cards=context.cards),
         )
 
     return factory

@@ -67,4 +67,4 @@ def owner_factory(
     clock: Callable[[], datetime] | None = None,
 ) -> AgentFactory:
     """The admin chat, stateless like the clients' (see chat_session)."""
-    return lambda messages, _state: create_owner_agent(backend, settings, model, clock, messages)
+    return lambda messages, _context: create_owner_agent(backend, settings, model, clock, messages)

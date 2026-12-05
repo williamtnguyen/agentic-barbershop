@@ -83,7 +83,7 @@ def test_chat_endpoint_drives_a_real_agent(fake_square, clock, settings, scripte
         ]
     )
 
-    def factory(messages, state):
+    def factory(messages, context):
         return create_front_desk_agent(fake_square, settings, model, clock=clock, messages=messages)
 
     client = TestClient(create_app(factory))
