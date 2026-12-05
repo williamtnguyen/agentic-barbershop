@@ -12,12 +12,21 @@ def model():
     try:
         built = build_model(settings)
     except ValueError as error:
-        pytest.skip(str(error))
+        # Scenarios only run when asked for (-m scenario), so no model is a failure to
+        # see, not a quiet skip.
+        pytest.fail(f"can't reach the model: {error}", pytrace=False)
     if settings.model_provider == "bedrock":
         import boto3
 
-        if boto3.Session().get_credentials() is None:
-            pytest.skip("no AWS credentials for Bedrock")
+        # The same profile the app uses (AWS_PROFILE in .env), not just the default one.
+        session = boto3.Session(profile_name=settings.aws_profile or None)
+        if session.get_credentials() is None:
+            profile = settings.aws_profile or "default"
+            pytest.fail(
+                f"no AWS credentials for Bedrock (profile {profile}); "
+                "sign in with `aws sso login --sso-session shop --use-device-code`",
+                pytrace=False,
+            )
     return built
 
 
