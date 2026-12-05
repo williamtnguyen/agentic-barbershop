@@ -26,7 +26,13 @@ const CORNERS = ["M18 30 V18 H30", "M170 18 H182 V30", "M182 210 V222 H170", "M3
 
 export function FaceGuideArt() {
   return (
-    <svg viewBox="0 0 200 240" className="mx-auto h-28 w-auto overflow-visible text-foreground" aria-hidden>
+    // Scales with the screen's height (7rem on the smallest phones, up to 12rem), so it fills
+    // the space above the tips without pushing "Start camera" off an iPhone SE.
+    <svg
+      viewBox="0 0 200 240"
+      className="mx-auto h-[clamp(7rem,26svh,12rem)] w-auto overflow-visible text-foreground"
+      aria-hidden
+    >
       <defs>
         <linearGradient id="scan-line" x1="0" x2="1">
           <stop offset="0" stopColor="var(--o3)" stopOpacity="0" />
