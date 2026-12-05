@@ -111,6 +111,11 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
   /** Set once a code is texted: the client types it in to confirm the booking. */
   const [verify, setVerify] = useState<{ token: string; code: string } | null>(null);
   const [sendingCode, setSendingCode] = useState(false);
+  /** A wrong or expired code: shown under the code field, where the client is looking. */
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const codeRef = useRef<HTMLInputElement>(null);
+  const formErrorRef = useRef<HTMLDivElement>(null);
+  const codeStepRef = useRef<HTMLDivElement>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [booked, setBooked] = useState<BookingResult | null>(null);
@@ -159,6 +164,16 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
     setError(null);
   }
 
+  // An error by the button may be under the keyboard or below the fold: bring it into view.
+  useEffect(() => {
+    if (error) formErrorRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+  }, [error]);
+  // Likewise the code step, when it opens and when a code is wrong.
+  const codeStepOpen = verify !== null;
+  useEffect(() => {
+    if (codeStepOpen) codeStepRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+  }, [codeStepOpen, codeError]);
+
   const leadService = service ?? services?.[0];
   const leadOpening = openingsFailed ? undefined : openings && openings.find((o) => o.serviceId === leadService?.id);
 
@@ -174,10 +189,12 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
   async function sendCode() {
     setSendingCode(true);
     setError(null);
+    setCodeError(null);
     try {
       const sent = await sendBookingCode(form.phone);
       if (!sent.required || !sent.token) return void (await bookNow());
       setVerify({ token: sent.token, code: "" });
+      codeRef.current?.focus();
     } catch (err) {
       setError(messageOf(err));
     } finally {
@@ -205,9 +222,17 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
       setVerify(null);
     } catch (err) {
       if (err instanceof ApiError && err.status === 403) return void (await sendCode()); // texting just came on
+      if (err instanceof ApiError && err.status === 400 && verification) {
+        // Wrong or expired code: clear it and say so by the field.
+        setCodeError(messageOf(err));
+        setVerify({ token: verification.token, code: "" });
+        codeRef.current?.focus();
+        return;
+      }
+      // Anything else (say, this number's booking limit) starts the code step over.
+      setVerify(null);
       setError(messageOf(err));
       if (err instanceof ApiError && err.status === 409) {
-        setVerify(null);
         setTime(null);
         setReloadTimes((n) => n + 1);
         loadOpenings();
@@ -229,6 +254,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
     if (!verify) return;
     const code = value.replace(/\D/g, "").slice(0, 6);
     setVerify({ ...verify, code });
+    setCodeError(null);
     // A full code (typed, or offered by the keyboard from the text) books right away.
     if (code.length === 6 && !submitting) void bookNow({ token: verify.token, code });
   }
@@ -241,6 +267,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
     setStyle(null);
     setPhoneTouched(false);
     setVerify(null);
+    setCodeError(null);
     setError(null);
     loadOpenings();
   }
@@ -403,7 +430,8 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
         />
       )}
 
-      {error && <Notice>{error}</Notice>}
+      {/* With the details form open, errors show by its button instead, in view. */}
+      {error && !(service && day && time) && <Notice>{error}</Notice>}
 
       {service && day && time && (
         <div ref={detailsRef}>
@@ -444,7 +472,10 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
                   value={form.phone}
                   onChange={(e) => {
                     setForm({ ...form, phone: e.target.value });
-                    setVerify(null); // a code belongs to one number
+                    // A code belongs to one number: a new number starts over, errors and all.
+                    setVerify(null);
+                    setCodeError(null);
+                    setError(null);
                   }}
                   onBlur={() => form.phone && setPhoneTouched(true)}
                 />
@@ -495,21 +526,28 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
                 </span>
               </label>
               {verify && (
-                <div className="rise-in space-y-2">
+                <div ref={codeStepRef} className="rise-in space-y-2">
                   <Label htmlFor="code">Code from your texts</Label>
                   <Input
                     id="code"
+                    ref={codeRef}
                     autoFocus
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     maxLength={6}
-                    aria-describedby="code-hint"
+                    aria-invalid={!!codeError}
+                    aria-describedby={codeError ? "code-error code-hint" : "code-hint"}
                     value={verify.code}
                     onChange={(e) => enterCode(e.target.value)}
                     className="text-center font-mono text-lg tracking-[0.4em]"
                   />
+                  {codeError && (
+                    <p id="code-error" role="alert" className="text-xs text-destructive">
+                      {codeError}
+                    </p>
+                  )}
                   <p id="code-hint" className="text-xs text-muted-foreground">
-                    Sent to {form.phone}.{" "}
+                    Texted to {form.phone}.{" "}
                     <button
                       type="button"
                       onClick={sendCode}
@@ -519,6 +557,11 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
                       Send a new code
                     </button>
                   </p>
+                </div>
+              )}
+              {error && (
+                <div ref={formErrorRef}>
+                  <Notice>{error}</Notice>
                 </div>
               )}
               <Button
