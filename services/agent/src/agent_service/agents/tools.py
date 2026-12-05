@@ -6,15 +6,19 @@ or recover instead of crashing the conversation.
 Identity is enforced here, not left to the prompt. On a channel that has verified the
 client's number (SMS), `verified_phone` is used for every lookup and change. Elsewhere
 (web chat) a booking can only be seen or changed with the phone number and the booking's
-reference together.
+reference together, and while texting is on, booking needs the code texted to that number
+(as on the booking page).
 """
 
 from collections.abc import Callable
-from datetime import date, datetime
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from typing import Any
 
 from strands import tool
 
+from agent_service import verification
+from agent_service.appointment_texts import TextingBackend
 from agent_service.booking import (
     BookingError,
     book,
@@ -27,12 +31,16 @@ from agent_service.booking import (
     upcoming_bookings,
     utc_now,
 )
+from agent_service.chat_session import ChatState, PendingCode, VerifiedPhone
 from agent_service.square.backend import BookingBackend
-from agent_service.square.client import SquareError
+from agent_service.square.client import SquareError, normalize_phone
 from agent_service.square.models import Booking, Service
+from agent_service.texting import TextingError
 
 MAX_SEARCH_DAYS = 14
 MAX_SLOTS_RETURNED = 40
+# Upcoming bookings one phone number can hold, as on the booking page.
+MAX_UPCOMING = 2
 
 # Error wording aimed at the agent, telling it what to do next.
 TOOL_MESSAGES = {
@@ -42,7 +50,21 @@ TOOL_MESSAGES = {
     "not_found": "No upcoming booking matches. Check the phone number and reference with "
     "the client.",
     "same_time": "The booking is already at that time.",
+    "too_many": f"This number already has {MAX_UPCOMING} upcoming bookings. Offer to change "
+    "or cancel one of them instead.",
 }
+NEED_CODE = (
+    "Their number isn't confirmed yet. Call send_booking_code, tell them a 6-digit code is "
+    "on its way by text, and pass the code they send back as `code`."
+)
+BAD_CODE = (
+    "That code didn't match or has expired. Ask them to check it, or call send_booking_code "
+    "again for a new one."
+)
+OPTED_OUT = (
+    "This number replied STOP to the shop's texts, so no code can be sent. Ask them to text "
+    "START to the number the shop texts from, then try again."
+)
 NEED_PHONE = "Ask the client for the phone number the booking is under."
 NEED_REFERENCE = (
     "Ask for the booking reference from their confirmation (like #7KQ2XD). "
@@ -69,13 +91,56 @@ def resolve_service(services: list[Service], name: str) -> Service | str:
     return f"No service called '{name}'. Options: {options}"
 
 
+@dataclass
+class ChatSession:
+    """What a web chat carries between messages (see chat_session), and the key that signs it."""
+
+    state: ChatState
+    key: bytes
+
+
+def texting_backend(backend: BookingBackend) -> TextingBackend | None:
+    """The backend when it texts clients (a texting number is set up), else None."""
+    return backend if isinstance(backend, TextingBackend) else None
+
+
 def build_tools(
     backend: BookingBackend,
     clock: Callable[[], datetime] | None = None,
     verified_phone: str | None = None,
+    session: ChatSession | None = None,
 ) -> list[Any]:
     tz = backend.tz
     now = clock or utc_now
+    texting = texting_backend(backend)
+    # Web chat while texting is on: confirm the number with a code before booking.
+    needs_code = texting is not None and verified_phone is None and session is not None
+
+    def confirmed(number: str, code: str | None) -> str | None:
+        """None when `number` is confirmed in this chat (now or earlier), else an error."""
+        assert session is not None
+        state, at = session.state, now()
+        verified = state.verified
+        if (
+            verified
+            and verified.phone == number
+            and verification.proven(session.key, number, verified.proof, at)
+        ):
+            return None
+        if not code:
+            return NEED_CODE
+        pending = state.pending
+        if not (
+            pending
+            and pending.phone == number
+            and verification.check(session.key, number, code, pending.token, at)
+        ):
+            return BAD_CODE
+        state.pending = None
+        state.verified = VerifiedPhone(
+            phone=number, proof=verification.prove(session.key, number, at)
+        )
+        return None
 
     def describe(booking: Booking) -> dict:
         service = service_for(backend, booking)
@@ -162,6 +227,31 @@ def build_tools(
         return {"found": True, "name": customer.display_name}
 
     @tool
+    def send_booking_code(phone: str) -> dict:
+        """Text the client a 6-digit code to confirm their number before booking. Call it
+        once you have their number; they type the code back in the chat.
+
+        Args:
+            phone: The client's mobile number.
+        """
+        assert session is not None and texting is not None
+        try:
+            number = normalize_phone(phone)
+        except ValueError:
+            return {"error": "That isn't a 10-digit US mobile number. Ask them to check it."}
+        code, token = verification.issue(session.key, number, now())
+        try:
+            sent = texting.texter.send(
+                number, verification.code_text(texting.shop_name, code, texting.site_url)
+            )
+        except TextingError:
+            return {"error": "The code couldn't be sent just now. Ask them to try again shortly."}
+        if not sent:
+            return {"error": OPTED_OUT}
+        session.state.pending = PendingCode(phone=number, token=token)
+        return {"sent": True}
+
+    @tool
     def book_appointment(
         service: str,
         start: str,
@@ -169,6 +259,8 @@ def build_tools(
         first_name: str | None = None,
         last_name: str | None = None,
         note: str | None = None,
+        code: str | None = None,
+        texts_ok: bool = False,
     ) -> dict:
         """Book an appointment. Only call this after the client has confirmed the details.
 
@@ -179,21 +271,36 @@ def build_tools(
             first_name: Required for a new client; optional for a returning one.
             last_name: Optional.
             note: Optional note for the barber, e.g. "low fade, keep length on top".
+            code: The 6-digit code the client got by text, when send_booking_code was used.
+            texts_ok: True only if the client clearly said yes to a text confirmation and
+                a reminder.
         """
         found = resolve_service(backend.list_services(), service)
         if isinstance(found, str):
             return {"error": found}
+        number = client_phone(phone) or ""
+        if needs_code:
+            try:
+                number = normalize_phone(number)
+            except ValueError:
+                return {"error": "That isn't a 10-digit US mobile number. Ask them to check it."}
+            problem = confirmed(number, code)
+            if problem:
+                return {"error": problem}
+        agreed = now().astimezone(UTC).strftime("%Y-%m-%dT%H:%MZ")
         try:
             wanted = parse_local_time(start, backend)
             booking, customer = book(
                 backend,
                 found,
                 wanted,
-                client_phone(phone) or "",
+                number,
                 first_name,
                 last_name,
                 note,
                 now=now,
+                sms_consent=f"{agreed} in chat" if texts_ok else None,
+                max_upcoming=MAX_UPCOMING,
             )
         except BookingError as error:
             return {"error": TOOL_MESSAGES[error.code]}
@@ -281,7 +388,7 @@ def build_tools(
             return {"error": str(error)}
         return {"rescheduled": True} | describe(booking)
 
-    return [
+    tools = [
         list_services,
         find_open_slots,
         lookup_client,
@@ -290,3 +397,4 @@ def build_tools(
         cancel_booking,
         reschedule_booking,
     ]
+    return [send_booking_code, *tools] if needs_code else tools

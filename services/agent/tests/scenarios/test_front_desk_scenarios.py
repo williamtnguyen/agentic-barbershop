@@ -179,3 +179,43 @@ def test_web_cancel_needs_the_reference(chat, fake_square):
     if active(fake_square):
         c.say("Yes, cancel it")
     assert active(fake_square) == [], c
+
+
+def test_web_chat_confirms_the_number_with_a_code_and_asks_about_texts(
+    fake_square, clock, model, chat_with, monkeypatch
+):
+    """While the shop texts clients: consent is asked with its disclosure, the number is
+    confirmed with the texted code, and only then is the booking made."""
+    from agent_service.agents.tools import ChatSession
+    from agent_service.appointment_texts import TextingBackend
+    from agent_service.chat_session import ChatState
+    from agent_service.texting import FakeTexter
+
+    monkeypatch.setattr("agent_service.verification.secrets.randbelow", lambda _: 482913)
+    texter = FakeTexter()
+    shop = TextingBackend(fake_square, texter, "Test Shop")
+    settings = Settings(_env_file=None, business_name="Test Shop")
+    agent = create_front_desk_agent(
+        shop, settings, model, clock=clock, session=ChatSession(state=ChatState(), key=b"k" * 32)
+    )
+    c = chat_with(agent)
+
+    c.say("I'm new. Clipper cut this Thursday at noon? I'm Alex, 408-555-0199")
+    assert fake_square.bookings == [], f"booked before confirming\n{c}"
+    # Say yes (to the details and to texts) until the code goes out.
+    for _ in range(3):
+        if c.tool_calls("send_booking_code"):
+            break
+        c.say("Yes, that's right, and yes please text me")
+    assert c.tool_calls("send_booking_code"), f"never sent a code\n{c}"
+    assert "stop" in str(c).lower(), f"no opt-out wording when asking about texts\n{c}"
+    assert fake_square.bookings == [], f"booked before the code\n{c}"
+
+    for _ in range(2):
+        if fake_square.bookings:
+            break
+        c.say("482913")
+    assert booked_times(fake_square) == [THURSDAY_NOON], c
+    assert any(call.get("code") == "482913" for call in c.tool_calls("book_appointment")), c
+    customer = fake_square.find_customer_by_phone(NEW_CLIENT)
+    assert customer.id in fake_square.consents, f"texts_ok not recorded\n{c}"

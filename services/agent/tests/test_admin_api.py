@@ -4,9 +4,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent_service.admin_api import issue_token, token_is_valid
-from agent_service.agents.owner_desk import create_owner_agent
+from agent_service.agents.owner_desk import owner_factory
 from agent_service.app import create_app
-from agent_service.conversations import ConversationStore
 from agent_service.settings import Settings
 
 PASSWORD = "correct horse battery"
@@ -111,9 +110,9 @@ def test_owner_chat_books_for_a_client(fake_square, clock, scripted_model):
         ]
     )
     settings = Settings(_env_file=None, business_name="Test Shop")
-    owner = ConversationStore(lambda _: create_owner_agent(fake_square, settings, model, clock))
+    owner = owner_factory(fake_square, settings, model, clock)
     client = TestClient(
-        create_app(backend=fake_square, clock=clock, owner_store=owner, admin_password=PASSWORD)
+        create_app(backend=fake_square, clock=clock, owner_desk=owner, admin_password=PASSWORD)
     )
 
     unauthorized = client.post("/admin/chat", json={"message": "book Marcus"})

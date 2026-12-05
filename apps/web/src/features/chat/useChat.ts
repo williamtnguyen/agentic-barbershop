@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 
-import { type ChatReply, ChatError, sendChat, type Suggestion, type Turn } from "@/lib/api";
+import { type ChatReply, ChatError, type ChatState, sendChat, type Suggestion, type Turn } from "@/lib/api";
 
 export interface Message {
   id: number;
@@ -9,10 +9,10 @@ export interface Message {
   at: Date;
 }
 
-export const GREETING =
-  "Hey! I can book you in or answer questions about cuts, prices and hours. What do you need?";
+export const GREETING = "Hey! I can book you in or answer questions about cuts, prices and hours. What do you need?";
 
-type Send = (message: string, conversationId?: string) => Promise<ChatReply>;
+/** Sends a message with the turns before it and the last state (the server keeps none). */
+type Send = (message: string, history: Turn[], state?: ChatState) => Promise<ChatReply>;
 type Suggest = (turns: Turn[]) => Promise<Suggestion[]>;
 
 /**
@@ -32,7 +32,7 @@ export function useChat({
   const history = useRef<Message[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const conversationId = useRef<string | undefined>(undefined);
+  const chatState = useRef<ChatState | undefined>(undefined);
   const nextId = useRef(1);
   const lastFailed = useRef<string | null>(null);
   // Bumped on reset, so a reply to an abandoned conversation is ignored.
@@ -49,9 +49,11 @@ export function useChat({
     setError(null);
     setSuggestions([]);
     try {
-      const { conversationId: id, reply } = await sendMessage(text, conversationId.current);
+      // Everything before this message (it's always the last turn, on retry too).
+      const before = history.current.slice(0, -1).map((m): Turn => ({ who: m.from, text: m.text }));
+      const { reply, state } = await sendMessage(text, before, chatState.current);
       if (gen !== generation.current) return;
-      conversationId.current = id;
+      chatState.current = state;
       lastFailed.current = null;
       add({ id: nextId.current++, from: "desk", text: reply, at: new Date() });
       if (suggest) {
@@ -88,7 +90,7 @@ export function useChat({
 
   const reset = useCallback(() => {
     generation.current += 1;
-    conversationId.current = undefined;
+    chatState.current = undefined;
     lastFailed.current = null;
     history.current = [];
     setPending(false);

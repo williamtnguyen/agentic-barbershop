@@ -1,20 +1,38 @@
 import { config } from "@/config";
 
+/**
+ * What the server hands back with each reply (a code texted to confirm a number, say), to
+ * send with the next message. Opaque here: the chat is stateless on the server.
+ */
+export type ChatState = Record<string, unknown>;
+
 export interface ChatReply {
-  conversationId: string;
   reply: string;
+  state?: ChatState;
 }
 
 export class ChatError extends Error {}
 
-/** Send one message to the front desk. Pass the conversationId from the previous reply. */
-export async function sendChat(message: string, conversationId?: string): Promise<ChatReply> {
+/** The request body: the new message, the conversation before it, and the last state. */
+function chatBody(message: string, history: Turn[], state?: ChatState) {
+  return JSON.stringify({
+    message,
+    ...(history.length ? { history } : {}),
+    ...(state ? { state } : {}),
+  });
+}
+
+/**
+ * Send one message to the front desk, with the conversation before it (oldest first) and
+ * the state from the previous reply.
+ */
+export async function sendChat(message: string, history: Turn[] = [], state?: ChatState): Promise<ChatReply> {
   let response: Response;
   try {
     response = await fetch(`${config.apiBaseUrl}/chat`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(conversationId ? { message, conversation_id: conversationId } : { message }),
+      body: chatBody(message, history, state),
     });
   } catch {
     throw new ChatError("Couldn't reach the front desk. Check your connection and try again.");
@@ -28,7 +46,7 @@ export async function sendChat(message: string, conversationId?: string): Promis
         : "The front desk didn't answer. Try again in a moment.",
     );
   }
-  return { conversationId: body.conversation_id, reply: body.reply };
+  return { reply: body.reply, state: body.state };
 }
 
 export interface Turn {
@@ -298,13 +316,13 @@ export async function getSchedule(token: string, start: string, days = 1): Promi
 }
 
 /** Talk to the owner's assistant. A 401 means the session ended (status kept on the error). */
-export async function sendAdminChat(token: string, message: string, conversationId?: string): Promise<ChatReply> {
-  const body = await request<{ conversation_id: string; reply: string }>("/admin/chat", {
+export async function sendAdminChat(token: string, message: string, history: Turn[] = []): Promise<ChatReply> {
+  const body = await request<{ reply: string }>("/admin/chat", {
     method: "POST",
     headers: { "content-type": "application/json", ...bearer(token) },
-    body: JSON.stringify(conversationId ? { message, conversation_id: conversationId } : { message }),
+    body: chatBody(message, history),
   });
-  return { conversationId: body.conversation_id, reply: body.reply };
+  return { reply: body.reply };
 }
 
 // --- Consultation ------------------------------------------------------------------

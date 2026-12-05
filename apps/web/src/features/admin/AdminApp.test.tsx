@@ -107,7 +107,7 @@ describe("AdminApp", () => {
     const fetchMock = mockApi({
       "/admin/session": session,
       "/admin/schedule": () => ({ body: { days: [{ date: "x", bookings: [] }] } }),
-      "/admin/chat": () => ({ body: { conversation_id: "c1", reply: "Booked Marcus, Sat 10 AM, #ABC123." } }),
+      "/admin/chat": () => ({ body: { reply: "Booked Marcus, Sat 10 AM, #ABC123." } }),
     });
     render(<AdminApp />);
     const user = await signIn();

@@ -187,7 +187,7 @@ merge to main
 - **Beta** uses the Square sandbox (and an SMS simulator number, which can't text real phones; [TEXTING.md](TEXTING.md)).
   **Prod** uses the real Square account.
 - **Rollback**: revert the PR; the pipeline redeploys.
-- **Cost**: idle beta is cents a month (Lambda, DynamoDB on demand and S3 charge for use,
+- **Cost**: idle beta is cents a month (Lambda and S3 charge for use,
   plus $0.50 per hosted zone). Prod is the same plus Bedrock per conversation.
 
 The pipeline lands in its own PR. The first deploy is by hand, with exact commands in
