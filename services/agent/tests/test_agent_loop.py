@@ -7,7 +7,6 @@ from fastapi.testclient import TestClient
 
 from agent_service.agents.front_desk import create_front_desk_agent
 from agent_service.app import create_app
-from agent_service.conversations import ConversationStore
 from agent_service.settings import Settings
 
 PHONE = "+14085550123"
@@ -84,12 +83,10 @@ def test_chat_endpoint_drives_a_real_agent(fake_square, clock, settings, scripte
         ]
     )
 
-    def factory(phone):
-        return create_front_desk_agent(
-            fake_square, settings, model, client_phone=phone, clock=clock
-        )
+    def factory(messages, state):
+        return create_front_desk_agent(fake_square, settings, model, clock=clock, messages=messages)
 
-    client = TestClient(create_app(ConversationStore(factory)))
+    client = TestClient(create_app(factory))
     response = client.post("/chat", json={"message": "prices?"})
 
     assert response.status_code == 200

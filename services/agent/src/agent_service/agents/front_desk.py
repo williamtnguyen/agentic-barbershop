@@ -6,7 +6,8 @@ from datetime import UTC, datetime
 from strands import Agent
 from strands.models import Model
 
-from agent_service.agents.tools import build_tools
+from agent_service.agents.tools import ChatSession, build_tools, texting_backend
+from agent_service.chat_session import AgentFactory, ChatState
 from agent_service.settings import Settings
 from agent_service.square.backend import BookingBackend
 
@@ -25,9 +26,9 @@ Rules:
 - Turn relative dates ("this Saturday", "tomorrow afternoon") into dates using today's date.
 - Before booking, repeat the service, day and time and get a clear yes from the client.
 - To book you need the client's phone number, plus a first name if they're new.
-- After booking, give the client their booking reference (like #7KQ2XD).
-{manage_rules}- To reschedule, find open times for the same service, offer a few, and get a clear \
-yes before calling reschedule_booking. Before cancelling, say which booking and get a \
+{texting_rules}- After booking, give the client their booking reference (like #7KQ2XD).
+{manage_rules}- To reschedule, find open times for the same service, offer a few, and get a \
+clear yes before calling reschedule_booking. Before cancelling, say which booking and get a \
 clear yes.
 - If a tool returns an error, explain it simply and offer a next step.
 - For anything you can't handle (special requests, pricing questions beyond the menu, \
@@ -35,7 +36,23 @@ complaints, times outside open hours), say you'll check with the barber and get 
 """
 
 
-def build_prompt(settings: Settings, now: datetime, client_phone: str | None = None) -> str:
+# Web chat while the shop texts clients: the same consent and number check as the
+# booking page. The consent wording carries what texting rules require.
+TEXTING_RULES = (
+    '- When you repeat the details before booking, also ask: "Want a text confirmation '
+    "and a reminder the day before from {business_name}? Msg & data rates may apply; reply "
+    "STOP to opt out.\" Pass texts_ok=true only if they clearly say yes. Booking doesn't "
+    "depend on it.\n"
+    "- Once you have their number, call send_booking_code and tell them a 6-digit code is "
+    "on its way by text. Pass the code they send back as `code` to book_appointment. Never "
+    "guess, make up or reuse a code; if one doesn't match, let them retry or send a new "
+    "one.\n"
+)
+
+
+def build_prompt(
+    settings: Settings, now: datetime, client_phone: str | None = None, codes: bool = False
+) -> str:
     local = now.astimezone(settings.tz)
     client_context = (
         f"The client is texting from {client_phone}. Use it for lookups and bookings; "
@@ -57,6 +74,7 @@ def build_prompt(settings: Settings, now: datetime, client_phone: str | None = N
         timezone=settings.business_timezone,
         client_context=client_context,
         manage_rules=manage_rules,
+        texting_rules=TEXTING_RULES.format(business_name=settings.business_name) if codes else "",
     )
 
 
@@ -66,11 +84,39 @@ def create_front_desk_agent(
     model: Model,
     client_phone: str | None = None,
     clock: Callable[[], datetime] | None = None,
+    messages: list[dict] | None = None,
+    session: ChatSession | None = None,
 ) -> Agent:
+    """An agent for one conversation. `messages` are the earlier turns (web chat sends them
+    with every message); `session` carries the web chat's state between messages."""
     now = clock or (lambda: datetime.now(UTC))
+    codes = texting_backend(backend) is not None and client_phone is None and session is not None
     return Agent(
         model=model,
-        tools=build_tools(backend, clock=now, verified_phone=client_phone),
-        system_prompt=build_prompt(settings, now(), client_phone),
+        messages=messages or [],
+        tools=build_tools(backend, clock=now, verified_phone=client_phone, session=session),
+        system_prompt=build_prompt(settings, now(), client_phone, codes),
         callback_handler=None,
     )
+
+
+def front_desk_factory(
+    backend: BookingBackend,
+    settings: Settings,
+    model: Model,
+    key: bytes,
+    clock: Callable[[], datetime] | None = None,
+) -> AgentFactory:
+    """Web chat: a fresh agent per message, from the turns and state the browser sent."""
+
+    def factory(messages: list[dict], state: ChatState) -> Agent:
+        return create_front_desk_agent(
+            backend,
+            settings,
+            model,
+            clock=clock,
+            messages=messages,
+            session=ChatSession(state=state, key=key),
+        )
+
+    return factory

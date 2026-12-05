@@ -64,10 +64,10 @@ describe("Chat tab", () => {
     expect(sentBodies(fetchMock)).toEqual([]);
   });
 
-  it("sends messages and keeps the same conversation", async () => {
+  it("sends each message with the conversation before it and the last state", async () => {
     const fetchMock = mockApi(
-      { body: { conversation_id: "c1", reply: "Saturday I have 10:00 or 11:30." } },
-      { body: { conversation_id: "c1", reply: "Booked for 11:30." } },
+      { body: { reply: "Saturday I have 10:00 or 11:30.", state: { pending: null, verified: null } } },
+      { body: { reply: "Booked for 11:30.", state: { pending: null, verified: null } } },
     );
     await renderChat();
 
@@ -81,12 +81,19 @@ describe("Chat tab", () => {
     expect(fetchMock.mock.calls.map(([url]) => url)).toContain("/api/chat");
     expect(sentBodies(fetchMock)).toEqual([
       { message: "any openings saturday?" },
-      { message: "11:30", conversation_id: "c1" },
+      {
+        message: "11:30",
+        history: [
+          { who: "client", text: "any openings saturday?" },
+          { who: "desk", text: "Saturday I have 10:00 or 11:30." },
+        ],
+        state: { pending: null, verified: null },
+      },
     ]);
   });
 
   it("sends a quick reply when tapped", async () => {
-    const fetchMock = mockApi({ body: { conversation_id: "c1", reply: "Full Service, Clipper Cut, Beard Trim." } });
+    const fetchMock = mockApi({ body: { reply: "Full Service, Clipper Cut, Beard Trim." } });
     await renderChat();
 
     await userEvent.setup().click(screen.getByRole("button", { name: "What do you offer?" }));
@@ -97,7 +104,7 @@ describe("Chat tab", () => {
 
   it("shows a connection error and retries the same message", async () => {
     const fetchMock = mockApi(new TypeError("network down"), {
-      body: { conversation_id: "c1", reply: "Hey! What can I do for you?" },
+      body: { reply: "Hey! What can I do for you?" },
     });
     await renderChat();
 
@@ -126,7 +133,7 @@ describe("Chat tab composer and new chat", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("sends on Enter and adds a line on Shift+Enter", async () => {
-    const fetchMock = mockApi({ body: { conversation_id: "c1", reply: "Got it." } });
+    const fetchMock = mockApi({ body: { reply: "Got it." } });
     await renderChat();
     const user = userEvent.setup();
     const box = screen.getByLabelText("Message");
@@ -142,10 +149,7 @@ describe("Chat tab composer and new chat", () => {
   });
 
   it("starts a fresh conversation with New chat", async () => {
-    const fetchMock = mockApi(
-      { body: { conversation_id: "c1", reply: "Sure, which day?" } },
-      { body: { conversation_id: "c2", reply: "Hey again!" } },
-    );
+    const fetchMock = mockApi({ body: { reply: "Sure, which day?" } }, { body: { reply: "Hey again!" } });
     await renderChat();
     const user = userEvent.setup();
     expect(screen.getByRole("button", { name: "New chat" })).toBeDisabled();
@@ -202,7 +206,7 @@ describe("Chat tab composer and new chat", () => {
         );
       }
       if (url.endsWith("/chat")) {
-        return new Response(JSON.stringify({ conversation_id: "c1", reply: "Thursday has 12:00 and 2:30 PM." }));
+        return new Response(JSON.stringify({ reply: "Thursday has 12:00 and 2:30 PM." }));
       }
       return new Response("[]");
     });
@@ -239,7 +243,7 @@ describe("Chat tab composer and new chat", () => {
           await new Promise<void>((resolve) => (release = resolve));
           return new Response(JSON.stringify({ suggestions: [{ text: "Old idea" }] }));
         }
-        if (url.endsWith("/chat")) return new Response(JSON.stringify({ conversation_id: "c1", reply: "Sure." }));
+        if (url.endsWith("/chat")) return new Response(JSON.stringify({ reply: "Sure." }));
         return new Response("[]");
       }),
     );
@@ -260,7 +264,7 @@ describe("Chat tab composer and new chat", () => {
         if (url.endsWith("/chat/suggestions")) {
           return new Response(JSON.stringify({ suggestions: [{ text: "See open times", action: "book" }] }));
         }
-        if (url.endsWith("/chat")) return new Response(JSON.stringify({ conversation_id: "c1", reply: "Sure." }));
+        if (url.endsWith("/chat")) return new Response(JSON.stringify({ reply: "Sure." }));
         return new Response("[]");
       }),
     );

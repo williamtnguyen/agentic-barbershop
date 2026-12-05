@@ -7,6 +7,7 @@ from strands import Agent
 from strands.models import Model
 
 from agent_service.agents.owner_tools import build_owner_tools
+from agent_service.chat_session import AgentFactory
 from agent_service.settings import Settings
 from agent_service.square.backend import BookingBackend
 
@@ -47,11 +48,23 @@ def create_owner_agent(
     settings: Settings,
     model: Model,
     clock: Callable[[], datetime] | None = None,
+    messages: list[dict] | None = None,
 ) -> Agent:
     now = clock or (lambda: datetime.now(UTC))
     return Agent(
         model=model,
+        messages=messages or [],
         tools=build_owner_tools(backend, clock=now),
         system_prompt=build_owner_prompt(settings, now()),
         callback_handler=None,
     )
+
+
+def owner_factory(
+    backend: BookingBackend,
+    settings: Settings,
+    model: Model,
+    clock: Callable[[], datetime] | None = None,
+) -> AgentFactory:
+    """The admin chat, stateless like the clients' (see chat_session)."""
+    return lambda messages, _state: create_owner_agent(backend, settings, model, clock, messages)

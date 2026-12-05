@@ -1,24 +1,21 @@
 """HTTP entry point for the agent service."""
 
 import logging
-from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field, field_validator
 from strands.models import Model
 
 from agent_service import __version__
 from agent_service.admin_api import router as admin_router
+from agent_service.agents.front_desk import front_desk_factory
+from agent_service.agents.owner_desk import owner_factory
 from agent_service.agents.suggestions import MAX_TURNS, Suggestion, Turn, suggest_replies
 from agent_service.booking import Clock, utc_now
 from agent_service.booking_api import router as booking_router
+from agent_service.chat_session import AgentFactory, ChatState, ChatTurn, run_chat
 from agent_service.consult_api import router as consult_router
-from agent_service.conversations import (
-    ConversationStore,
-    build_conversation_store,
-    build_owner_store,
-)
 from agent_service.settings import get_settings
 from agent_service.square.backend import BookingBackend
 from agent_service.verification import verification_key
@@ -27,9 +24,16 @@ from agent_service.wiring import build_backend, build_model
 logger = logging.getLogger(__name__)
 
 
+# The browser may send more history than the agent uses (chat_session.MAX_HISTORY).
+MAX_HISTORY_SENT = 60
+
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
-    conversation_id: str | None = Field(default=None, min_length=1, max_length=100)
+    # The conversation before this message, oldest first, and the state from the last
+    # reply. Chat is stateless on the server (see chat_session).
+    history: list[ChatTurn] = Field(default_factory=list, max_length=MAX_HISTORY_SENT)
+    state: ChatState | None = None
     # No phone number here: anyone can call this endpoint, so a number they type isn't
     # proof of who they are. Channels that verify the sender (SMS) pass it internally.
 
@@ -42,8 +46,8 @@ class ChatRequest(BaseModel):
 
 
 class ChatResponse(BaseModel):
-    conversation_id: str
     reply: str
+    state: ChatState  # send back with the next message
 
 
 class SuggestionsRequest(BaseModel):
@@ -55,10 +59,10 @@ class SuggestionsResponse(BaseModel):
 
 
 def create_app(
-    store: ConversationStore | None = None,
+    front_desk: AgentFactory | None = None,
     backend: BookingBackend | None = None,
     clock: Clock = utc_now,
-    owner_store: ConversationStore | None = None,
+    owner_desk: AgentFactory | None = None,
     admin_password: str | None = None,
     consult_model: Model | None = None,
     suggestions_model: Model | None = None,
@@ -70,7 +74,6 @@ def create_app(
     either place are visible to both (this matters for the in-memory practice shop).
     """
     app = FastAPI(title="agentic-barbershop agent service", version=__version__)
-    app.state.store = store
     app.state.backend = backend
     app.state.clock = clock
 
@@ -105,22 +108,32 @@ def create_app(
 
     app.state.suggestions_model = suggestions_model
 
-    def get_owner_store() -> ConversationStore:
-        if owner_store is not None:
-            return owner_store
-        if getattr(app.state, "owner_store", None) is None:
-            app.state.owner_store = build_owner_store(get_settings(), get_backend())
-        return app.state.owner_store
+    def get_chat_model() -> Model:
+        if app.state.chat_model is None:
+            app.state.chat_model = build_model(get_settings())
+        return app.state.chat_model
 
-    app.state.get_owner_store = get_owner_store
+    app.state.chat_model = None
+
+    def get_owner_desk() -> AgentFactory:
+        if app.state.owner_desk is None:
+            app.state.owner_desk = owner_factory(get_backend(), get_settings(), get_chat_model())
+        return app.state.owner_desk
+
+    app.state.owner_desk = owner_desk
+    app.state.get_owner_desk = get_owner_desk
     app.state.get_admin_password = lambda: (
         admin_password if admin_password is not None else get_settings().admin_password
     )
 
-    def get_store(request: Request) -> ConversationStore:
-        if request.app.state.store is None:
-            request.app.state.store = build_conversation_store(get_settings(), get_backend())
-        return request.app.state.store
+    def get_front_desk() -> AgentFactory:
+        if app.state.front_desk is None:
+            app.state.front_desk = front_desk_factory(
+                get_backend(), get_settings(), get_chat_model(), get_verification_key()
+            )
+        return app.state.front_desk
+
+    app.state.front_desk = front_desk
 
     app.include_router(booking_router)
     app.include_router(admin_router)
@@ -136,17 +149,13 @@ def create_app(
         return {"status": "ok", "version": __version__}
 
     @app.post("/chat")
-    async def chat(
-        body: ChatRequest, store: Annotated[ConversationStore, Depends(get_store)]
-    ) -> ChatResponse:
+    async def chat(body: ChatRequest) -> ChatResponse:
         try:
-            conversation_id, reply = await store.send(
-                body.message, conversation_id=body.conversation_id
-            )
+            reply, state = await run_chat(get_front_desk(), body.message, body.history, body.state)
         except Exception as error:
             logger.exception("chat failed")
             raise HTTPException(502, "The assistant couldn't respond. Try again.") from error
-        return ChatResponse(conversation_id=conversation_id, reply=reply)
+        return ChatResponse(reply=reply, state=state)
 
     @app.post("/chat/suggestions")
     def chat_suggestions(body: SuggestionsRequest) -> SuggestionsResponse:

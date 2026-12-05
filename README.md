@@ -87,7 +87,7 @@ Each line is roughly one small PR.
 **Deploy**
 - [x] Infra: Lambda + HTTP API + Parameter Store + S3/CloudFront (CDK), beta and prod accounts
 - [ ] Deploy pipeline: merge → beta → integration tests → approve → prod (GitHub Actions)
-- [ ] Conversations kept across restarts (DynamoDB)
+- [x] Stateless chat: the browser sends the recent turns with each message, so any server (or Lambda) can answer; no database
 - [ ] Square webhook endpoint with signature verification
 
 **Texting**
@@ -95,7 +95,8 @@ Each line is roughly one small PR.
 - [x] Texting on AWS End User Messaging: sender, replies forwarded to the barber, setup guide ([docs/TEXTING.md](docs/TEXTING.md)); the number is requested and registered by hand
 - [x] Appointment texts to clients who opted in: confirmations when booked, moved or cancelled, and day-before reminders read from Square
 - [x] A texted one-time code confirms the number before an online booking (while texting is on); at most 2 upcoming bookings per number
-- [ ] Text consent and the booking code in chat; custom-time requests at 1.5×; payment links for unpaid cuts
+- [x] Text consent and the booking code in chat, with the same 2-booking limit
+- [ ] Custom-time requests at 1.5×; payment links for unpaid cuts
 - [ ] Barber approval and takeover by text
 - [ ] Notifications from Square webhooks, rebooking nudges, waitlist
 - [ ] Running-late check-ins: confirm timing with the barber mid-cut, warn the next client

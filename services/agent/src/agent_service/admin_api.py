@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from agent_service.booking import service_for, shop_bookings
 from agent_service.booking_api import SQUARE_DOWN, Backend
-from agent_service.conversations import ConversationStore
+from agent_service.chat_session import ChatTurn, run_chat
 from agent_service.square.client import SquareError
 
 logger = logging.getLogger(__name__)
@@ -140,7 +140,8 @@ def schedule(
 
 class AdminChat(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
-    conversation_id: str | None = Field(default=None, min_length=1, max_length=100)
+    # The conversation before this message, oldest first (chat is stateless; chat_session).
+    history: list[ChatTurn] = Field(default_factory=list, max_length=60)
 
     @field_validator("message")
     @classmethod
@@ -151,21 +152,16 @@ class AdminChat(BaseModel):
 
 
 class AdminReply(BaseModel):
-    conversation_id: str
     reply: str
 
 
-def get_owner_store(request: Request) -> ConversationStore:
-    return request.app.state.get_owner_store()
-
-
 @router.post("/chat", dependencies=[Admin])
-async def chat(
-    body: AdminChat, store: Annotated[ConversationStore, Depends(get_owner_store)]
-) -> AdminReply:
+async def chat(body: AdminChat, request: Request) -> AdminReply:
     try:
-        conversation_id, reply = await store.send(body.message, body.conversation_id)
+        reply, _ = await run_chat(
+            request.app.state.get_owner_desk(), body.message, body.history, None
+        )
     except Exception as error:
         logger.exception("owner chat failed")
         raise HTTPException(502, "The assistant couldn't respond. Try again.") from error
-    return AdminReply(conversation_id=conversation_id, reply=reply)
+    return AdminReply(reply=reply)

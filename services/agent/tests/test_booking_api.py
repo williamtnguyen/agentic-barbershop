@@ -4,7 +4,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent_service.app import create_app
-from agent_service.conversations import ConversationStore
 from agent_service.square import SquareError
 
 BOOKING = {
@@ -181,11 +180,12 @@ def test_square_failure_returns_502(clock):
 def test_calendar_and_chat_share_one_backend(fake_square, clock, monkeypatch):
     seen = {}
 
-    def fake_store(settings, backend):
+    def fake_factory(backend, settings, model, key):
         seen["backend"] = backend
-        return ConversationStore(lambda phone: None)
+        return lambda messages, state: None
 
-    monkeypatch.setattr("agent_service.app.build_conversation_store", fake_store)
+    monkeypatch.setattr("agent_service.app.front_desk_factory", fake_factory)
+    monkeypatch.setattr("agent_service.app.build_model", lambda *_: None)
     TestClient(create_app(backend=fake_square, clock=clock)).post("/chat", json={"message": "hi"})
 
     assert seen["backend"] is fake_square

@@ -77,9 +77,9 @@ function Signed({ session, onSignOut }: { session: AdminSession; onSignOut: (exp
 
   const chat = useChat({
     greetingText: OWNER_GREETING,
-    send: async (message, conversationId) => {
+    send: async (message, history) => {
       try {
-        return await sendAdminChat(session.token, message, conversationId);
+        return await sendAdminChat(session.token, message, history);
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) signedOut();
         throw new ChatError(messageOf(err));

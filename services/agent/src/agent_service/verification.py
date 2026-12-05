@@ -59,3 +59,18 @@ def code_text(shop: str, code: str, site_url: str = "") -> str:
     body = f"{shop}: {code} is your code to confirm your booking. It expires in 10 minutes."
     host = urlparse(site_url).hostname if site_url else None
     return f"{body}\n\n@{host} #{code}" if host else body
+
+
+# Once a code checks out in chat, the number stays confirmed for the rest of the chat.
+PROOF_TTL = timedelta(minutes=30)
+
+
+def prove(key: bytes, phone: str, now: datetime) -> str:
+    """Signed proof that `phone` was just confirmed with a code."""
+    expires = int((now + PROOF_TTL).timestamp())
+    return f"{expires}.{_signature(key, phone, expires, 'confirmed')}"
+
+
+def proven(key: bytes, phone: str, proof: str, now: datetime) -> bool:
+    """Whether `proof` (from `prove`) is for `phone` and still fresh."""
+    return check(key, phone, "confirmed", proof, now)
