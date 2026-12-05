@@ -20,9 +20,11 @@ const NEXT = [
   { service_id: "SV_CLIPPER", start: "2026-11-19T12:00", label: "Tomorrow, 12:00 PM", openings_this_week: 0 },
 ];
 
-function mockApi(overrides: Partial<Record<"services" | "next" | "days" | "times" | "book", Handler>> = {}) {
+function mockApi(overrides: Partial<Record<"services" | "next" | "days" | "times" | "code" | "book", Handler>> = {}) {
   const routes: Record<string, Handler> = {
     services: () => ({ body: SERVICES }),
+    // Texting off by default: no code needed.
+    code: () => ({ body: { required: false, token: null } }),
     next: () => ({ body: NEXT }),
     days: () => ({ body: { days: ["2026-11-19", "2026-11-21"] } }),
     times: () => ({ body: { slots: SLOTS } }),
@@ -43,13 +45,15 @@ function mockApi(overrides: Partial<Record<"services" | "next" | "days" | "times
     const url = new URL(input, "http://test");
     const route = url.pathname.endsWith("/services")
       ? "services"
-      : url.pathname.endsWith("/availability/next")
-        ? "next"
-        : url.pathname.endsWith("/availability/days")
-          ? "days"
-          : url.pathname.endsWith("/availability")
-            ? "times"
-            : "book";
+      : url.pathname.endsWith("/bookings/code")
+        ? "code"
+        : url.pathname.endsWith("/availability/next")
+          ? "next"
+          : url.pathname.endsWith("/availability/days")
+            ? "days"
+            : url.pathname.endsWith("/availability")
+              ? "times"
+              : "book";
     const result = routes[route](url, init);
     if (result instanceof Error) throw result;
     return new Response(JSON.stringify(result.body), { status: result.status ?? 200 });
@@ -128,6 +132,45 @@ describe("BookPanel", () => {
 
     await screen.findByRole("heading", { name: "You're booked, Sam" });
     expect(JSON.parse(calls(fetchMock, "/bookings")[0][1]!.body as string).sms_consent).toBe(true);
+  });
+
+  it("confirms the number with a texted code while texting is on", async () => {
+    const fetchMock = mockApi({ code: () => ({ body: { required: true, token: "1700000000.sig" } }) });
+    render(<BookPanel />);
+    const user = await pickClipperThursdayNoon();
+    expect(screen.getByLabelText("Mobile number")).toHaveAccessibleDescription(/text a code to confirm/);
+
+    await user.type(screen.getByLabelText("First name"), "Sam");
+    await user.type(screen.getByLabelText("Mobile number"), "(408) 555-0123");
+    await user.click(screen.getByRole("button", { name: "Book Thursday, Nov 19 at 12:00 PM" }));
+
+    const code = await screen.findByLabelText("Code from your texts");
+    expect(code).toHaveAttribute("autocomplete", "one-time-code");
+    expect(calls(fetchMock, "/bookings")).toHaveLength(0);
+    await user.type(code, "123456"); // a full code books right away
+
+    await screen.findByRole("heading", { name: "You're booked, Sam" });
+    expect(JSON.parse(calls(fetchMock, "/bookings")[0][1]!.body as string).verification).toEqual({
+      code: "123456",
+      token: "1700000000.sig",
+    });
+  });
+
+  it("keeps the code step after a wrong code", async () => {
+    mockApi({
+      code: () => ({ body: { required: true, token: "t" } }),
+      book: () => ({ status: 400, body: { detail: "That code didn't match or has expired." } }),
+    });
+    render(<BookPanel />);
+    const user = await pickClipperThursdayNoon();
+    await user.type(screen.getByLabelText("First name"), "Sam");
+    await user.type(screen.getByLabelText("Mobile number"), "(408) 555-0123");
+    await user.click(screen.getByRole("button", { name: /Book Thursday/ }));
+    await user.type(await screen.findByLabelText("Code from your texts"), "000000");
+
+    expect(await screen.findByText("That code didn't match or has expired.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Code from your texts")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send a new code" })).toBeInTheDocument();
   });
 
   it("books a service, day and time", async () => {
