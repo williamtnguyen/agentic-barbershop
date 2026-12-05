@@ -105,6 +105,9 @@ class TextingBackend:
 
     def __init__(self, inner: BookingBackend, texter: Texter, shop_name: str, site_url: str = ""):
         self._inner = inner
+        self.texter = texter
+        self.shop_name = shop_name
+        self.site_url = site_url
         self.texts = AppointmentTexts(inner, texter, shop_name, site_url)
 
     def __getattr__(self, name: str):
