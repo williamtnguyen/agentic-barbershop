@@ -121,3 +121,80 @@ def test_no_cards_outside_web_chat(fake_square, settings, clock, scripted_model)
 def test_the_prompt_mentions_cards_only_for_web_chat(settings):
     assert "as cards under your message" in build_prompt(settings, NOW, cards=True)
     assert "cards" not in build_prompt(settings, NOW)
+
+
+# --- the owner's assistant ----------------------------------------------------
+
+
+def test_owner_schedule_and_booking_cards(fake_square, settings, clock, scripted_model):
+    from agent_service.agents.owner_desk import create_owner_agent
+
+    cards: list[dict] = []
+    model = scripted_model(
+        [
+            {
+                "tool": "book_for_client",
+                "input": {
+                    "service": "Beard Trim",
+                    "start": "2026-11-19T12:00",
+                    "phone": "4085550142",
+                    "first_name": "Marcus",
+                },
+            },
+            {"tool": "schedule", "input": {"start_date": "2026-11-19", "end_date": "2026-11-20"}},
+            {"text": "Booked, and that's Thursday."},
+        ]
+    )
+    agent = create_owner_agent(fake_square, settings, model, clock, cards=cards)
+    asyncio.run(agent.invoke_async("book marcus"))
+
+    booked, schedule = cards
+    assert booked["status"] == "booked" and booked["client"] == "Marcus"
+    assert schedule == {
+        "type": "schedule",
+        "days": [
+            {
+                "date": "2026-11-19",
+                "label": "Thu, Nov 19",
+                "bookings": [
+                    {
+                        "time": "12:00 PM",
+                        "client": "Marcus",
+                        "service": "Beard Trim",
+                        "reference": booked["reference"],
+                    }
+                ],
+            },
+            {"date": "2026-11-20", "label": "Fri, Nov 20", "bookings": []},
+        ],
+    }
+
+
+def test_the_admin_chat_reply_carries_the_cards(fake_square, settings, clock, scripted_model):
+    from agent_service.agents.owner_desk import owner_factory
+
+    model = scripted_model(
+        [{"tool": "schedule", "input": {"start_date": "2026-11-19"}}, {"text": "Quiet day."}]
+    )
+    app = create_app(
+        backend=fake_square,
+        clock=clock,
+        owner_desk=owner_factory(fake_square, settings, model, clock),
+        admin_password="correct horse battery",
+    )
+    client = TestClient(app)
+    token = client.post("/admin/session", json={"password": "correct horse battery"}).json()[
+        "token"
+    ]
+    body = client.post(
+        "/admin/chat", json={"message": "thursday?"}, headers={"authorization": f"Bearer {token}"}
+    ).json()
+    assert body["reply"] == "Quiet day."
+    assert [c["type"] for c in body["cards"]] == ["schedule"]
+
+
+def test_the_owner_prompt_mentions_cards_only_with_cards(settings):
+    from agent_service.agents.owner_desk import build_owner_prompt
+
+    assert "as cards under your message" in build_owner_prompt(settings, NOW, cards=True)
+    assert "one per line" in build_owner_prompt(settings, NOW)

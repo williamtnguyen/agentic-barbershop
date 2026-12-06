@@ -15,6 +15,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field, field_validator
 
+from agent_service.agents.cards import Card, latest_per_type
 from agent_service.booking import service_for, shop_bookings
 from agent_service.booking_api import SQUARE_DOWN, Backend
 from agent_service.chat_session import ChatTurn, run_chat
@@ -157,15 +158,17 @@ class AdminChat(BaseModel):
 
 class AdminReply(BaseModel):
     reply: str
+    # The schedule, open times or a booking, shown under the reply (agents/cards.py).
+    cards: list[Card] = Field(default_factory=list)
 
 
 @router.post("/chat", dependencies=[Admin])
 async def chat(body: AdminChat, request: Request) -> AdminReply:
     try:
-        reply, _ = await run_chat(
+        reply, context = await run_chat(
             request.app.state.get_owner_desk(), body.message, body.history, None
         )
     except Exception as error:
         logger.exception("owner chat failed")
         raise HTTPException(502, "The assistant couldn't respond. Try again.") from error
-    return AdminReply(reply=reply)
+    return AdminReply(reply=reply, cards=latest_per_type(context.cards))

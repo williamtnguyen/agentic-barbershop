@@ -112,9 +112,13 @@ def build_tools(
     clock: Callable[[], datetime] | None = None,
     verified_phone: str | None = None,
     session: ChatSession | None = None,
+    cards: list[dict] | None = None,
 ) -> list[Any]:
+    """The front desk's tools. Cards for the reply go to `cards`, or the web chat session's
+    (the owner's assistant passes its own list for the services and times it shares)."""
     tz = backend.tz
     now = clock or utc_now
+    card_sink = cards if cards is not None else (session.cards if session else None)
     texting = texting_backend(backend)
     # Web chat while texting is on: confirm the number with a code before booking.
     needs_code = texting is not None and verified_phone is None and session is not None
@@ -160,11 +164,11 @@ def build_tools(
 
     def show(card: dict) -> None:
         """Add a card under the reply (web chat only)."""
-        if session is not None:
-            session.cards.append(card)
+        if card_sink is not None:
+            card_sink.append(card)
 
     def show_booking(status: str, booking: Booking) -> None:
-        if session is None:
+        if card_sink is None:
             return
         service = service_for(backend, booking)
         show(

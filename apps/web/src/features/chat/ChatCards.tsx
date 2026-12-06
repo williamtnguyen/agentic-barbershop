@@ -18,6 +18,7 @@ export function ChatCards({ cards, onPick }: { cards: ChatCard[]; onPick?: (text
           {card.type === "services" && <Services card={card} onPick={onPick} />}
           {card.type === "times" && <Times card={card} onPick={onPick} />}
           {card.type === "booking" && <Booking card={card} />}
+          {card.type === "schedule" && <Schedule card={card} />}
         </div>
       ))}
     </div>
@@ -101,9 +102,39 @@ function Booking({ card }: { card: Extract<ChatCard, { type: "booking" }> }) {
         >
           {card.when}
         </p>
-        <p className="mt-0.5 text-sm text-muted-foreground">{card.service}</p>
+        <p className="mt-0.5 text-sm text-muted-foreground">
+          {card.client ? `${card.client} · ${card.service}` : card.service}
+        </p>
       </div>
       <p className="shrink-0 font-mono text-sm">#{card.reference}</p>
     </div>
+  );
+}
+
+/** The owner's schedule by day (admin chat): time, client and service per booking. */
+function Schedule({ card }: { card: Extract<ChatCard, { type: "schedule" }> }) {
+  return (
+    <ol className="divide-y" aria-label="Schedule">
+      {card.days.map((day) => (
+        <li key={day.date} className="px-3.5 py-2.5">
+          <div className="flex items-baseline justify-between">
+            <p className={LABEL}>{day.label}</p>
+            <p className="text-xs text-muted-foreground tabular-nums">{day.bookings.length || "—"}</p>
+          </div>
+          {day.bookings.length > 0 && (
+            <ul className="mt-1.5 space-y-1">
+              {day.bookings.map((b) => (
+                <li key={b.reference} className="grid grid-cols-[4.5rem_1fr] gap-2 text-sm">
+                  <span className="tabular-nums">{b.time}</span>
+                  <span className="min-w-0 truncate">
+                    {b.client} <span className="text-muted-foreground">· {b.service}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </li>
+      ))}
+    </ol>
   );
 }
