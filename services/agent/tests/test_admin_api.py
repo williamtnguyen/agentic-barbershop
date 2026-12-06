@@ -1,4 +1,5 @@
 import time
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -36,9 +37,13 @@ def test_admin_is_off_without_a_long_password(fake_square, clock, password):
     assert "ADMIN_PASSWORD" in response.json()["detail"]
 
 
-def test_sign_in_needs_the_right_password(client):
+def test_sign_in_needs_the_right_password(client, monkeypatch):
+    waits = []
+    monkeypatch.setattr("agent_service.admin_api.time.sleep", waits.append)
     assert client.post("/admin/session", json={"password": "nope"}).status_code == 401
+    assert waits == [1.0]  # a wrong password slows guessing to about one try a second
     response = client.post("/admin/session", json={"password": PASSWORD})
+    assert waits == [1.0]  # the right one doesn't wait
     assert response.status_code == 200
     assert response.json()["expires_at"] > time.time() + 11 * 3600
 
@@ -89,9 +94,29 @@ def test_schedule_lists_active_bookings_by_day(client, fake_square):
 
 def test_schedule_limits_days(client):
     response = client.get(
-        "/admin/schedule", params={"start": "2026-11-19", "days": 15}, headers=sign_in(client)
+        "/admin/schedule", params={"start": "2026-11-19", "days": 43}, headers=sign_in(client)
     )
     assert response.status_code == 422
+
+
+def test_a_month_view_reads_square_in_pieces(client, fake_square):
+    # Six weeks, more than Square's 31-day search: read in two pieces, nothing lost.
+    calls = []
+    real = fake_square.list_bookings
+
+    def spy(start, end):
+        calls.append((start, end))
+        return real(start, end)
+
+    fake_square.list_bookings = spy
+    client.post("/bookings", json=BOOKING)  # Thu Nov 19
+    response = client.get(
+        "/admin/schedule", params={"start": "2026-11-01", "days": 42}, headers=sign_in(client)
+    )
+    days = response.json()["days"]
+    assert len(days) == 42
+    assert [d["date"] for d in days if d["bookings"]] == ["2026-11-19"]
+    assert len(calls) == 2 and all(end - start <= timedelta(days=31) for start, end in calls)
 
 
 def test_owner_chat_books_for_a_client(fake_square, clock, scripted_model):

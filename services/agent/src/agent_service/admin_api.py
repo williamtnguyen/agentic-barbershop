@@ -27,6 +27,8 @@ MIN_PASSWORD_LENGTH = 12
 SESSION_SECONDS = 12 * 60 * 60
 NOT_SET_UP = "Admin isn't set up. Set ADMIN_PASSWORD (12+ characters) and restart."
 SIGNED_OUT = "Your admin session ended. Sign in again."
+# A wrong password waits this long before answering, so guessing is about one try a second.
+WRONG_PASSWORD_DELAY = 1.0
 
 
 def _key(password: str) -> bytes:
@@ -78,6 +80,7 @@ class Session(BaseModel):
 @router.post("/session")
 def sign_in(body: SignIn, password: Password) -> Session:
     if not hmac.compare_digest(body.password.encode(), password.encode()):
+        time.sleep(WRONG_PASSWORD_DELAY)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "That password isn't right.")
     token, expires = issue_token(password, time.time())
     return Session(token=token, expires_at=expires)
@@ -108,9 +111,10 @@ def _clock(value) -> str:
 
 @router.get("/schedule", dependencies=[Admin])
 def schedule(
-    backend: Backend, start: date, days: Annotated[int, Query(ge=1, le=14)] = 1
+    backend: Backend, start: date, days: Annotated[int, Query(ge=1, le=42)] = 1
 ) -> Schedule:
-    """Booked appointments for `days` days from `start`, grouped by day."""
+    """Booked appointments for `days` days from `start` (up to 42: a month view's six
+    weeks), grouped by day."""
     last = start + timedelta(days=days - 1)
     try:
         rows = shop_bookings(backend, start, last)
