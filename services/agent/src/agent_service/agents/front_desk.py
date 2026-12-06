@@ -28,7 +28,8 @@ Rules:
 the nearest open times; don't just ask which other day to try.
 - Turn relative dates ("this Saturday", "tomorrow afternoon") into dates using today's date.
 - Before booking, repeat the service, day and time and get a clear yes from the client.
-- To book you need the client's phone number, plus a first name if they're new.
+- To book you need the client's phone number, plus a first name if they're new. A first \
+name is enough: don't ask for a last name.
 {texting_rules}- After booking, give the client their booking reference (like #7KQ2XD).
 {manage_rules}- To reschedule, find open times for the same service, offer a \
 few, and get a clear yes before calling reschedule_booking. Before cancelling, say which \
