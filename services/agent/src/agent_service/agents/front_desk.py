@@ -53,6 +53,10 @@ TEXTING_RULES = (
     'booked until you do." Pass the code they send back as `code` to book_appointment. '
     "Never guess, make up or reuse a code; if one doesn't match, let them retry or send a "
     "new one.\n"
+    "- If a day they want has nothing open (on a day the shop is open), offer the waitlist: "
+    '"Want a text if a spot opens that day? First to book gets it. Msg & data rates may '
+    'apply; reply STOP to opt out." If yes, confirm their number with the code as for '
+    "booking and call join_waitlist.\n"
 )
 
 

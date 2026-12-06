@@ -7,7 +7,7 @@ confirmation. Phone numbers go in request bodies, never in URLs, so they stay ou
 import calendar
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, date
+from datetime import UTC, date, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -32,6 +32,7 @@ from agent_service.square.backend import BookingBackend
 from agent_service.square.client import SquareError, normalize_phone
 from agent_service.square.models import Booking, Service
 from agent_service.texting import TextingError
+from agent_service.waitlist import WAITLIST_DAYS, day_label, full_days
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -278,6 +279,77 @@ def next_openings(backend: Backend, now: Now) -> list[NextOpening]:
             )
         )
     return out
+
+
+class WaitlistDay(BaseModel):
+    date: date
+    label: str  # "Sun, Dec 13"
+
+
+class WaitlistDays(BaseModel):
+    available: bool  # the waitlist needs texting, which needs the shop's number
+    days: list[WaitlistDay]
+
+
+class WaitlistRequest(BaseModel):
+    phone: str
+    day: date
+    first_name: str | None = Field(default=None, max_length=50)
+    verification: Verification | None = None
+
+    @field_validator("phone")
+    @classmethod
+    def _phone(cls, value: str) -> str:
+        return normalize_phone(value)
+
+
+WAITLIST_OFF = "The waitlist needs texting, which isn't set up yet."
+NOT_FULL = "That day isn't full, so there's nothing to wait for. Pick a time instead."
+WAITLIST_NAME = "Add your first name to join the waitlist."
+
+
+@router.get("/waitlist/days")
+def waitlist_days(service_id: str, backend: Backend, texting: Texting, now: Now) -> WaitlistDays:
+    """Full days in the coming weeks for a service, to offer the waitlist on."""
+    if texting is None:
+        return WaitlistDays(available=False, days=[])
+    try:
+        days = full_days(backend, _service(backend, service_id), now)
+    except SquareError as error:
+        logger.exception("waitlist days failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error
+    return WaitlistDays(
+        available=True, days=[WaitlistDay(date=d, label=day_label(d)) for d in days]
+    )
+
+
+@router.post("/waitlist", status_code=status.HTTP_201_CREATED)
+def join_waitlist(
+    body: WaitlistRequest, backend: Backend, texting: Texting, key: VerificationKey, now: Now
+) -> WaitlistDay:
+    """Text the client if a spot opens on `day`. Needs the texted code, like booking."""
+    if texting is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, WAITLIST_OFF)
+    if body.verification is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, VERIFY_FIRST)
+    if not verification.check(
+        key, body.phone, body.verification.code, body.verification.token, now()
+    ):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, BAD_CODE)
+    today = now().astimezone(backend.tz).date()
+    if not today <= body.day < today + timedelta(days=WAITLIST_DAYS):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, NOT_FULL)
+    try:
+        customer = backend.find_customer_by_phone(body.phone)
+        if customer is None:
+            if not (body.first_name or "").strip():
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, WAITLIST_NAME)
+            customer = backend.create_customer(body.phone, body.first_name.strip())
+        backend.set_waitlist_day(customer.id, body.day)
+    except SquareError as error:
+        logger.exception("joining the waitlist failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error
+    return WaitlistDay(date=body.day, label=day_label(body.day))
 
 
 @router.get("/availability/days")

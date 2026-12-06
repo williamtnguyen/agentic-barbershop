@@ -18,7 +18,12 @@ What's built so far:
   the opt-in. Each number can hold at most 2 upcoming bookings.
 - **Reminders** the day before, at `REMINDER_HOUR` shop time (10 AM by default), read from
   Square's bookings at that moment, so cancelled or moved ones are skipped.
-- Next: asking for text consent in chat, custom-time requests, payment links.
+- **A waitlist for full days**: on the booking page or in chat, a client confirms their number
+  with the same one-time code and picks a full day in the next 4 weeks. If a booking on that
+  day is cancelled or moved (on the site, in chat or by the owner's assistant), everyone
+  waiting on it gets one text; the first to book gets it. It's stored as "Waitlist day" on
+  the client's Square profile and cleared when they book that day.
+- Next: Square-app cancellations alerting the waitlist (webhook), custom-time requests, payment links.
 
 Cost at a small shop's volume (about 120 texts a month): around $3 a month, mostly the
 number's $2 lease. Registration has no fee on AWS's pricing page.
@@ -64,7 +69,8 @@ Do this early: a third party reviews the registration and it can take a while.
   online texts the client a one-time code to confirm their number (user-initiated, one
   message). Clients who also opt in get a confirmation, a reminder the day before, replies
   to their texts, answers to requests (such as a custom time), and a payment link if an
-  appointment wasn't paid at the shop. No marketing.
+  appointment wasn't paid at the shop. Clients who join a full day's waitlist (also confirmed
+  with a one-time code) get one text if a spot opens that day. No marketing.
 - *Monthly volume*: under 1,000 messages.
 - *Opt-in workflow*: on the booking page at https://<domain>, the client enters their
   mobile number and can tick an unticked, optional checkbox, "Text me updates and
@@ -75,11 +81,14 @@ Do this early: a third party reviews the registration and it can take a while.
   Booking doesn't require it. The time of consent is recorded on the client's profile.
   Separately, the phone field says "We'll text a 6-digit code to this number. You'll enter
   it below to confirm your booking." That code is the only text sent without the box. In
-  chat, the assistant asks the same optional question with the same disclosure.
+  chat, the assistant asks the same optional question with the same disclosure. The
+  waitlist form under the calendar shows "One text from <Shop> if a spot opens on <day>.
+  Msg & data rates may apply. Reply STOP to opt out." and needs the same code.
 - *Sample messages*:
   - `<Shop>: 482913 is your code to confirm your booking. It expires in 10 minutes.`
   - `<Shop>: You're booked for Sun, Dec 6 at 2:00 PM (Clipper Cut). Ref #7KQ2XD. Reply STOP to opt out.`
   - `<Shop>: Reminder, your Clipper Cut is tomorrow at 2:00 PM. Need to change it? <domain>`
+  - `<Shop>: A spot just opened on Sun, Dec 13 at 2:00 PM. First to book gets it. Book it: https://<domain> Reply STOP to opt out.`
   - `<Shop>: Your custom time request for Sun, Dec 6 at 7:30 PM is approved. See you then!`
 - *Privacy policy URL*: https://<domain>/privacy.html. *Terms URL*: https://<domain>/terms.html.
 - *Help message*: `<Shop>: appointment texts. Help: <email>. Reply STOP to opt out.`
