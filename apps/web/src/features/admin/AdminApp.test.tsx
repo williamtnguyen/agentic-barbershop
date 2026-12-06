@@ -90,6 +90,43 @@ describe("AdminApp", () => {
     expect(await screen.findByText("Today, Thursday, Nov 19")).toBeInTheDocument();
   });
 
+  it("shows a week or a month, and opens a day from either", async () => {
+    const fetchMock = mockApi({
+      "/admin/session": session,
+      "/admin/schedule": (url) => {
+        const q = url.searchParams;
+        const start = q.get("start")!;
+        const count = Number(q.get("days"));
+        const days = Array.from({ length: count }, (_, i) => {
+          const d = new Date(`${start}T12:00:00`);
+          d.setDate(d.getDate() + i);
+          const date = d.toISOString().slice(0, 10);
+          return { date, bookings: date === "2026-11-19" ? [SAM] : [] };
+        });
+        return { body: { days } };
+      },
+    });
+    render(<AdminApp />);
+    const user = await signIn();
+    await screen.findByText("Sam");
+
+    // Week: Sunday to Saturday around today (Thu Nov 19).
+    await user.click(screen.getByRole("radio", { name: "Week" }));
+    expect(await screen.findByText("Nov 15 – Nov 21")).toBeInTheDocument();
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toContain("start=2026-11-15&days=7");
+    expect(await screen.findByText(/Sam/)).toBeInTheDocument();
+
+    // Month: whole weeks covering November (Sun Nov 1 to Sat Dec 5).
+    await user.click(screen.getByRole("radio", { name: "Month" }));
+    expect(await screen.findByText("November 2026")).toBeInTheDocument();
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toContain("start=2026-11-01&days=35");
+    await user.click(await screen.findByRole("button", { name: "Thursday, Nov 19: 1 booking" }));
+
+    // A tapped day opens in the day view.
+    expect(await screen.findByText("Today, Thursday, Nov 19")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Day" })).toHaveAttribute("aria-checked", "true");
+  });
+
   it("returns to sign-in when the session has ended", async () => {
     mockApi({
       "/admin/session": session,

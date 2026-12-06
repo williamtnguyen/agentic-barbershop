@@ -24,7 +24,7 @@ export const OWNER_GREETING =
 
 const OWNER_VOICE = {
   name: "Assistant",
-  placeholder: "Book, move, cancel, or ask about the schedule",
+  placeholder: "Book, move, or ask…",
   quickReplies: [{ text: "What's on today?" }, { text: "Who's in tomorrow?" }, { text: "What's open this Saturday?" }],
 };
 

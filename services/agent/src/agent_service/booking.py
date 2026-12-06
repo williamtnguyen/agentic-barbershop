@@ -230,15 +230,26 @@ def reschedule(
 # --- For the owner: any booking at the shop, no client check ------------------------
 
 
+# Days per Square booking search; its limit is 31 days, and a day can span a DST change.
+SHOP_SEARCH_DAYS = 30
+
+
 def shop_bookings(
     backend: BookingBackend, first: date, last: date
 ) -> list[tuple[Booking, Customer | None]]:
     """Active bookings from the start of `first` to the end of `last` (local days), with
-    their clients, soonest first."""
-    start, end = day_range(first, backend.tz)[0], day_range(last, backend.tz)[1]
-    bookings = sorted(
-        (b for b in backend.list_bookings(start, end) if b.is_active), key=lambda b: b.start_at
-    )
+    their clients, soonest first. Square searches at most 31 days at a time, so a longer
+    range (a month view) is read in pieces."""
+    found: dict[str, Booking] = {}
+    piece = first
+    while piece <= last:
+        piece_end = min(piece + timedelta(days=SHOP_SEARCH_DAYS - 1), last)
+        start, end = day_range(piece, backend.tz)[0], day_range(piece_end, backend.tz)[1]
+        for b in backend.list_bookings(start, end):
+            if b.is_active:
+                found[b.id] = b
+        piece = piece_end + timedelta(days=1)
+    bookings = sorted(found.values(), key=lambda b: b.start_at)
     customers = backend.get_customers([b.customer_id for b in bookings if b.customer_id])
     return [(b, customers.get(b.customer_id or "")) for b in bookings]
 
