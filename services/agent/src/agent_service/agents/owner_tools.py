@@ -8,6 +8,7 @@ from typing import Any
 
 from strands import tool
 
+from agent_service.agents.cards import booking_card, schedule_card
 from agent_service.agents.tools import TOOL_MESSAGES, _label, build_tools, resolve_service
 from agent_service.booking import (
     BookingError,
@@ -27,12 +28,31 @@ MAX_SCHEDULE_DAYS = 14
 
 
 def build_owner_tools(
-    backend: BookingBackend, clock: Callable[[], datetime] | None = None
+    backend: BookingBackend,
+    clock: Callable[[], datetime] | None = None,
+    cards: list[dict] | None = None,
 ) -> list[Any]:
+    """`cards` collects what the admin chat shows under the reply (agents/cards.py)."""
     tz = backend.tz
     now = clock or utc_now
-    # Services and open times work the same as for clients.
-    shared = {t.tool_name: t for t in build_tools(backend, clock=now)}
+    # Services and open times work the same as for clients, cards included.
+    shared = {t.tool_name: t for t in build_tools(backend, clock=now, cards=cards)}
+
+    def show_booking(status: str, booking: Booking, customer: Customer | None = None) -> None:
+        if cards is None:
+            return
+        service = service_for(backend, booking)
+        if customer is None and booking.customer_id:
+            customer = backend.get_customers([booking.customer_id]).get(booking.customer_id)
+        cards.append(
+            booking_card(
+                status,
+                service.name if service else "Appointment",
+                booking.start_at.astimezone(tz),
+                booking.reference,
+                customer.display_name if customer else None,
+            )
+        )
 
     def describe(booking: Booking, customer: Customer | None = None) -> dict:
         service = service_for(backend, booking)
@@ -70,6 +90,19 @@ def build_owner_tools(
             rows = shop_bookings(backend, first, last)
         except (SquareError, ValueError) as error:
             return {"error": str(error)}
+        if cards is not None:
+            rows_for_card = []
+            for b, c in rows:
+                service = service_for(backend, b)
+                rows_for_card.append(
+                    (
+                        b.start_at.astimezone(tz),
+                        c.display_name if c else "Unknown client",
+                        service.name if service else "Appointment",
+                        b.reference,
+                    )
+                )
+            cards.append(schedule_card(first, last, rows_for_card))
         return {"bookings": [describe(b, c) for b, c in rows]}
 
     @tool
@@ -124,6 +157,7 @@ def build_owner_tools(
             return {"error": TOOL_MESSAGES[error.code]}
         except (SquareError, ValueError) as error:
             return {"error": str(error)}
+        show_booking("booked", booking, customer)
         return {"booked": True} | describe(booking, customer)
 
     @tool
@@ -139,6 +173,7 @@ def build_owner_tools(
             return {"error": TOOL_MESSAGES[error.code]}
         except (SquareError, ValueError) as error:
             return {"error": str(error)}
+        show_booking("cancelled", booking)
         return {"cancelled": True} | describe(booking)
 
     @tool
@@ -156,6 +191,7 @@ def build_owner_tools(
             return {"error": TOOL_MESSAGES[error.code]}
         except (SquareError, ValueError) as error:
             return {"error": str(error)}
+        show_booking("moved", moved)
         return {"rescheduled": True} | describe(moved)
 
     return [

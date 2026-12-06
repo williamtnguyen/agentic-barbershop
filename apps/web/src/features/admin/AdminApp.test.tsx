@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -156,6 +156,51 @@ describe("AdminApp", () => {
     expect(await screen.findByText("Booked Marcus, Sat 10 AM, #ABC123.")).toBeInTheDocument();
     const [, init] = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/admin/chat"))!;
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer tok");
+  });
+
+  it("shows the assistant's schedule and bookings as cards", async () => {
+    mockApi({
+      "/admin/session": session,
+      "/admin/schedule": () => ({ body: { days: [{ date: "x", bookings: [] }] } }),
+      "/admin/chat": () => ({
+        body: {
+          reply: "Two on Thursday. Booked Marcus too.",
+          cards: [
+            {
+              type: "schedule",
+              days: [
+                {
+                  date: "2026-11-19",
+                  label: "Thu, Nov 19",
+                  bookings: [
+                    { time: "12:00 PM", client: "Sam", service: "Clipper Cut", reference: "7KQ2XD" },
+                    { time: "2:00 PM", client: "Marcus", service: "Beard Trim", reference: "ABC123" },
+                  ],
+                },
+              ],
+            },
+            {
+              type: "booking",
+              status: "booked",
+              service: "Beard Trim",
+              when: "Thu, Nov 19 at 2:00 PM",
+              reference: "ABC123",
+              client: "Marcus",
+            },
+          ],
+        },
+      }),
+    });
+    render(<AdminApp />);
+    const user = await signIn();
+    await user.click(await screen.findByRole("tab", { name: "Assistant" }));
+    await user.type(screen.getByLabelText("Message"), "who's on thursday{Enter}");
+
+    const schedule = await screen.findByRole("list", { name: "Schedule" });
+    expect(within(schedule).getByText("Thu, Nov 19")).toBeInTheDocument();
+    expect(within(schedule).getByText("12:00 PM")).toBeInTheDocument();
+    expect(screen.getByText("Marcus · Beard Trim")).toBeInTheDocument();
+    expect(screen.getByText("#ABC123")).toBeInTheDocument();
   });
 
   it("signs out", async () => {

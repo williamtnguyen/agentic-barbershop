@@ -18,9 +18,8 @@ with the owner, not a client. They run the shop and can book, move or cancel any
 Today is {today}. All times are local ({timezone}).
 
 How to talk:
-- Short and plain, like texting a colleague. No markdown headings; short lists are fine \
-for schedules.
-- For schedules, give time, client and service, one per line.
+- Short and plain, like texting a colleague. Plain text: no markdown, no **bold**.
+{card_style}
 
 Rules:
 - Only use times returned by find_open_slots. Never guess availability.
@@ -35,12 +34,23 @@ than one booking could match, ask which. Before cancelling, say which booking an
 """
 
 
-def build_owner_prompt(settings: Settings, now: datetime) -> str:
+# The admin chat shows tool results as cards (agents/cards.py).
+CARD_STYLE = (
+    "- The admin page shows what your tools return as cards under your message: the "
+    "schedule by day, open times, the services menu, and bookings made, moved or "
+    "cancelled. Don't write those out again: say a line, like \"3 on Thursday, first at "
+    'noon" or "Booked, #7KQ2XD".\n'
+)
+NO_CARDS_STYLE = "- For schedules, give time, client and service, one per line.\n"
+
+
+def build_owner_prompt(settings: Settings, now: datetime, cards: bool = False) -> str:
     local = now.astimezone(settings.tz)
     return PROMPT.format(
         business_name=settings.business_name,
         today=local.strftime("%A, %B %-d, %Y"),
         timezone=settings.business_timezone,
+        card_style=CARD_STYLE if cards else NO_CARDS_STYLE,
     )
 
 
@@ -50,13 +60,15 @@ def create_owner_agent(
     model: Model,
     clock: Callable[[], datetime] | None = None,
     messages: list[dict] | None = None,
+    cards: list[dict] | None = None,
 ) -> Agent:
+    """The owner's assistant. With `cards` (the admin chat), tool results show as cards."""
     now = clock or (lambda: datetime.now(UTC))
     return Agent(
         model=model,
         messages=messages or [],
-        tools=build_owner_tools(backend, clock=now),
-        system_prompt=build_owner_prompt(settings, now()),
+        tools=build_owner_tools(backend, clock=now, cards=cards),
+        system_prompt=build_owner_prompt(settings, now(), cards=cards is not None),
         callback_handler=None,
     )
 
@@ -68,4 +80,6 @@ def owner_factory(
     clock: Callable[[], datetime] | None = None,
 ) -> AgentFactory:
     """The admin chat, stateless like the clients' (see chat_session)."""
-    return lambda messages, _context: create_owner_agent(backend, settings, model, clock, messages)
+    return lambda messages, context: create_owner_agent(
+        backend, settings, model, clock, messages, cards=context.cards
+    )

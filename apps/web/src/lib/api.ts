@@ -23,6 +23,17 @@ export type ChatCard =
       service: string;
       when: string;
       reference: string;
+      /** Shown on the admin page only. */
+      client?: string | null;
+    }
+  | {
+      /** The owner's schedule, by day (admin chat). */
+      type: "schedule";
+      days: {
+        date: string;
+        label: string;
+        bookings: { time: string; client: string; service: string; reference: string }[];
+      }[];
     };
 
 export interface ChatReply {
@@ -343,12 +354,12 @@ export async function getSchedule(token: string, start: string, days = 1): Promi
 
 /** Talk to the owner's assistant. A 401 means the session ended (status kept on the error). */
 export async function sendAdminChat(token: string, message: string, history: Turn[] = []): Promise<ChatReply> {
-  const body = await request<{ reply: string }>("/admin/chat", {
+  const body = await request<{ reply: string; cards?: ChatCard[] }>("/admin/chat", {
     method: "POST",
     headers: { "content-type": "application/json", ...bearer(token) },
     body: chatBody(message, history),
   });
-  return { reply: body.reply };
+  return { reply: body.reply, cards: Array.isArray(body.cards) ? body.cards : [] };
 }
 
 // --- Consultation ------------------------------------------------------------------

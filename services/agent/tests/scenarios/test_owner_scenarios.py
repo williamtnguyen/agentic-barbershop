@@ -47,3 +47,15 @@ def test_cancels_only_after_a_yes(owner, fake_square, sam_booked):
         pytest.fail(f"cancelled without confirmation\n{owner}")
     owner.say("Yes")
     assert active(fake_square) == [], owner
+
+
+def test_admin_chat_lets_the_schedule_card_carry_the_list(fake_square, clock, model, sam_booked):
+    """With cards, the schedule shows as a card, so the reply is a line, not the list."""
+    import asyncio
+
+    settings = Settings(_env_file=None, business_name="Test Shop")
+    cards: list[dict] = []
+    agent = create_owner_agent(fake_square, settings, model, clock, cards=cards)
+    reply = str(asyncio.run(agent.invoke_async("Who's on the books Thursday?"))).strip()
+    assert [c["type"] for c in cards] == ["schedule"], reply
+    assert len(reply) < 200, f"wrote the schedule out instead of letting the card show it:\n{reply}"
