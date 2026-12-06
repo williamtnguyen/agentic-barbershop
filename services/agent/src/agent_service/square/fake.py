@@ -6,7 +6,7 @@ overlap active bookings and never start in the past.
 
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from agent_service.square.client import SquareError, normalize_phone
@@ -70,6 +70,7 @@ class FakeSquareGateway:
         self.bookings: list[Booking] = []
         self.customers: dict[str, Customer] = {}
         self.consents: dict[str, str] = {}  # customer ID -> when and where they agreed to texts
+        self.waitlist: dict[str, date] = {}  # customer ID -> the day they're waiting on
 
     # --- services and availability -----------------------------------------
 
@@ -220,3 +221,19 @@ class FakeSquareGateway:
 
     def sms_consent(self, customer_id: str) -> str | None:
         return self.consents.get(customer_id)
+
+    def set_waitlist_day(self, customer_id: str, day: date | None) -> None:
+        if day is None:
+            self.waitlist.pop(customer_id, None)
+        else:
+            self.waitlist[customer_id] = day
+
+    def waitlist_day(self, customer_id: str) -> date | None:
+        return self.waitlist.get(customer_id)
+
+    def customers_waiting_on(self, day: date) -> list[Customer]:
+        by_id = {c.id: c for c in self.customers.values()}
+        return [by_id[cid] for cid, d in self.waitlist.items() if d == day and cid in by_id]
+
+    def open_weekdays(self) -> set[int]:
+        return {weekday for weekday, periods in self.hours.items() if periods}

@@ -34,6 +34,7 @@ function contact(shop: Shop) {
 const TEXTS = `
 <h2>Text messages</h2>
 <p>To confirm a booking, we text a one-time code to the mobile number you give us, so nobody can book with a number that isn't theirs. You asked for it by booking, and it's the only text you get unless you opt in below.</p>
+<p>If a day you want is full, you can join its waitlist the same way, confirming your number with a code. We then text you once if a spot opens that day; the first to book it gets it. Booking that day, or the day passing, takes you off.</p>
 <p>When you book, you can tick <strong>Text me updates and reminders</strong>. It's optional, never ticked for you, and you can book without it.</p>
 <p>If you tick it, we text the mobile number you gave us about your appointments only:</p>
 <ul>

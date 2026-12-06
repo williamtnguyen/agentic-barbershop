@@ -5,6 +5,7 @@ import { Calendar, type DateString, monthKey } from "@/components/ui/calendar";
 import { getOpenDays, getOpenTimes, type TimeSlot } from "@/lib/api";
 
 import { formatDay, messageOf, Section } from "./shared";
+import { Waitlist } from "./Waitlist";
 
 interface SlotPickerProps {
   serviceId: string;
@@ -110,6 +111,7 @@ export function SlotPicker({
           isAvailable={(d) => openDays?.has(d) ?? false}
           loading={openDays === null}
         />
+        <Waitlist serviceId={serviceId} />
         {openDays && openDays.size === 0 && (
           <p className="text-sm text-muted-foreground">No openings this month. Try the next month.</p>
         )}

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_BEDROCK_MODEL_ID = "global.anthropic.claude-sonnet-4-6"
@@ -56,6 +56,7 @@ class Settings(BaseSettings):
     verification_secret: str = ""
     site_url: str = ""  # the booking site, linked from texts ("https://example.com")
     reminder_hour: int = 10  # local hour the day-before reminders go out
+    waitlist_days: int = Field(21, ge=1, le=31)  # how far ahead full days get a waitlist
 
     @field_validator("bedrock_model_id")
     @classmethod

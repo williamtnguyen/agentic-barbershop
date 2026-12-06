@@ -504,3 +504,61 @@ def test_no_consent_on_record_is_none():
         status_code=404, body={"errors": [{"code": "NOT_FOUND", "detail": "not found"}]}
     )
     assert gateway.sms_consent("CU1") is None
+
+
+# --- waitlist -----------------------------------------------------------------
+
+
+def test_finds_clients_waiting_on_a_day_by_the_fields_value():
+    from datetime import date
+
+    gateway, client = make_gateway()
+    client.customers.search.side_effect = [
+        SimpleNamespace(
+            customers=[
+                SimpleNamespace(
+                    id="CU1", given_name="Alex", family_name=None, phone_number="+14085550144"
+                )
+            ],
+            cursor="next",
+        ),
+        SimpleNamespace(customers=[], cursor=None),
+    ]
+    waiting = gateway.customers_waiting_on(date(2026, 12, 13))
+    assert [c.id for c in waiting] == ["CU1"]
+    query = client.customers.search.call_args_list[0].kwargs["query"]
+    assert query["filter"]["custom_attribute"]["filters"] == [
+        {"key": "waitlist_day", "filter": {"text": {"exact": "2026-12-13"}}}
+    ]
+    assert client.customers.search.call_args_list[1].kwargs["cursor"] == "next"
+
+
+def test_taking_someone_off_a_waitlist_they_werent_on_is_fine():
+    gateway, client = make_gateway()
+    client.customers.custom_attributes.delete.side_effect = ApiError(
+        status_code=404, body={"errors": [{"code": "NOT_FOUND", "detail": "none"}]}
+    )
+    gateway.set_waitlist_day("CU1", None)
+
+
+def test_open_weekdays_from_business_hours():
+    gateway, client = make_gateway()
+    periods = [
+        SimpleNamespace(day_of_week="SUN"),
+        SimpleNamespace(day_of_week="SUN"),
+        SimpleNamespace(day_of_week="THU"),
+    ]
+    client.locations.get.return_value = SimpleNamespace(
+        location=SimpleNamespace(business_hours=SimpleNamespace(periods=periods))
+    )
+    assert gateway.open_weekdays() == {6, 3}
+    gateway.open_weekdays()
+    assert client.locations.get.call_count == 1  # read once
+
+
+def test_no_business_hours_means_every_day():
+    gateway, client = make_gateway()
+    client.locations.get.return_value = SimpleNamespace(
+        location=SimpleNamespace(business_hours=None)
+    )
+    assert gateway.open_weekdays() == set(range(7))
