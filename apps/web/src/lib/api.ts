@@ -466,3 +466,30 @@ export async function readHair(photo: Blob): Promise<HairRead> {
     body: JSON.stringify({ photo: await base64Of(photo) }),
   });
 }
+
+/** Full days for a service in the coming weeks, to offer the waitlist on (texting on). */
+export async function getWaitlistDays(serviceId: string): Promise<{ date: string; label: string }[]> {
+  const body = await request<{ available?: boolean; days?: { date: string; label: string }[] }>(
+    `/waitlist/days?${new URLSearchParams({ service_id: serviceId })}`,
+  );
+  return body.available && Array.isArray(body.days) ? body.days : [];
+}
+
+/** Get a text if a spot opens on `day`. Needs the code from sendBookingCode. */
+export async function joinWaitlist(input: {
+  phone: string;
+  day: string;
+  firstName?: string;
+  verification: { code: string; token: string };
+}): Promise<{ date: string; label: string }> {
+  return request("/waitlist", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      phone: input.phone,
+      day: input.day,
+      first_name: input.firstName || undefined,
+      verification: input.verification,
+    }),
+  });
+}

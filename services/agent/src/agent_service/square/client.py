@@ -5,7 +5,7 @@ Only buyer-level operations are used, so this works on the Square Appointments F
 
 import re
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -23,6 +23,16 @@ MAX_SEARCH_WINDOW = timedelta(days=31)
 
 # Consent to appointment texts lives on the client's Square profile, as a custom field.
 SMS_CONSENT_KEY = "sms_consent"
+# The day a client is waiting on for an opening (YYYY-MM-DD), searchable by value.
+WAITLIST_KEY = "waitlist_day"
+_FIELDS = {
+    SMS_CONSENT_KEY: ("Text consent", "When and where the client agreed to appointment texts."),
+    WAITLIST_KEY: (
+        "Waitlist day",
+        "The day the client asked to be texted about if a spot opens (YYYY-MM-DD).",
+    ),
+}
+_WEEKDAYS = {"MON": 0, "TUE": 1, "WED": 2, "THU": 3, "FRI": 4, "SAT": 5, "SUN": 6}
 _STRING_SCHEMA = {
     "$ref": "https://developer-production-s.squarecdn.com/schemas/v1/common.json#squareup.common.String"
 }
@@ -100,7 +110,8 @@ class SquareGateway:
         self._client = client
         self.location_id = location_id
         self.tz = tz
-        self._consent_field_ready = False
+        self._fields_ready: set[str] = set()
+        self._open_weekdays: set[int] | None = None
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "SquareGateway":
@@ -383,44 +394,111 @@ class SquareGateway:
         `record` says when and where ("2026-12-03T06:50Z on the booking page"). The field
         ("Text consent") is created the first time it's needed and shows on the profile.
         """
+        self._set_field(customer_id, SMS_CONSENT_KEY, record)
+
+    def sms_consent(self, customer_id: str) -> str | None:
+        return self._get_field(customer_id, SMS_CONSENT_KEY)
+
+    def set_waitlist_day(self, customer_id: str, day: date | None) -> None:
+        """Put the client on the waitlist for `day`, or take them off (None)."""
+        if day is not None:
+            self._set_field(customer_id, WAITLIST_KEY, day.isoformat())
+            return
         try:
-            self._ensure_consent_field()
+            self._client.customers.custom_attributes.delete(customer_id, WAITLIST_KEY)
+        except ApiError as error:
+            if error.status_code != 404:  # not on it: nothing to take off
+                raise _square_error(error) from error
+
+    def waitlist_day(self, customer_id: str) -> date | None:
+        value = self._get_field(customer_id, WAITLIST_KEY)
+        try:
+            return date.fromisoformat(value) if value else None
+        except ValueError:
+            return None
+
+    def customers_waiting_on(self, day: date) -> list[Customer]:
+        """Clients on the waitlist for `day` (Square searches profiles by the field's value)."""
+        query = {
+            "filter": {
+                "custom_attribute": {
+                    "filters": [
+                        {"key": WAITLIST_KEY, "filter": {"text": {"exact": day.isoformat()}}}
+                    ]
+                }
+            }
+        }
+        found: list[Customer] = []
+        cursor = None
+        try:
+            while True:
+                response = self._client.customers.search(
+                    query=query, limit=100, **({"cursor": cursor} if cursor else {})
+                )
+                found += [self._customer_from_square(c) for c in response.customers or []]
+                cursor = response.cursor
+                if not cursor:
+                    return found
+        except ApiError as error:
+            if error.status_code == 404:  # the field doesn't exist yet: nobody's waiting
+                return []
+            raise _square_error(error) from error
+
+    def open_weekdays(self) -> set[int]:
+        """Weekdays the shop opens (Monday is 0), from the location's business hours. All
+        days if none are set."""
+        if self._open_weekdays is None:
+            try:
+                location = self._client.locations.get(self.location_id).location
+            except ApiError as error:
+                raise _square_error(error) from error
+            hours = getattr(location, "business_hours", None)
+            periods = getattr(hours, "periods", None) or []
+            days = {_WEEKDAYS[p.day_of_week] for p in periods if p.day_of_week in _WEEKDAYS}
+            self._open_weekdays = days or set(range(7))
+        return self._open_weekdays
+
+    def _set_field(self, customer_id: str, key: str, value: str) -> None:
+        try:
+            self._ensure_field(key)
             self._client.customers.custom_attributes.upsert(
-                customer_id, SMS_CONSENT_KEY, custom_attribute={"value": record}
+                customer_id, key, custom_attribute={"value": value}
             )
         except ApiError as error:
             raise _square_error(error) from error
 
-    def sms_consent(self, customer_id: str) -> str | None:
+    def _get_field(self, customer_id: str, key: str) -> str | None:
         try:
-            response = self._client.customers.custom_attributes.get(customer_id, SMS_CONSENT_KEY)
+            response = self._client.customers.custom_attributes.get(customer_id, key)
         except ApiError as error:
-            if error.status_code == 404:  # never agreed, or the field doesn't exist yet
+            if error.status_code == 404:  # not set, or the field doesn't exist yet
                 return None
             raise _square_error(error) from error
         attribute = response.custom_attribute
         value = getattr(attribute, "value", None) if attribute else None
         return value if isinstance(value, str) and value else None
 
-    def _ensure_consent_field(self) -> None:
-        if self._consent_field_ready:
+    def _ensure_field(self, key: str) -> None:
+        """Create the custom field the first time it's needed; it shows on the profile."""
+        if key in self._fields_ready:
             return
         try:
-            self._client.customers.custom_attribute_definitions.get(SMS_CONSENT_KEY)
+            self._client.customers.custom_attribute_definitions.get(key)
         except ApiError as error:
             if error.status_code != 404:
                 raise
+            name, description = _FIELDS[key]
             self._client.customers.custom_attribute_definitions.create(
                 custom_attribute_definition={
-                    "key": SMS_CONSENT_KEY,
-                    "name": "Text consent",
-                    "description": "When and where the client agreed to appointment texts.",
+                    "key": key,
+                    "name": name,
+                    "description": description,
                     "visibility": "VISIBILITY_READ_ONLY",
                     "schema": _STRING_SCHEMA,
                 },
-                idempotency_key=f"define-{SMS_CONSENT_KEY}",
+                idempotency_key=f"define-{key}",
             )
-        self._consent_field_ready = True
+        self._fields_ready.add(key)
 
     @staticmethod
     def _customer_from_square(customer: Any) -> Customer:

@@ -99,7 +99,8 @@ Each line is roughly one small PR.
 - [x] Chat cards: services, open times (tap to pick) and booking confirmations shown from Square's data under the reply
 - [ ] Custom-time requests at 1.5×; payment links for unpaid cuts
 - [ ] Barber approval and takeover by text
-- [ ] Notifications from Square webhooks, rebooking nudges, waitlist
+- [x] Waitlist for full days: join on the booking page or in chat with the texted code; one text when a spot opens there, first to book gets it; stored on the client's Square profile
+- [ ] Notifications from Square webhooks, rebooking nudges
 - [ ] Running-late check-ins: confirm timing with the barber mid-cut, warn the next client
 
 **Admin and door access**
