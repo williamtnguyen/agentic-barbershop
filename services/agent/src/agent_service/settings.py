@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     site_url: str = ""  # the booking site, linked from texts ("https://example.com")
     reminder_hour: int = 10  # local hour the day-before reminders go out
     waitlist_days: int = Field(21, ge=1, le=31)  # how far ahead full days get a waitlist
+    # Square Developer Dashboard → Webhooks → the subscription's signature key. Set, the
+    # webhook at SITE_URL/api/square/webhook announces every cancellation.
+    square_webhook_signature_key: str = ""
 
     @field_validator("bedrock_model_id")
     @classmethod

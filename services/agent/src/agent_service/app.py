@@ -19,6 +19,8 @@ from agent_service.chat_session import AgentFactory, ChatState, ChatTurn, run_ch
 from agent_service.consult_api import router as consult_router
 from agent_service.settings import get_settings
 from agent_service.square.backend import BookingBackend
+from agent_service.square_webhook import router as square_webhook_router
+from agent_service.square_webhook import webhook_url
 from agent_service.verification import verification_key
 from agent_service.wiring import build_backend, build_model
 
@@ -70,6 +72,7 @@ def create_app(
     consult_model: Model | None = None,
     suggestions_model: Model | None = None,
     verification_key_bytes: bytes | None = None,
+    square_webhook: tuple[str, str] | None = None,
 ) -> FastAPI:
     """Build the app. Anything not passed in is built from settings on first use.
 
@@ -141,6 +144,15 @@ def create_app(
     app.include_router(booking_router)
     app.include_router(admin_router)
     app.include_router(consult_router)
+    app.include_router(square_webhook_router)
+
+    def get_square_webhook() -> tuple[str, str]:
+        if square_webhook is not None:
+            return square_webhook
+        settings = get_settings()
+        return settings.square_webhook_signature_key, webhook_url(settings.site_url)
+
+    app.state.get_square_webhook = get_square_webhook
 
     @app.get("/", include_in_schema=False)
     def root(request: Request) -> RedirectResponse:
