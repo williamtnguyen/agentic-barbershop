@@ -24,7 +24,10 @@ What's built so far:
   day is cancelled or moved (on the site, in chat or by the owner's assistant), everyone
   waiting on it gets one text; the first to book gets it. It's stored as "Waitlist day" on
   the client's Square profile and cleared when they book that day.
-- Next: Square-app cancellations alerting the waitlist (webhook), custom-time requests, payment links.
+- **Cancellations made in the Square app** (once the webhook is set up, infra/README.md): Square
+  tells the app, which texts the client (with text consent) and the day's waitlist, the
+  same as a cancellation on the site. Moves made in the Square app don't text yet.
+- Next: custom-time requests, payment links.
 
 Cost at a small shop's volume (about 120 texts a month): around $3 a month, mostly the
 number's $2 lease. Registration has no fee on AWS's pricing page.

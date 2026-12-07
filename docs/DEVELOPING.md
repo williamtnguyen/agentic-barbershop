@@ -69,6 +69,7 @@ sees new or changed secrets after you stop and restart it.
 | `SMS_ORIGINATION_IDENTITY`, `SMS_CONFIGURATION_SET` | The shop's texting number in AWS End User Messaging; empty keeps texting off | [TEXTING.md](TEXTING.md) |
 | `OWNER_MOBILE` | Your own phone: texts clients send to the shop number are forwarded here | Your choice |
 | `VERIFICATION_SECRET` | Optional; signs the booking codes. Empty derives one from the Square access token | Your choice |
+| `SQUARE_WEBHOOK_SIGNATURE_KEY` | Deployed only; leave empty in a codespace. Turns on Square's booking webhook so cancellations made in the Square app also text the client and the waitlist ([infra/README.md](../infra/README.md)) | Square Developer Dashboard → Webhooks → your subscription |
 | `SITE_URL`, `REMINDER_HOUR`, `WAITLIST_DAYS` | The booking site linked from texts; the shop-time hour day-before reminders go out (default 10); how many days ahead full days get a waitlist (default 21) | Your choice |
 | `ADMIN_PASSWORD` | Owner's sign-in for the admin page (`/#admin`), 12+ characters. Empty turns admin off | Your choice; a passphrase from your password manager |
 

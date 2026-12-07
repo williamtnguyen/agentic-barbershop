@@ -100,7 +100,8 @@ Each line is roughly one small PR.
 - [ ] Custom-time requests at 1.5×; payment links for unpaid cuts
 - [ ] Barber approval and takeover by text
 - [x] Waitlist for full days: join on the booking page or in chat with the texted code; one text when a spot opens there, first to book gets it; stored on the client's Square profile
-- [ ] Notifications from Square webhooks, rebooking nudges
+- [x] Square booking webhook: cancellations made in the Square app text the client and the waitlist
+- [ ] Rebooking nudges; texts for moves made in the Square app
 - [ ] Running-late check-ins: confirm timing with the barber mid-cut, warn the next client
 
 **Admin and door access**

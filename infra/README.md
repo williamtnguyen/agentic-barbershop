@@ -24,6 +24,20 @@ start, named after the setting it sets. They override the stack's defaults
 | `/agentic-barbershop/BUSINESS_NAME` | String | Recommended |
 | `/agentic-barbershop/BUSINESS_TIMEZONE` | String | If not `America/Los_Angeles` |
 | `/agentic-barbershop/ADMIN_PASSWORD` | SecureString | For the owner's page at `/#admin` (12+ characters) |
+| `/agentic-barbershop/SITE_URL` | String | The site's address (`https://example.com`), linked from texts |
+| `/agentic-barbershop/VERIFICATION_SECRET` | SecureString | Recommended: signs booking codes (`openssl rand -hex 32`) |
+| `/agentic-barbershop/SQUARE_WEBHOOK_SIGNATURE_KEY` | SecureString | For cancellations made in the Square app (below) |
+
+Texting adds its own (`SMS_ORIGINATION_IDENTITY`, `OWNER_MOBILE`, ...; [docs/TEXTING.md](../docs/TEXTING.md)).
+
+**Square webhook.** So that cancellations made in the Square app also text the client and
+the waitlist: Square Developer Dashboard → your app → **Production** → **Webhooks →
+Subscriptions → Add subscription**: URL `SITE_URL` + `/api/square/webhook`, API version
+the latest, event `booking.updated`. Save, copy its **Signature key** into
+`SQUARE_WEBHOOK_SIGNATURE_KEY`, force a cold start, then **Send test event**: Square
+shows a 200 response. A 403 means the URL in Square doesn't exactly match `SITE_URL` +
+`/api/square/webhook` (the signature covers it) or the key is wrong. From then on every
+cancellation, on the site, in chat or in Square, is announced from the webhook, once.
 
 In a codespace that already has the sandbox token as a Codespaces secret, nothing needs
 pasting:

@@ -28,6 +28,7 @@ def build_backend(settings: Settings) -> BookingBackend:
         settings.business_name,
         settings.site_url,
         waitlist_days=settings.waitlist_days,
+        cancellations_by_webhook=bool(settings.square_webhook_signature_key and settings.site_url),
     )  # type: ignore[return-value]
 
 

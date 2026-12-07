@@ -113,8 +113,12 @@ class TextingBackend:
         site_url: str = "",
         clock: Clock = utc_now,
         waitlist_days: int = WAITLIST_DAYS,
+        cancellations_by_webhook: bool = False,
     ):
         self._inner = inner
+        # Square's webhook (square_webhook.py) announces every cancellation, the Square
+        # app's included; then cancelling here leaves the announcing to it.
+        self.cancellations_by_webhook = cancellations_by_webhook
         self.waitlist_days = waitlist_days  # how far ahead full days are offered
         self.texter = texter
         self.shop_name = shop_name
@@ -157,9 +161,15 @@ class TextingBackend:
 
     def cancel_booking(self, booking: Booking) -> Booking:
         cancelled = self._inner.cancel_booking(booking)
+        if not self.cancellations_by_webhook:
+            self.announce_cancellation(cancelled)
+        return cancelled
+
+    def announce_cancellation(self, cancelled: Booking) -> None:
+        """Tell the client their booking is cancelled, and the day's waitlist that a time
+        opened (but not the client who cancelled)."""
         self.texts.cancelled(cancelled)
         self._freed(cancelled.start_at, cancelled.customer_id)
-        return cancelled
 
 
 def send_reminders(texts: AppointmentTexts, backend: BookingBackend, now: Clock = utc_now) -> int:
