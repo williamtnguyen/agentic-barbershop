@@ -1,4 +1,7 @@
-/** The two deployed environments. Each lives in its own AWS account. */
+/**
+ * The two stacks, named for the Square environment they use. One per AWS account: both read
+ * the same settings path. The live shop runs prod in the beta account for now (docs/AWS.md).
+ */
 export interface StageConfig {
   readonly name: "beta" | "prod";
   /** Which Square environment the agent service talks to. */

@@ -1,18 +1,24 @@
 # AWS setup
 
-A one-time setup, step by step: accounts, sign-in, budget, Claude on Bedrock, and how
-code will reach `beta` and `prod`. Parts 1–5 work today and get Chat running in a
-codespace. Parts 6–7 describe the deploy pipeline, which lands with the infra PR.
+A one-time setup, step by step: accounts, sign-in, budget, Claude on Bedrock, your
+domain, and how code reaches the shop. Parts 1–5 get Chat running in a codespace; parts
+6–7 put the shop online.
 
 ## The shape
 
 ```
 Your existing AWS account  ── management account: billing, budget, sign-in. Runs nothing.
-├── beta account           ── pre-prod: Square sandbox, deployed on every merge to main
-└── prod account           ── real shop: deployed after beta's tests pass and you approve
+└── beta account           ── the live shop for now: the Shop-prod stack, real Square,
+                              deployed from main after CI passes and you approve
+Codespace                  ── where changes are tried first, on the Square sandbox
 ```
 
-Separate accounts are free and keep beta from ever touching prod data or limits. You sign
+The stack is named for the Square environment it uses (`prod` = production), not for the
+account. A second account can take the live shop later; nothing in the code assumes which
+account it is. One account holds one stack: both read the same `/agentic-barbershop/`
+settings, so don't deploy `Shop-beta` beside `Shop-prod`.
+
+Separate accounts are free, so a separate prod account is easy to add later. You sign
 in once (IAM Identity Center) and pick the account. **No long-lived access keys anywhere**:
 the codespace uses a browser sign-in, the pipeline uses GitHub's OIDC, and app secrets live
 in SSM Parameter Store inside each account.
@@ -21,7 +27,7 @@ in SSM Parameter Store inside each account.
 |---|---|---|
 | Your sign-in | Identity Center user (+ MFA) | Part 3 |
 | Codespace → AWS | `~/.aws` in the codespace, short-lived | `aws configure sso` (part 5) |
-| GitHub Actions → AWS | An IAM role trusted only for this repo's `beta`/`prod` environments | Part 7 |
+| GitHub Actions → AWS | An IAM role trusted only for this repo's `prod` environment | Part 7 |
 | App settings and secrets (Square, texting, ...) | SSM Parameter Store, SecureString, per account | Part 7 |
 
 Use `us-west-2` for everything unless noted.
@@ -57,6 +63,8 @@ Still in the existing account:
 
    Each needs a unique email. Most providers deliver `name+anything@` to your normal inbox. Leave the
    IAM role name as the default. Billing for both rolls up to the management account's card.
+   The prod account is optional for now, since the beta account runs the live shop (see
+   [The shape](#the-shape)); skip it, or keep it for later.
 3. **Budget**: **Billing and Cost Management → Budgets → Create budget → Use a template →
    Monthly cost budget**. Amount `10`, your email. It covers the whole organization and
    emails you at 85% and 100% of actual spend and when the forecast passes 100%. Budgets
@@ -90,7 +98,7 @@ know about new accounts, which beta and prod are:
   Sonnet 5 and 5.5 return `not available for this account` even with quota. Sonnet 4.6
   works. More access comes with account history, or through an AWS account manager.
 
-For **beta**, then again for **prod**:
+For **beta** (and **prod**, if you made it):
 
 1. Access portal → the account → **AdministratorAccess** → console, region **us-west-2**.
 2. **Amazon Bedrock → Model catalog → Claude Sonnet 4.6 → Open in playground**.
@@ -135,7 +143,7 @@ aws configure sso --use-device-code
 | Default output format | `json` |
 | Profile name | `beta` |
 
-Run it again and pick `barbershop-prod`, profile name `prod`; it reuses the `shop` session.
+With a prod account, run it again and pick `barbershop-prod`, profile name `prod`; it reuses the `shop` session.
 
 Check it, then point the app at beta:
 
@@ -149,7 +157,8 @@ Restart `scripts/dev.sh`; the Chat tab now answers.
 The sign-in lasts up to 8 hours. When it expires: `aws sso login --sso-session shop
 --use-device-code`. A new codespace needs `aws configure sso` again (part 5 only).
 
-Develop against `beta`. Use `prod` only for deliberate checks; the pipeline deploys there.
+The `beta` profile is the live shop's account: the codespace uses it for Bedrock (Chat and
+scenarios) and for first deploys and settings. Code ships through the pipeline (part 7).
 
 ## 6. Domain and certificates
 
@@ -170,40 +179,44 @@ Develop against `beta`. Use `prod` only for deliberate checks; the pipeline depl
 
 ## 7. Deploying
 
-**Pipeline**: GitHub Actions, not CodePipeline. It's free for this public repo, the CI
-already runs there, and approvals use GitHub environments.
+**Pipeline** (`.github/workflows/deploy.yml`): GitHub Actions, free for this public repo.
 
 ```
-PR opened ──► CI: lint, unit tests, web build (today)
-merge to main
-   └─► deploy to beta (cdk deploy, OIDC role in beta)
-        └─► integration tests against beta's URLs
-             └─► wait for your approval (GitHub "prod" environment)
-                  └─► deploy to prod ──► smoke test prod
+PR ──► CI: lint, tests, web build, synth
+merge to main ──► CI on main passes
+   └─► Deploy waits for your approval (GitHub "prod" environment; tap Approve in the app)
+        └─► build, cdk deploy Shop-prod (OIDC role, no stored keys) ──► smoke test
 ```
 
-- **Integration tests** call the deployed beta: health, services and open times from the
-  Square sandbox, one chat turn through Bedrock, and the web app loading. A failure stops
-  the pipeline before prod.
-- **Beta** uses the Square sandbox (and an SMS simulator number, which can't text real phones; [TEXTING.md](TEXTING.md)).
-  **Prod** uses the real Square account.
-- **Rollback**: revert the PR; the pipeline redeploys.
-- **Cost**: idle beta is cents a month (Lambda and S3 charge for use,
-  plus $0.50 per hosted zone). Prod is the same plus Bedrock per conversation.
+- **Smoke test**: the site, `/api/health` and the services list from Square must answer,
+  or the run fails (the deploy itself stays; fix forward or revert).
+- **Run workflow** (Actions → Deploy) redeploys main on demand, for example after changing
+  a setting.
+- **Rollback**: revert the PR on GitHub, then approve the deploy it starts.
+- **Agent changes** are tried in the codespace first (`uv run pytest -m scenario`).
 
-The pipeline lands in its own PR. The first deploy is by hand, with exact commands in
-[infra/README.md](../infra/README.md). One-time steps:
+The first deploy is by hand, with exact commands in [infra/README.md](../infra/README.md).
+One-time steps for the pipeline:
 
-1. `cdk bootstrap` each account (`--profile beta`, `--profile prod`).
-2. Deploy the small GitHub-access stack to each account by hand. It creates GitHub's OIDC
-   provider and a deploy role that only this repo's `beta` or `prod` environment can use.
-3. GitHub → repo **Settings → Environments**: create `beta`, and `prod` with **Required
-   reviewers** = you and **Deployment branches** = `main`.
-4. Put app secrets into each account's Parameter Store:
+1. `cdk bootstrap` the account (`--profile beta`; with your domain flags, so us-east-1 is
+   bootstrapped too).
+2. Deploy the GitHub-access stack once: `npx cdk deploy GithubDeploy -c stage=prod
+   --profile beta`. It creates GitHub's OIDC provider and the `github-deploy` role, which
+   only this repo's `prod` environment can use.
+3. GitHub → repo **Settings → Environments → New environment** `prod`:
+   - **Required reviewers**: you. Without it, merges deploy with no approval.
+   - **Deployment branches and tags**: selected branches, `main`.
+   - **Environment variables**: `AWS_ACCOUNT_ID` (the beta account's 12 digits), `DOMAIN`
+     and `HOSTED_ZONE_ID` (part 6), and the web app's `VITE_BUSINESS_NAME`,
+     `VITE_BRAND_EMAIL` and any other `VITE_BRAND_*` ([DEVELOPING.md](DEVELOPING.md)).
+     These are public on the site anyway, so they're variables, not secrets. The run
+     masks them (`***`) in its logs, which anyone can read on a public repo, and sets no
+     environment URL, so nothing ties the repo to the shop.
+4. App settings and secrets go in the account's Parameter Store, never in GitHub:
 
    ```bash
-   aws ssm put-parameter --profile beta --type SecureString \
-     --name /agentic-barbershop/square-access-token --value '...'
+   read -rs V && aws ssm put-parameter --profile beta --type SecureString --overwrite \
+     --name /agentic-barbershop/SQUARE_ACCESS_TOKEN --value "$V"
    ```
 
-   Type the value in the terminal; never paste it into a file in the repo.
+   [infra/README.md](../infra/README.md) lists every parameter.

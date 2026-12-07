@@ -1,0 +1,89 @@
+name: Deploy
+
+# Ships main to the shop once CI passes on it, after you approve in GitHub. The "prod"
+# environment holds the approval (Required reviewers) and the settings below, and only
+# it can use the keyless deploy role (infra/lib/github-deploy-stack.ts).
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch: # "Run workflow": redeploy main, say after changing a setting
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # exchange GitHub's token for the AWS role; no stored keys
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    # No environment URL: this repo is public, and so are its deployments and run logs.
+    environment: prod
+    defaults:
+      run:
+        working-directory: infra
+    env:
+      # Environment variables on the "prod" environment (Settings → Environments → prod).
+      VITE_BUSINESS_NAME: ${{ vars.VITE_BUSINESS_NAME }}
+      VITE_BRAND_EMAIL: ${{ vars.VITE_BRAND_EMAIL }}
+      VITE_BRAND_PHONE: ${{ vars.VITE_BRAND_PHONE }}
+      VITE_BRAND_ADDRESS: ${{ vars.VITE_BRAND_ADDRESS }}
+      VITE_BRAND_HOURS: ${{ vars.VITE_BRAND_HOURS }}
+      VITE_BRAND_INSTAGRAM: ${{ vars.VITE_BRAND_INSTAGRAM }}
+      VITE_BRAND_PALETTE: ${{ vars.VITE_BRAND_PALETTE }}
+      VITE_BRAND_STATUS: ${{ vars.VITE_BRAND_STATUS }}
+      DOMAIN: ${{ vars.DOMAIN }}
+      HOSTED_ZONE_ID: ${{ vars.HOSTED_ZONE_ID }}
+    steps:
+      # The repo is public and so are these logs: hide every shop-specific value in them
+      # (the domain, account, zone and brand settings print as ***).
+      - name: Mask shop details
+        env:
+          AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+        working-directory: .
+        run: |
+          for value in "$AWS_ACCOUNT_ID" "$DOMAIN" "$HOSTED_ZONE_ID" "$VITE_BUSINESS_NAME" \
+            "$VITE_BRAND_EMAIL" "$VITE_BRAND_PHONE" "$VITE_BRAND_ADDRESS" "$VITE_BRAND_INSTAGRAM"; do
+            [ -n "$value" ] && echo "::add-mask::$value"
+          done
+          true
+      - uses: actions/checkout@v4
+        with:
+          # The commit CI passed on, not whatever main is by now.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            infra/package-lock.json
+            apps/web/package-lock.json
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/github-deploy
+          aws-region: us-west-2
+          mask-aws-account-id: true
+      - run: npm ci
+      - run: npm run build
+      - name: Deploy
+        run: |
+          context=(-c stage=prod)
+          if [ -n "$DOMAIN" ]; then context+=(-c "domain=$DOMAIN" -c "hostedZoneId=$HOSTED_ZONE_ID"); fi
+          npx cdk deploy Shop-prod "${context[@]}" --require-approval never --outputs-file outputs.json
+          echo "SITE_URL=$(jq -r '.["Shop-prod"].SiteUrl' outputs.json)" >> "$GITHUB_ENV"
+      - name: Smoke test
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 10 "$SITE_URL/" -o /dev/null
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 10 "$SITE_URL/api/health"
+          curl --fail --silent --show-error --retry 3 --retry-all-errors --retry-delay 10 "$SITE_URL/api/services" -o /dev/null
+          echo "Live at $SITE_URL"

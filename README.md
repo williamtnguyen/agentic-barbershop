@@ -57,7 +57,7 @@ from the same number, only to clients who opted in. Square's client texts are tu
 |---|---|---|
 | `services/agent/` | Python service: FastAPI app, Strands agents, Square integration, texting | skeleton |
 | `apps/web/` | React web app (Vite + TypeScript + Tailwind + shadcn/ui): Book, Chat and Consultation tabs; owner page at `/#admin` | built |
-| `infra/` | AWS CDK (TypeScript): API on Lambda, web app on S3 + CloudFront, per account (beta, prod). See [infra/README.md](infra/README.md) | deployable |
+| `infra/` | AWS CDK (TypeScript): API on Lambda, web app on S3 + CloudFront; the live shop is `Shop-prod` in the beta account. See [infra/README.md](infra/README.md) | deployable |
 
 ## Stack
 
@@ -86,7 +86,7 @@ Each line is roughly one small PR.
 
 **Deploy**
 - [x] Infra: Lambda + HTTP API + Parameter Store + S3/CloudFront (CDK), beta and prod accounts
-- [ ] Deploy pipeline: merge → beta → integration tests → approve → prod (GitHub Actions)
+- [x] Deploy pipeline: merge → CI → approve in GitHub → deploy → smoke test (GitHub Actions, keyless)
 - [x] Stateless chat: the browser sends the recent turns with each message, so any server (or Lambda) can answer; no database
 - [ ] Square webhook endpoint with signature verification
 
