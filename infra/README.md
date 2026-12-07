@@ -65,13 +65,22 @@ bundles to exist.
 The deploy prints `SiteUrl` (the web app) and `ApiUrl`. Open `SiteUrl`; the Book tab
 should show the sandbox's services. `ApiUrl` + `/docs` is the API's interactive docs.
 
-For the pipeline, once per account:
+The live shop is `Shop-prod` (real Square) in the beta account; the same commands with
+`prod` deploy it. Remove a `Shop-beta` there first (`npx cdk destroy Shop-beta -c stage=beta
+--profile beta`): both read the same parameters.
+
+## Pipeline
+
+After the first deploy, merges ship through `.github/workflows/deploy.yml`: CI passes on
+main, the run waits for your approval in GitHub, then deploys `Shop-prod` and smoke-tests
+it. Once per account:
 
 ```bash
-npx cdk deploy GithubDeploy -c stage=beta --profile beta
+npx cdk deploy GithubDeploy -c stage=prod --profile beta
 ```
 
-Prod is the same with `prod`, once it has a Square production token.
+Then the GitHub `prod` environment (reviewers, branch and variables) as in
+[docs/AWS.md](../docs/AWS.md) part 7.
 
 ## Checks
 
