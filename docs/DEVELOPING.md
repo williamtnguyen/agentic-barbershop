@@ -90,8 +90,9 @@ as Codespaces secrets.
 ## 6. Square sandbox (for real Square data)
 
 1. At <https://developer.squareup.com>, open (or create) your app and switch to **Sandbox**.
-2. From the sandbox test account, open the **Square Dashboard** and set up Appointments:
-   add your services, mark them bookable online, and set your availability.
+2. From the sandbox test account, open the **Square Dashboard** and set up Appointments
+   with one team member bookable online. The sandbox dashboard often has no screens for
+   services, so copy your real ones in step 5 instead.
 3. Copy the sandbox **access token** into the Codespaces secret `SQUARE_ACCESS_TOKEN`,
    and set `SQUARE_MODE=live` and `SQUARE_ENVIRONMENT=sandbox`. The app uses the
    account's only location automatically; set `SQUARE_LOCATION_ID` only if there are
@@ -101,6 +102,19 @@ as Codespaces secrets.
 4. Restart the codespace, then run the read-only check:
    `uv run --package agent-service python -m agent_service.square.smoke`. It should list
    your services and the next open times.
+5. Copy your real shop's services and hours into the sandbox:
+
+   ```bash
+   uv run --package agent-service python -m agent_service.sandbox_copy
+   ```
+
+   It asks for your **production** access token (Developer Console → your app →
+   Production), which it only reads with and never saves, shows what it will change, and
+   asks before writing to the sandbox. Each copied service's description starts with
+   "Sandbox copy", so the Book tab shows which shop you're on. Services are matched by
+   name, so run it again after changing services or hours in Square; sandbox-only
+   services are removed. Staff availability and booking rules (how far ahead clients may
+   book) aren't copied: Square's API can't set them.
 
 Never point a development setup at `production` until the app is deployed and tested:
 bookings made there are real.
