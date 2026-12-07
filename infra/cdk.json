@@ -1,6 +1,7 @@
 {
   "app": "npx tsx bin/app.ts",
   "context": {
-    "githubRepo": "williamtnguyen/agentic-barbershop"
+    "githubRepo": "williamtnguyen/agentic-barbershop",
+    "@aws-cdk/core:defaultCrossStackReferences": "strong"
   }
 }

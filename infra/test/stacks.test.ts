@@ -5,6 +5,7 @@ import { gunzipSync } from "node:zlib";
 import { App } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
+import { CertificateStack, domainFrom } from "../lib/domain";
 import { GithubDeployStack } from "../lib/github-deploy-stack";
 import { ShopStack } from "../lib/shop-stack";
 import { STAGES, stageFrom } from "../lib/stages";
@@ -210,5 +211,72 @@ describe("missing bundles", () => {
 describe("stageFrom", () => {
   it("rejects a missing stage with the fix", () => {
     expect(() => stageFrom(undefined)).toThrow("-c stage=beta");
+  });
+});
+
+describe("custom domain", () => {
+  const site = { name: "shop.example", hostedZoneId: "Z0123456789ABC" };
+
+  function withDomain() {
+    const app = new App();
+    const certs = new CertificateStack(app, "ShopCertificate-prod", {
+      env: { account: env.account, region: "us-east-1" },
+      domain: site,
+    });
+    const stack = new ShopStack(app, "Shop-prod", {
+      env,
+      stage: STAGES.prod,
+      apiBundle,
+      webDist,
+      buildDir,
+      domain: { site, certificate: certs.certificate },
+    });
+    return { certs: Template.fromStack(certs), shop: Template.fromStack(stack) };
+  }
+
+  it("gets a DNS-validated certificate for the domain and www in us-east-1", () => {
+    withDomain().certs.hasResourceProperties("AWS::CertificateManager::Certificate", {
+      DomainName: "shop.example",
+      SubjectAlternativeNames: ["www.shop.example"],
+      ValidationMethod: "DNS",
+      DomainValidationOptions: Match.arrayWith([
+        { DomainName: "shop.example", HostedZoneId: "Z0123456789ABC" },
+      ]),
+    });
+  });
+
+  it("serves the site at the domain and www, and points both at it", () => {
+    const { shop: template } = withDomain();
+    template.hasResourceProperties("AWS::CloudFront::Distribution", {
+      DistributionConfig: Match.objectLike({
+        Aliases: ["shop.example", "www.shop.example"],
+        ViewerCertificate: Match.objectLike({ SslSupportMethod: "sni-only" }),
+      }),
+    });
+    for (const type of ["A", "AAAA"]) {
+      for (const name of ["shop.example.", "www.shop.example."]) {
+        template.hasResourceProperties("AWS::Route53::RecordSet", {
+          Name: name,
+          Type: type,
+          HostedZoneId: "Z0123456789ABC",
+        });
+      }
+    }
+    template.hasOutput("SiteUrl", { Value: "https://shop.example" });
+  });
+
+  it("is optional: without it the site has no aliases or records", () => {
+    const template = shop("prod");
+    template.resourceCountIs("AWS::Route53::RecordSet", 0);
+    template.hasResourceProperties("AWS::CloudFront::Distribution", {
+      DistributionConfig: Match.objectLike({ Aliases: Match.absent() }),
+    });
+  });
+
+  it("needs a bare domain and its hosted zone", () => {
+    expect(domainFrom(undefined, undefined)).toBeUndefined();
+    expect(domainFrom("shop.example", "Z0123456789ABC")).toEqual(site);
+    expect(() => domainFrom("shop.example", undefined)).toThrow(/hostedZoneId=Z/);
+    expect(() => domainFrom("https://shop.example", "Z0123456789ABC")).toThrow(/bare domain/);
   });
 });

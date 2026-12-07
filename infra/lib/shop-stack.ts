@@ -3,11 +3,14 @@ import * as path from "node:path";
 import { CfnOutput, Duration, Fn, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
 import { HttpApi, HttpMethod } from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
+import type * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
+import * as route53 from "aws-cdk-lib/aws-route53";
+import * as route53Targets from "aws-cdk-lib/aws-route53-targets";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as s3deploy from "aws-cdk-lib/aws-s3-deployment";
 import * as events from "aws-cdk-lib/aws-events";
@@ -15,6 +18,7 @@ import * as targets from "aws-cdk-lib/aws-events-targets";
 import * as sns from "aws-cdk-lib/aws-sns";
 import * as subscriptions from "aws-cdk-lib/aws-sns-subscriptions";
 import type { Construct } from "constructs";
+import { hostedZone, type SiteDomain } from "./domain";
 import { compressEngine } from "./engine";
 import { SETTINGS_PARAMETER_PATH, type StageConfig } from "./stages";
 
@@ -26,6 +30,9 @@ export interface ShopStackProps extends StackProps {
   readonly webDist: string;
   /** Where to stage generated files, such as the compressed engine. Defaults next to webDist. */
   readonly buildDir?: string;
+  /** The shop's own domain and its certificate (CertificateStack). Without it the site
+   * is served at its CloudFront address only. */
+  readonly domain?: { readonly site: SiteDomain; readonly certificate: acm.ICertificate };
 }
 
 /**
@@ -35,8 +42,9 @@ export interface ShopStackProps extends StackProps {
  */
 export class ShopStack extends Stack {
   constructor(scope: Construct, id: string, props: ShopStackProps) {
-    super(scope, id, props);
-    const { stage } = props;
+    // The certificate lives in us-east-1 (CloudFront's rule), so this stack reads it across regions.
+    super(scope, id, { ...props, crossRegionReferences: props.domain !== undefined });
+    const { stage, domain } = props;
 
     // --- Agent service -------------------------------------------------------------
     const logGroup = new logs.LogGroup(this, "ApiLogs", {
@@ -182,6 +190,10 @@ export class ShopStack extends Stack {
       comment: `agentic-barbershop ${stage.name}`,
       defaultRootObject: "index.html",
       priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
+      ...(domain && {
+        domainNames: [domain.site.name, `www.${domain.site.name}`],
+        certificate: domain.certificate,
+      }),
       defaultBehavior: {
         origin: origins.S3BucketOrigin.withOriginAccessControl(site),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
@@ -223,7 +235,22 @@ export class ShopStack extends Stack {
       });
     }
 
-    new CfnOutput(this, "SiteUrl", { value: `https://${distribution.distributionDomainName}` });
+    if (domain) {
+      // The domain and www both point at the site, over IPv4 and IPv6.
+      const zone = hostedZone(this, domain.site);
+      const target = route53.RecordTarget.fromAlias(new route53Targets.CloudFrontTarget(distribution));
+      for (const [id, recordName] of [
+        ["Apex", domain.site.name],
+        ["Www", `www.${domain.site.name}`],
+      ]) {
+        new route53.ARecord(this, `${id}A`, { zone, recordName, target });
+        new route53.AaaaRecord(this, `${id}Aaaa`, { zone, recordName, target });
+      }
+    }
+
+    new CfnOutput(this, "SiteUrl", {
+      value: domain ? `https://${domain.site.name}` : `https://${distribution.distributionDomainName}`,
+    });
     new CfnOutput(this, "ApiUrl", { value: `${api.apiEndpoint}/api` });
     new CfnOutput(this, "InboundTextsTopic", {
       value: inboundTexts.topicArn,
