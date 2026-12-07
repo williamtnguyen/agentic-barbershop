@@ -1,6 +1,6 @@
 """The booking operations the agents rely on, implemented by the live and fake Square clients."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
@@ -46,4 +46,14 @@ class BookingBackend(Protocol):
 
     def sms_consent(self, customer_id: str) -> str | None:
         """When and where the client agreed to texts, or None if they haven't."""
+        ...
+
+    def set_waitlist_day(self, customer_id: str, day: date | None) -> None: ...
+
+    def waitlist_day(self, customer_id: str) -> date | None: ...
+
+    def customers_waiting_on(self, day: date) -> list[Customer]: ...
+
+    def open_weekdays(self) -> set[int]:
+        """Weekdays the shop opens, Monday 0."""
         ...

@@ -179,3 +179,26 @@ def test_the_prompt_asks_for_consent_and_the_code_only_while_texting_is_on(setti
     assert "send_booking_code" in on
     off = build_prompt(settings, NOW)
     assert "send_booking_code" not in off and "texts_ok" not in off
+
+
+def test_joins_the_waitlist_after_the_code(shop, fake_square, settings, clock, scripted_model):
+    state = ChatState()
+    model = scripted_model(
+        [
+            {"tool": "join_waitlist", "input": {"day": "2026-11-19", "phone": SAM}},
+            {"tool": "send_booking_code", "input": {"phone": SAM}},
+            {
+                "tool": "join_waitlist",
+                "input": {"day": "2026-11-19", "phone": SAM, "code": "482913", "first_name": "Sam"},
+            },
+            {"text": "You're on the list for Thursday."},
+        ]
+    )
+    run(shop, settings, model, clock, state)
+    first, _sent, joined = tool_results(model)
+    assert first == {"error": NEED_CODE}
+    assert joined == {"waitlisted": True, "day": "Thu, Nov 19"}
+    sam = fake_square.find_customer_by_phone(SAM)
+    from datetime import date
+
+    assert fake_square.waitlist_day(sam.id) == date(2026, 11, 19)

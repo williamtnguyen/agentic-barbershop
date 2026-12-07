@@ -22,7 +22,13 @@ def build_backend(settings: Settings) -> BookingBackend:
     texter = build_texter(settings)
     if texter is None:
         return square
-    return TextingBackend(square, texter, settings.business_name, settings.site_url)  # type: ignore[return-value]
+    return TextingBackend(
+        square,
+        texter,
+        settings.business_name,
+        settings.site_url,
+        waitlist_days=settings.waitlist_days,
+    )  # type: ignore[return-value]
 
 
 def build_model(settings: Settings, model_id: str = "") -> Model:

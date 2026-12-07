@@ -12,7 +12,7 @@ reference together, and while texting is on, booking needs the code texted to th
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from strands import tool
@@ -37,6 +37,7 @@ from agent_service.square.backend import BookingBackend
 from agent_service.square.client import SquareError, normalize_phone
 from agent_service.square.models import Booking, Service
 from agent_service.texting import TextingError
+from agent_service.waitlist import day_label
 
 MAX_SEARCH_DAYS = 14
 MAX_SLOTS_RETURNED = 40
@@ -280,6 +281,43 @@ def build_tools(
         return {"sent": True}
 
     @tool
+    def join_waitlist(
+        day: str, phone: str, code: str | None = None, first_name: str | None = None
+    ) -> dict:
+        """Put the client on the waitlist for a full day: they get one text if a spot opens
+        that day, and the first to book gets it. Needs their number confirmed with the code,
+        like booking.
+
+        Args:
+            day: The full day, YYYY-MM-DD local.
+            phone: The client's mobile number.
+            code: The 6-digit code they got by text, when send_booking_code was used.
+            first_name: Needed if they're a new client.
+        """
+        try:
+            wanted = date.fromisoformat(day)
+            number = normalize_phone(phone)
+        except ValueError:
+            return {"error": "Use the day as YYYY-MM-DD and a 10-digit US mobile number."}
+        problem = confirmed(number, code)
+        if problem:
+            return {"error": problem}
+        today = now().astimezone(tz).date()
+        window = texting.waitlist_days if texting else 0
+        if not today <= wanted < today + timedelta(days=window):
+            return {"error": f"The waitlist covers the next {window} days."}
+        try:
+            customer = backend.find_customer_by_phone(number)
+            if customer is None:
+                if not first_name:
+                    return {"error": "Ask for their first name: they're a new client."}
+                customer = backend.create_customer(number, first_name)
+            backend.set_waitlist_day(customer.id, wanted)
+        except SquareError as error:
+            return {"error": str(error)}
+        return {"waitlisted": True, "day": day_label(wanted)}
+
+    @tool
     def book_appointment(
         service: str,
         start: str,
@@ -428,4 +466,4 @@ def build_tools(
         cancel_booking,
         reschedule_booking,
     ]
-    return [send_booking_code, *tools] if needs_code else tools
+    return [send_booking_code, join_waitlist, *tools] if needs_code else tools

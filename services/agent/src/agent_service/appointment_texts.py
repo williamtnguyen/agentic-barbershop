@@ -15,6 +15,7 @@ from agent_service.booking import Clock, shop_bookings, utc_now
 from agent_service.square.backend import BookingBackend
 from agent_service.square.models import Booking, Customer, Slot
 from agent_service.texting import Texter
+from agent_service.waitlist import WAITLIST_DAYS, tell_waiting_clients
 
 logger = logging.getLogger(__name__)
 
@@ -98,17 +99,44 @@ class AppointmentTexts:
 
 
 class TextingBackend:
-    """The Square backend, texting the client after each booking change Square accepts.
+    """The Square backend, texting the client after each booking change Square accepts,
+    and the waitlist when a cancellation or move frees a time (waitlist.py).
 
     Everything else passes straight through to the wrapped backend.
     """
 
-    def __init__(self, inner: BookingBackend, texter: Texter, shop_name: str, site_url: str = ""):
+    def __init__(
+        self,
+        inner: BookingBackend,
+        texter: Texter,
+        shop_name: str,
+        site_url: str = "",
+        clock: Clock = utc_now,
+        waitlist_days: int = WAITLIST_DAYS,
+    ):
         self._inner = inner
+        self.waitlist_days = waitlist_days  # how far ahead full days are offered
         self.texter = texter
         self.shop_name = shop_name
         self.site_url = site_url
+        self._now = clock
         self.texts = AppointmentTexts(inner, texter, shop_name, site_url)
+
+    def _freed(self, start: datetime, skip: str | None) -> None:
+        tell_waiting_clients(
+            self._inner, self.texter, self.shop_name, start, self.site_url, skip, self._now
+        )
+
+    def _off_waitlist_if_booked(self, booking: Booking) -> None:
+        """Booked on the day they were waiting on: they've got their spot."""
+        if not booking.customer_id:
+            return
+        try:
+            day = booking.start_at.astimezone(self._inner.tz).date()
+            if self._inner.waitlist_day(booking.customer_id) == day:
+                self._inner.set_waitlist_day(booking.customer_id, None)
+        except Exception:
+            logger.exception("clearing a waitlist day failed")
 
     def __getattr__(self, name: str):
         return getattr(self._inner, name)
@@ -116,16 +144,21 @@ class TextingBackend:
     def create_booking(self, slot: Slot, customer_id: str, note: str | None = None) -> Booking:
         booking = self._inner.create_booking(slot, customer_id, note)
         self.texts.booked(booking)
+        self._off_waitlist_if_booked(booking)
         return booking
 
     def reschedule_booking(self, booking: Booking, slot: Slot) -> Booking:
         moved = self._inner.reschedule_booking(booking, slot)
         self.texts.moved(moved)
+        self._off_waitlist_if_booked(moved)
+        if moved.start_at != booking.start_at:
+            self._freed(booking.start_at, booking.customer_id)
         return moved
 
     def cancel_booking(self, booking: Booking) -> Booking:
         cancelled = self._inner.cancel_booking(booking)
         self.texts.cancelled(cancelled)
+        self._freed(cancelled.start_at, cancelled.customer_id)
         return cancelled
 
 
