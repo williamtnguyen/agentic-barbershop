@@ -164,8 +164,9 @@ Develop against `beta`. Use `prod` only for deliberate checks; the pipeline depl
      option 1, with one fewer vendor.
   3. Keep DNS at your registrar and add the records by hand. Free, but every certificate
      and subdomain is a manual step.
-- Planned names: the site on the root domain, the API on `api.`, beta on `beta.` and
-  `api.beta.`.
+- The site is served on the root domain and `www.`, with the API at `/api` on the same
+  address. The hosted zone must be in the account the stack deploys to; the stack makes
+  the certificate and records (`-c domain=… -c hostedZoneId=…`, see infra/README.md).
 
 ## 7. Deploying
 

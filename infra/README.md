@@ -73,6 +73,25 @@ npx cdk deploy GithubDeploy -c stage=beta --profile beta
 
 Prod is the same with `prod`, once it has a Square production token.
 
+## Your own domain
+
+With a Route 53 hosted zone for the domain in the same account (docs/AWS.md part 6), add
+two context values to `bootstrap` and `deploy`:
+
+```bash
+DOMAIN="-c domain=example.com -c hostedZoneId=Z0123456789ABC"   # Route 53 → Hosted zones
+npx cdk bootstrap -c stage=prod $DOMAIN --profile beta    # once: also bootstraps us-east-1
+npx cdk deploy Shop-prod -c stage=prod $DOMAIN --profile beta
+```
+
+The deploy also creates `ShopCertificate-<stage>` in us-east-1 (CloudFront only takes
+certificates from there): a free certificate for the domain and `www.`, validated and
+renewed through DNS records it adds to the zone. The first deploy waits a few minutes for
+it to issue. Both names then point at the site, the API stays at `/api` on the same
+address, `SiteUrl` becomes `https://example.com`, and the CloudFront address keeps
+working. Set `SITE_URL` to match. Leave both values off to serve at the CloudFront
+address only.
+
 ## Checks
 
 ```bash
