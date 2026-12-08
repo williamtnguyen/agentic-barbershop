@@ -31,7 +31,7 @@ from agent_service.booking import (
 from agent_service.square.backend import BookingBackend
 from agent_service.square.client import SquareError, normalize_phone
 from agent_service.square.models import Booking, Service
-from agent_service.texting import TextingError
+from agent_service.texting import TextingError, textable
 from agent_service.waitlist import day_label, full_days
 
 logger = logging.getLogger(__name__)
@@ -52,6 +52,7 @@ API_MESSAGES = {
 }
 VERIFY_FIRST = "verify_phone"
 CODE_NOT_SENT = "We couldn't send a code just now. Try again in a minute."
+NOT_US = "We can only text US mobile numbers. Enter a US number to book."
 BAD_CODE = "That code didn't match or has expired. Check it, or send a new one."
 OPTED_OUT = (
     "This number replied STOP to our texts, so we can't send a code. "
@@ -410,6 +411,8 @@ def send_code(body: CodeRequest, texting: Texting, key: VerificationKey, now: No
     """Text a code that proves the client holds this phone. Not needed while texting is off."""
     if texting is None:
         return CodeSent(required=False)
+    if not textable(body.phone):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, NOT_US)
     code, token = verification.issue(key, body.phone, now())
     try:
         sent = texting.texter.send(

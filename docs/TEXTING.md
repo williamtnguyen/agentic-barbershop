@@ -27,6 +27,10 @@ What's built so far:
 - **Cancellations made in the Square app** (once the webhook is set up, infra/README.md): Square
   tells the app, which texts the client (with text consent) and the day's waitlist, the
   same as a cancellation on the site. Moves made in the Square app don't text yet.
+- **US numbers only**: toll-free numbers can text abroad, and international routes are where
+  SMS fraud runs up bills, so the app only texts +1 numbers. A non-US number gets "We can
+  only text US mobile numbers" instead of a code. The monthly spend limit (part 2) caps
+  the rest.
 - Next: custom-time requests, payment links.
 
 Cost at a small shop's volume (about 120 texts a month): around $3 a month, mostly the

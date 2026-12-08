@@ -112,3 +112,13 @@ def test_one_number_holds_at_most_two_upcoming_bookings(fake_square, clock):
     assert third.json()["detail"].startswith("This number already has 2 upcoming bookings")
     # Asking again for a time it already holds still answers with that booking.
     assert plain.post("/bookings", json=BOOKING).status_code == 201
+
+
+def test_only_us_numbers_get_a_code(client, texter):
+    response = client.post("/bookings/code", json={"phone": "+44 7700 900123"})
+    assert response.status_code == 422
+    assert (
+        response.json()["detail"]
+        == "We can only text US mobile numbers. Enter a US number to book."
+    )
+    assert texter.sent == []

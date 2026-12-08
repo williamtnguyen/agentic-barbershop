@@ -36,7 +36,7 @@ from agent_service.chat_session import ChatState, PendingCode, VerifiedPhone
 from agent_service.square.backend import BookingBackend
 from agent_service.square.client import SquareError, normalize_phone
 from agent_service.square.models import Booking, Service
-from agent_service.texting import TextingError
+from agent_service.texting import TextingError, textable
 from agent_service.waitlist import day_label
 
 MAX_SEARCH_DAYS = 14
@@ -268,6 +268,8 @@ def build_tools(
             number = normalize_phone(phone)
         except ValueError:
             return {"error": "That isn't a 10-digit US mobile number. Ask them to check it."}
+        if not textable(number):
+            return {"error": "Only US mobile numbers can get the code. Ask for a US number."}
         code, token = verification.issue(session.key, number, now())
         try:
             sent = texting.texter.send(
