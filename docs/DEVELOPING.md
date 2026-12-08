@@ -54,6 +54,7 @@ sees new or changed secrets after you stop and restart it.
 | `SQUARE_MODE` | `fake` (practice shop) or `live` (Square) | Your choice |
 | `SQUARE_ENVIRONMENT` | `sandbox` or `production` | Your choice; stay on `sandbox` for testing |
 | `SQUARE_ACCESS_TOKEN` | Square API token | Square Developer Console → your app → **Credentials** |
+| `SQUARE_APPLICATION_ID`, `SQUARE_APPLICATION_SECRET`, `SQUARE_REFRESH_TOKEN` | Deployed with Square's free Appointments plan: the app's limited, "buyer-level" connection, used instead of the access token. Not needed against the sandbox | `python -m agent_service.square.authorize` ([infra/README.md](../infra/README.md)) |
 | `SQUARE_LOCATION_ID` | Optional; which location to book into. Leave empty if the account has one location | Square Developer Console → your app → **Locations** |
 | `MODEL_PROVIDER` | `bedrock` (default) or `anthropic` | Your choice |
 | `AWS_PROFILE`, `AWS_REGION` | Which AWS sign-in and region to use for Bedrock | Section 5 |

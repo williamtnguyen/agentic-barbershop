@@ -19,7 +19,10 @@ start, named after the setting it sets. They override the stack's defaults
 
 | Parameter | Type | Needed |
 |---|---|---|
-| `/agentic-barbershop/SQUARE_ACCESS_TOKEN` | SecureString | Yes |
+| `/agentic-barbershop/SQUARE_ACCESS_TOKEN` | SecureString | Yes, until the three below are set |
+| `/agentic-barbershop/SQUARE_APPLICATION_ID` | String | With Square's free Appointments plan (below) |
+| `/agentic-barbershop/SQUARE_APPLICATION_SECRET` | SecureString | With Square's free Appointments plan (below) |
+| `/agentic-barbershop/SQUARE_REFRESH_TOKEN` | SecureString | With Square's free Appointments plan (below) |
 | `/agentic-barbershop/SQUARE_LOCATION_ID` | String | Only if the Square account has several locations |
 | `/agentic-barbershop/BUSINESS_NAME` | String | Recommended |
 | `/agentic-barbershop/BUSINESS_TIMEZONE` | String | If not `America/Los_Angeles` |
@@ -27,6 +30,22 @@ start, named after the setting it sets. They override the stack's defaults
 | `/agentic-barbershop/SITE_URL` | String | The site's address (`https://example.com`), linked from texts |
 | `/agentic-barbershop/VERIFICATION_SECRET` | SecureString | Recommended: signs booking codes (`openssl rand -hex 32`) |
 | `/agentic-barbershop/SQUARE_WEBHOOK_SIGNATURE_KEY` | SecureString | For cancellations made in the Square app (below) |
+
+**Square's free Appointments plan.** It refuses bookings written with the personal access
+token ("Merchant subscription does not support write operations"): that token has full
+"seller-level" permissions, which need Appointments Plus. Bookings with "buyer-level"
+permissions work on the free plan, so connect the app with exactly those, once:
+
+1. Square Developer Console → your app → **Production** → **OAuth**: set the **Redirect URL**
+   to `SITE_URL`, and keep the page open for the **Application ID** and **secret**.
+2. In the codespace: `uv run --package agent-service python -m agent_service.square.authorize`.
+   It prints a link: open it signed in to Square, click **Allow**, and paste back the
+   address your site opens at. It saves the three parameters above.
+3. Reload the functions (above). The app then trades the refresh token for a fresh access
+   token whenever it starts, and the personal token is no longer used.
+
+Buyer-level writes can move or cancel only bookings the app made; bookings made in the
+Square app are changed there. The app still reads the whole calendar.
 
 Texting adds its own (`SMS_ORIGINATION_IDENTITY`, `OWNER_MOBILE`, ...; [docs/TEXTING.md](../docs/TEXTING.md)).
 
