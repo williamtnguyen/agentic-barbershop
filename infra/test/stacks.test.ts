@@ -280,3 +280,29 @@ describe("custom domain", () => {
     expect(() => domainFrom("https://shop.example", "Z0123456789ABC")).toThrow(/bare domain/);
   });
 });
+
+describe("GithubDeployStack with GitHub's immutable subject", () => {
+  it("trusts the owner and repository IDs, so a recreated repo with the same name can't deploy", () => {
+    const app = new App();
+    const template = Template.fromStack(
+      new GithubDeployStack(app, "GithubDeploy", {
+        env,
+        stage: STAGES.prod,
+        repo: "owner@123/repo@456",
+      }),
+    );
+    template.hasResourceProperties("AWS::IAM::Role", {
+      AssumeRolePolicyDocument: {
+        Statement: [
+          Match.objectLike({
+            Condition: {
+              StringEquals: Match.objectLike({
+                "token.actions.githubusercontent.com:sub": "repo:owner@123/repo@456:environment:prod",
+              }),
+            },
+          }),
+        ],
+      },
+    });
+  });
+});

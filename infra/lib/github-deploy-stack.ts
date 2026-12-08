@@ -7,7 +7,12 @@ const GITHUB_OIDC = "token.actions.githubusercontent.com";
 
 export interface GithubDeployStackProps extends StackProps {
   readonly stage: StageConfig;
-  /** owner/name of the GitHub repository allowed to deploy. */
+  /**
+   * The GitHub repository allowed to deploy, as it appears in the OIDC token's subject.
+   * Repositories created after July 15, 2026 get GitHub's immutable form, with the owner's
+   * and repository's numeric IDs: owner@OWNER_ID/repo@REPO_ID (`gh api repos/OWNER/REPO
+   * --jq '.owner.id, .id'`). Older ones use plain owner/repo.
+   */
   readonly repo: string;
 }
 
