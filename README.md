@@ -10,40 +10,59 @@ unusual, and keep Square as the single source of truth for bookings and payments
 
 ```mermaid
 flowchart LR
-  web["Web app<br/>chat, booking"]:::people
-  sms["Text messages<br/>AWS End User Messaging"]:::people
-  barber["Barber<br/>approvals, admin"]:::people
+  client["Clients<br/>React site · on-device face mesh"]:::people
+  barber["Barber<br/>admin page"]:::people
+  phone["Text messages<br/>toll-free number"]:::people
 
-  api["Agent service<br/>FastAPI"]:::service
-  frontdesk["Front desk agent<br/>book, pay, notify"]:::agent
-  consult["Consultation agent<br/>photo, face shape, playbook"]:::agent
+  cdn["CloudFront<br/>site from S3"]:::aws
+  api["Agent service<br/>FastAPI on Lambda"]:::service
+  frontdesk["Front desk agent<br/>Strands"]:::agent
+  owner["Owner assistant<br/>Strands"]:::agent
+  consult["Consultation<br/>face match + hair read"]:::agent
+  claude["Claude on Bedrock"]:::aws
+
+  square[("Square<br/>bookings, clients, services")]:::data
+  params[("Parameter Store<br/>settings, secrets")]:::aws
+  sms["End User Messaging SMS"]:::aws
+  workers["Texts + Reminders<br/>Lambda, SNS, EventBridge"]:::service
+  gha["GitHub Actions<br/>CI, approve, CDK deploy"]:::aws
+
   memory[("Client memory")]:::data
-
-  square[("Square<br/>bookings, payments")]:::data
   lock["Smart lock<br/>door codes"]:::device
 
-  web --> api
-  sms --> api
-  barber <--> api
+  client --> cdn
+  barber --> cdn
+  cdn -->|/api| api
   api --> frontdesk
-  frontdesk <-->|style questions| consult
-  frontdesk --> memory
-  consult --> memory
-  frontdesk <--> square
-  square -.->|webhooks| api
+  api --> owner
+  api --> consult
+  frontdesk --> claude
+  owner --> claude
+  consult --> claude
+  api <--> square
+  square -.->|booking webhook| api
+  api --> params
+  api --> sms
+  sms --> phone
+  phone -->|replies| workers
+  workers --> sms
+  workers <--> square
+  gha -.->|OIDC, no keys| api
+  frontdesk -.-> memory
   api -.-> lock
 
   classDef people fill:#EEEDFE,stroke:#534AB7,color:#26215C
   classDef service fill:#E6F1FB,stroke:#185FA5,color:#042C53
   classDef agent fill:#E1F5EE,stroke:#0F6E56,color:#04342C
   classDef data fill:#FAECE7,stroke:#993C1D,color:#4A1B0C
+  classDef aws fill:#FFF4E5,stroke:#B26A00,color:#4A2C00
   classDef device fill:#FBEAF0,stroke:#993556,color:#4B1528
   classDef planned stroke-dasharray:6 4
-  class sms,barber,memory,lock planned
+  class memory,lock planned
 ```
 
-Purple: people and how they reach us. Blue: our service. Green: agents. Orange: data and Square.
-Pink: devices. Dashed borders are planned; solid are built. As pieces ship, remove them from the
+Purple: people and how they reach us. Blue: our code. Green: agents. Amber: AWS services.
+Red: data and Square. Pink: devices. Dashed borders are planned; solid are built. As pieces ship, remove them from the
 `class ... planned` line.
 
 How a text flows: a client texts the shop's number in AWS End User Messaging, which
