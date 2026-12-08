@@ -33,6 +33,26 @@ class TextingError(Exception):
     """A text couldn't be sent for a reason other than the client opting out."""
 
 
+class NotTextable(TextingError):
+    """The number isn't a US (+1) number, and the shop only texts those."""
+
+
+def textable(phone: str) -> bool:
+    """Whether the shop texts this number: US (+1) numbers only. The toll-free number can
+    reach other countries, and international routes are where SMS fraud runs up bills."""
+    try:
+        number = normalize_phone(phone)
+    except ValueError:
+        return False
+    return number.startswith("+1") and len(number) == 12
+
+
+def _us_number(to: str) -> str:
+    if not textable(to):
+        raise NotTextable(f"not a US number: {to!r}")
+    return normalize_phone(to)
+
+
 class Texter(Protocol):
     def send(self, to: str, body: str) -> bool:
         """Text `to` (any US format). False when they've opted out, so nothing was sent."""
@@ -53,7 +73,7 @@ class AwsTexter:
         from botocore.exceptions import ClientError
 
         request = {
-            "DestinationPhoneNumber": normalize_phone(to),
+            "DestinationPhoneNumber": _us_number(to),
             "OriginationIdentity": self._origination,
             "MessageBody": body,
             "MessageType": "TRANSACTIONAL",
@@ -80,7 +100,7 @@ class FakeTexter:
         self._echo = echo
 
     def send(self, to: str, body: str) -> bool:
-        to = normalize_phone(to)
+        to = _us_number(to)
         if to in self.opted_out:
             return False
         self.sent.append((to, body))
