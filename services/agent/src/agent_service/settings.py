@@ -28,6 +28,13 @@ class Settings(BaseSettings):
     square_mode: Literal["live", "fake"] = "live"
     square_environment: Literal["sandbox", "production"] = "sandbox"
     square_access_token: str = ""
+    # Square's free Appointments plan only accepts bookings written with "buyer-level"
+    # permissions, which a personal access token doesn't have. With these set (from
+    # `python -m agent_service.square.authorize`), the app trades the refresh token for a
+    # fresh, limited access token when it starts, and SQUARE_ACCESS_TOKEN is unused.
+    square_application_id: str = ""
+    square_application_secret: str = ""
+    square_refresh_token: str = ""
     square_location_id: str = ""
 
     # Model: Claude on Bedrock (default) or the Anthropic API

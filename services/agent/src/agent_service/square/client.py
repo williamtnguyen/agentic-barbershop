@@ -75,6 +75,51 @@ def _square_error(error: ApiError) -> SquareError:
     return SquareError(_error_message(error), rejected=400 <= status_code < 500)
 
 
+# What the app asks Square for (infra/README.md, "Square's free Appointments plan").
+# APPOINTMENTS_WRITE without APPOINTMENTS_ALL_WRITE makes booking writes "buyer-level", the
+# only kind Square's free Appointments plan accepts; APPOINTMENTS_ALL_READ still lets it
+# read the whole calendar.
+OAUTH_SCOPES = (
+    "APPOINTMENTS_READ",
+    "APPOINTMENTS_ALL_READ",
+    "APPOINTMENTS_WRITE",
+    "APPOINTMENTS_BUSINESS_SETTINGS_READ",
+    "CUSTOMERS_READ",
+    "CUSTOMERS_WRITE",
+    "ITEMS_READ",
+    "MERCHANT_PROFILE_READ",
+)
+
+
+def refreshed_access_token(
+    application_id: str,
+    application_secret: str,
+    refresh_token: str,
+    environment: SquareEnvironment,
+    client: Any = None,
+) -> str:
+    """A fresh access token (good for 30 days) from the long-lived refresh token."""
+    if not application_id or not application_secret:
+        raise SquareError(
+            "SQUARE_REFRESH_TOKEN is set without SQUARE_APPLICATION_ID and "
+            "SQUARE_APPLICATION_SECRET. Run `python -m agent_service.square.authorize`."
+        )
+    client = client or Square(environment=environment)
+    try:
+        response = client.o_auth.obtain_token(
+            client_id=application_id,
+            client_secret=application_secret,
+            grant_type="refresh_token",
+            refresh_token=refresh_token,
+        )
+    except ApiError as error:
+        raise SquareError(
+            f"Square refused the refresh token ({_error_message(error)}). Authorize again: "
+            "`python -m agent_service.square.authorize`."
+        ) from error
+    return response.access_token
+
+
 def resolve_location_id(client: Any, configured: str = "") -> str:
     """Check SQUARE_LOCATION_ID against the account, or pick its only active location.
 
@@ -115,17 +160,26 @@ class SquareGateway:
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "SquareGateway":
-        if not settings.square_access_token:
-            raise SquareError(
-                "SQUARE_ACCESS_TOKEN isn't set. Add it as a Codespaces secret or in .env, "
-                "or use SQUARE_MODE=fake for the practice shop."
-            )
         environment = (
             SquareEnvironment.PRODUCTION
             if settings.square_environment == "production"
             else SquareEnvironment.SANDBOX
         )
-        client = Square(token=settings.square_access_token, environment=environment)
+        if settings.square_refresh_token:
+            token = refreshed_access_token(
+                settings.square_application_id,
+                settings.square_application_secret,
+                settings.square_refresh_token,
+                environment,
+            )
+        elif settings.square_access_token:
+            token = settings.square_access_token
+        else:
+            raise SquareError(
+                "SQUARE_ACCESS_TOKEN isn't set. Add it as a Codespaces secret or in .env, "
+                "or use SQUARE_MODE=fake for the practice shop."
+            )
+        client = Square(token=token, environment=environment)
         location_id = resolve_location_id(client, settings.square_location_id)
         return cls(client, location_id, settings.tz)
 
