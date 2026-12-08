@@ -203,6 +203,11 @@ One-time steps for the pipeline:
 2. Deploy the GitHub-access stack once: `npx cdk deploy GithubDeploy -c stage=prod
    --profile beta`. It creates GitHub's OIDC provider and the `github-deploy` role, which
    only this repo's `prod` environment can use.
+   The repo is named in `infra/cdk.json` (`githubRepo`) as GitHub's OIDC token names it:
+   repositories created after July 15, 2026 carry their owner and repository IDs
+   (`owner@OWNER_ID/repo@REPO_ID`), so a fork or a repo recreated under the same name
+   can't deploy. If the Deploy run fails with "Not authorized to perform
+   sts:AssumeRoleWithWebIdentity", check that value.
 3. GitHub → repo **Settings → Environments → New environment** `prod`:
    - **Required reviewers**: you. Without it, merges deploy with no approval.
    - **Deployment branches and tags**: selected branches, `main`.
