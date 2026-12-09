@@ -524,8 +524,9 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
                 <span>
                   Text me updates and reminders <span className="text-muted-foreground">· optional</span>
                   <span id="texts-fine-print" className="mt-1 block text-xs text-muted-foreground">
-                    Your confirmation, any changes and a reminder the day before, from {config.businessName}. About 2–6
-                    texts per booking. Msg &amp; data rates may apply. Reply STOP to opt out, HELP for help.
+                    Your confirmation, any changes, a reminder the day before and, if unpaid, a payment reminder after,
+                    from {config.businessName}. About 2–6 texts per booking. Msg &amp; data rates may apply. Reply STOP
+                    to opt out, HELP for help.
                     {needsCode && " Your booking code is texted either way."}{" "}
                     <a href="/terms.html" className="underline underline-offset-2">
                       Terms

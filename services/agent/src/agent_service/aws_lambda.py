@@ -7,10 +7,13 @@ environment once per cold start, before settings are first read, and override th
 plain values the stack sets.
 """
 
+import logging
 import os
 from typing import Any
 
 from mangum import Mangum
+
+logger = logging.getLogger(__name__)
 
 API_BASE_PATH = "/api"
 
@@ -87,10 +90,12 @@ def inbound_text_handler(event: dict, context: Any = None, *, texter=None, backe
 def reminder_handler(
     event: dict, context: Any = None, *, texts=None, backend=None, now=None
 ) -> dict:
-    """Runs hourly; at REMINDER_HOUR (shop time) texts tomorrow's clients a reminder."""
+    """Runs hourly; at REMINDER_HOUR (shop time) texts tomorrow's clients a reminder, and
+    yesterday's clients who haven't paid how to pay (when PAYMENT_HANDLES is set)."""
     from datetime import UTC, datetime
 
     from agent_service.appointment_texts import AppointmentTexts, send_reminders
+    from agent_service.payments import send_payment_reminders
     from agent_service.settings import get_settings
     from agent_service.square.client import SquareGateway
     from agent_service.texting import build_texter
@@ -99,14 +104,20 @@ def reminder_handler(
     settings = get_settings()
     clock = now or (lambda: datetime.now(UTC))
     if clock().astimezone(settings.tz).hour != settings.reminder_hour:
-        return {"reminded": 0}
+        return {"reminded": 0, "payment_reminders": 0}
     if texts is None:
         texter = build_texter(settings)
         if texter is None:
-            return {"reminded": 0}
+            return {"reminded": 0, "payment_reminders": 0}
         backend = backend or SquareGateway.from_settings(settings)
         texts = AppointmentTexts(backend, texter, settings.business_name, settings.site_url)
-    return {"reminded": send_reminders(texts, backend, clock)}
+    reminded = send_reminders(texts, backend, clock)
+    try:
+        unpaid = send_payment_reminders(texts, backend, settings.payment_handles, clock)
+    except Exception:
+        logger.exception("payment reminders failed")
+        unpaid = 0
+    return {"reminded": reminded, "payment_reminders": unpaid}
 
 
 # The API function builds the app at import; the texts functions don't need it.

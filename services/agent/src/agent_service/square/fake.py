@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from agent_service.square.client import SquareError, normalize_phone
-from agent_service.square.models import Booking, Customer, Service, Slot
+from agent_service.square.models import Booking, Customer, Payment, Service, Slot
 
 TEAM_MEMBER = "TM_FAKE"
 
@@ -71,6 +71,7 @@ class FakeSquareGateway:
         self.customers: dict[str, Customer] = {}
         self.consents: dict[str, str] = {}  # customer ID -> when and where they agreed to texts
         self.waitlist: dict[str, date] = {}  # customer ID -> the day they're waiting on
+        self.payments: list[Payment] = []
 
     # --- services and availability -----------------------------------------
 
@@ -166,6 +167,9 @@ class FakeSquareGateway:
             (b for b in self.bookings if start <= b.start_at < end), key=lambda b: b.start_at
         )
 
+    def get_booking(self, booking_id: str) -> Booking | None:
+        return next((b for b in self.bookings if b.id == booking_id), None)
+
     def get_customers(self, customer_ids: list[str]) -> dict[str, Customer]:
         by_id = {c.id: c for c in self.customers.values()}
         return {i: by_id[i] for i in customer_ids if i in by_id}
@@ -237,3 +241,37 @@ class FakeSquareGateway:
 
     def open_weekdays(self) -> set[int]:
         return {weekday for weekday, periods in self.hours.items() if periods}
+
+    # --- payments -----------------------------------------------------------
+
+    def list_payments(self, start: datetime, end: datetime) -> list[Payment]:
+        return [p for p in self.payments if start <= p.created_at < end]
+
+    def _add_payment(self, **fields: object) -> Payment:
+        payment = Payment(
+            id=f"PAY_{len(self.payments) + 1}",
+            status="COMPLETED",
+            created_at=self._clock().astimezone(UTC),
+            **fields,  # type: ignore[arg-type]
+        )
+        self.payments.append(payment)
+        return payment
+
+    def record_payment(
+        self, booking: Booking, amount_cents: int, method: str, note: str
+    ) -> Payment:
+        return self._add_payment(
+            amount_cents=amount_cents,
+            customer_id=booking.customer_id,
+            reference_id=booking.id,
+            method=method,
+        )
+
+    def take_card_payment(self, customer_id: str | None, amount_cents: int) -> Payment:
+        """A card tapped in the Square app (for tests): no booking reference."""
+        return self._add_payment(amount_cents=amount_cents, customer_id=customer_id)
+
+    def refund_payment(self, payment: Payment, reason: str) -> None:
+        index = next(i for i, p in enumerate(self.payments) if p.id == payment.id)
+        current = self.payments[index]
+        self.payments[index] = current.model_copy(update={"refunded_cents": current.amount_cents})

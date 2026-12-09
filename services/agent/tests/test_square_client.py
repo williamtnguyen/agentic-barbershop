@@ -562,3 +562,117 @@ def test_no_business_hours_means_every_day():
         location=SimpleNamespace(business_hours=None)
     )
     assert gateway.open_weekdays() == set(range(7))
+
+
+# --- payments -------------------------------------------------------------------------
+
+
+def square_payment(**fields):
+    from square.types.payment import Payment as SquarePayment
+
+    return SquarePayment(
+        **{
+            "id": "PAY1",
+            "status": "COMPLETED",
+            "created_at": "2026-11-19T21:30:00Z",
+            "amount_money": Money(amount=3000, currency="USD"),
+            "source_type": "CARD",
+        }
+        | fields
+    )
+
+
+def a_booking() -> Booking:
+    return Booking(id="BK1", start_at=datetime(2026, 11, 19, 20, 0, tzinfo=LA), customer_id="CU1")
+
+
+@pytest.mark.parametrize(
+    ("method", "source"),
+    [
+        (
+            "Venmo",
+            {"source_id": "EXTERNAL", "external_details": {"type": "SOCIAL", "source": "Venmo"}},
+        ),
+        (
+            "Zelle",
+            {"source_id": "EXTERNAL", "external_details": {"type": "SOCIAL", "source": "Zelle"}},
+        ),
+        (
+            "Other",
+            {"source_id": "EXTERNAL", "external_details": {"type": "OTHER", "source": "Other"}},
+        ),
+        (
+            "Cash",
+            {
+                "source_id": "CASH",
+                "cash_details": {"buyer_supplied_money": {"amount": 3000, "currency": "USD"}},
+            },
+        ),
+    ],
+)
+def test_records_money_taken_outside_square_against_the_booking(method, source):
+    gateway, client = make_gateway()
+    client.payments.create.return_value = SimpleNamespace(
+        payment=square_payment(source_type="EXTERNAL", reference_id="BK1", customer_id="CU1")
+    )
+
+    gateway.record_payment(a_booking(), 3000, method, "note")
+
+    sent = client.payments.create.call_args.kwargs
+    assert sent["amount_money"] == {"amount": 3000, "currency": "USD"}
+    assert sent["reference_id"] == "BK1"
+    assert sent["customer_id"] == "CU1"
+    assert sent["location_id"] == LOCATION
+    assert sent["autocomplete"] is True
+    assert {k: sent[k] for k in source} == source
+
+
+def test_reads_payments_with_how_they_were_paid():
+    from square.types.external_payment_details import ExternalPaymentDetails
+
+    gateway, client = make_gateway()
+    client.payments.list.return_value = [
+        square_payment(),
+        square_payment(
+            id="PAY2",
+            source_type="EXTERNAL",
+            external_details=ExternalPaymentDetails(type="SOCIAL", source="Venmo"),
+            reference_id="BK1",
+            refunded_money=Money(amount=3000, currency="USD"),
+        ),
+        square_payment(id="PAY3", source_type="CASH"),
+    ]
+
+    payments = gateway.list_payments(
+        datetime(2026, 11, 19, tzinfo=LA), datetime(2026, 11, 20, tzinfo=LA)
+    )
+
+    assert [(p.method, p.counts) for p in payments] == [
+        ("Card", True),
+        ("Venmo", False),  # refunded in full
+        ("Cash", True),
+    ]
+    assert client.payments.list.call_args.kwargs["begin_time"] == "2026-11-19T08:00:00Z"
+    assert client.payments.list.call_args.kwargs["location_id"] == LOCATION
+
+
+def test_undoing_a_payment_refunds_it_in_full_once():
+    gateway, client = make_gateway()
+    client.payments.list.return_value = [square_payment(reference_id="BK1")]
+    payment = gateway.list_payments(
+        datetime(2026, 11, 19, tzinfo=LA), datetime(2026, 11, 20, tzinfo=LA)
+    )[0]
+
+    gateway.refund_payment(payment, "Marked unpaid")
+    gateway.refund_payment(payment, "Marked unpaid")
+
+    first, second = (c.kwargs for c in client.refunds.refund_payment.call_args_list)
+    assert first["payment_id"] == "PAY1"
+    assert first["amount_money"] == {"amount": 3000, "currency": "USD"}
+    assert first["idempotency_key"] == second["idempotency_key"]  # a retry refunds once
+
+
+def test_asks_square_for_payment_access():
+    from agent_service.square.client import OAUTH_SCOPES
+
+    assert {"PAYMENTS_READ", "PAYMENTS_WRITE"} <= set(OAUTH_SCOPES)

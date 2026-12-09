@@ -4,7 +4,7 @@ from datetime import date, datetime
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
-from agent_service.square.models import Booking, Customer, Service, Slot
+from agent_service.square.models import Booking, Customer, Payment, Service, Slot
 
 
 class BookingBackend(Protocol):
@@ -29,6 +29,8 @@ class BookingBackend(Protocol):
     ) -> list[Booking]: ...
 
     def list_bookings(self, start: datetime, end: datetime) -> list[Booking]: ...
+
+    def get_booking(self, booking_id: str) -> Booking | None: ...
 
     def get_customers(self, customer_ids: list[str]) -> dict[str, Customer]: ...
 
@@ -56,4 +58,18 @@ class BookingBackend(Protocol):
 
     def open_weekdays(self) -> set[int]:
         """Weekdays the shop opens, Monday 0."""
+        ...
+
+    def list_payments(self, start: datetime, end: datetime) -> list[Payment]:
+        """Payments at this location created in [start, end)."""
+        ...
+
+    def record_payment(
+        self, booking: Booking, amount_cents: int, method: str, note: str
+    ) -> Payment:
+        """Record money the owner got outside Square (cash, Venmo, Zelle) against a booking."""
+        ...
+
+    def refund_payment(self, payment: Payment, reason: str) -> None:
+        """Refund a payment in full: for a recorded one, this undoes it in Square's books."""
         ...

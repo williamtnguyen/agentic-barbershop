@@ -3,9 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import AdminApp, { OWNER_GREETING } from "./AdminApp";
+import { toCents } from "./PaymentControl";
 import { displayPhone } from "./SchedulePanel";
 
 const SAM = {
+  id: "BK_SAM",
   reference: "7KQ2XD",
   start: "2026-11-19T12:00",
   time: "12:00 PM – 12:55 PM",
@@ -13,6 +15,18 @@ const SAM = {
   client: "Sam",
   phone: "+14085550123",
   note: "low fade",
+  price_cents: 3000,
+  payment: null as null | { method: string; amount_cents: number; undoable: boolean },
+};
+// Already in the chair at 9 AM (the tests' clock).
+const JO = {
+  ...SAM,
+  id: "BK_JO",
+  reference: "J0J0J0",
+  start: "2026-11-19T08:00",
+  time: "8:00 AM – 8:55 AM",
+  client: "Jo",
+  note: null,
 };
 
 type Reply = { status?: number; body: unknown };
@@ -23,7 +37,7 @@ function mockApi(routes: Record<string, (url: URL, init?: RequestInit) => Reply>
     const key = Object.keys(routes).find((path) => url.pathname.endsWith(path));
     if (!key) throw new Error(`unexpected ${url.pathname}`);
     const { status = 200, body } = routes[key](url, init);
-    return new Response(JSON.stringify(body), { status });
+    return new Response(status === 204 ? null : JSON.stringify(body), { status });
   });
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
@@ -203,6 +217,79 @@ describe("AdminApp", () => {
     expect(screen.getByText("#ABC123")).toBeInTheDocument();
   });
 
+  it("marks a booking paid, and undoes it", async () => {
+    const fetchMock = mockApi({
+      "/admin/session": session,
+      "/admin/schedule": () => ({ body: { days: [{ date: "2026-11-19", bookings: [JO] }], payments_tracked: true } }),
+      "/admin/bookings/BK_JO/payment": (_, init) =>
+        init?.method === "PUT"
+          ? { body: { method: "Zelle", amount_cents: 3500, undoable: true } }
+          : { status: 204, body: null },
+    });
+    render(<AdminApp />);
+    const user = await signIn();
+
+    expect(await screen.findByText("Not paid yet")).toBeInTheDocument();
+    expect(screen.getByText("1 booking, 1 not paid yet")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Mark paid" }));
+    await user.click(screen.getByRole("radio", { name: "Zelle" }));
+    const amount = screen.getByLabelText("Amount");
+    expect(amount).toHaveValue("30.00"); // the service's price
+    await user.clear(amount);
+    await user.type(amount, "35");
+    await user.click(screen.getByRole("button", { name: "Mark paid" }));
+
+    expect(await screen.findByText("Paid $35.00 by Zelle")).toBeInTheDocument();
+    const [, put] = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT")!;
+    expect(JSON.parse(String(put?.body))).toEqual({ method: "Zelle", amount_cents: 3500 });
+    expect(new Headers(put?.headers).get("authorization")).toBe("Bearer tok");
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await user.click(screen.getByRole("button", { name: "Mark unpaid" }));
+    expect(await screen.findByText("Not paid yet")).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(true);
+  });
+
+  it("asks for an amount before marking paid", async () => {
+    const fetchMock = mockApi({
+      "/admin/session": session,
+      "/admin/schedule": () => ({
+        body: { days: [{ date: "2026-11-19", bookings: [{ ...JO, price_cents: null }] }], payments_tracked: true },
+      }),
+    });
+    render(<AdminApp />);
+    const user = await signIn();
+    await user.click(await screen.findByRole("button", { name: "Mark paid" }));
+    await user.click(screen.getByRole("button", { name: "Mark paid" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter how much they paid");
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+  });
+
+  it("shows a card payment from the Square app without an undo", async () => {
+    const card = { method: "Card", amount_cents: 3300, undoable: false };
+    mockApi({
+      "/admin/session": session,
+      "/admin/schedule": () => ({
+        body: { days: [{ date: "2026-11-19", bookings: [{ ...JO, payment: card }] }], payments_tracked: true },
+      }),
+    });
+    render(<AdminApp />);
+    await signIn();
+    expect(await screen.findByText("Paid $33.00 by Card")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+  });
+
+  it("says when payments can't be read, and offers no marking", async () => {
+    mockApi({
+      "/admin/session": session,
+      "/admin/schedule": () => ({ body: { days: [{ date: "2026-11-19", bookings: [JO] }], payments_tracked: false } }),
+    });
+    render(<AdminApp />);
+    await signIn();
+    expect(await screen.findByText(/Payments aren't showing/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mark paid" })).not.toBeInTheDocument();
+  });
+
   it("signs out", async () => {
     mockApi({
       "/admin/session": session,
@@ -213,6 +300,17 @@ describe("AdminApp", () => {
     await user.click(await screen.findByRole("button", { name: "Sign out" }));
     expect(screen.getByLabelText("Password")).toBeInTheDocument();
     expect(screen.queryByText("Your session ended. Sign in again.")).not.toBeInTheDocument();
+  });
+});
+
+describe("toCents", () => {
+  it("reads dollars the way people type them", () => {
+    expect(toCents("30")).toBe(3000);
+    expect(toCents("$30.5")).toBe(3050);
+    expect(toCents(" 1,040.25 ")).toBe(104025);
+    expect(toCents("0")).toBeNull();
+    expect(toCents("30.505")).toBeNull();
+    expect(toCents("thirty")).toBeNull();
   });
 });
 

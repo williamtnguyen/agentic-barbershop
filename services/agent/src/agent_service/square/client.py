@@ -14,7 +14,7 @@ from square.core.api_error import ApiError
 from square.environment import SquareEnvironment
 
 from agent_service.settings import Settings
-from agent_service.square.models import Booking, Customer, Service, Slot
+from agent_service.square.models import Booking, Customer, Payment, Service, Slot
 from agent_service.square.times import from_square_time, to_square_time
 
 # Square requires availability searches to span at least 24 hours and at most 32 days.
@@ -38,6 +38,10 @@ _STRING_SCHEMA = {
 }
 
 _BOOKING_NAMESPACE = uuid.UUID("6f1c2a3e-7d5b-4c8e-9a0f-2b3c4d5e6f70")
+
+# How Square files money taken outside it: peer-to-peer apps are "SOCIAL"
+# (developer.squareup.com/reference/square/objects/ExternalPaymentDetails).
+_EXTERNAL_TYPES = {"Venmo": "SOCIAL", "Zelle": "SOCIAL"}
 
 
 class SquareError(Exception):
@@ -78,7 +82,8 @@ def _square_error(error: ApiError) -> SquareError:
 # What the app asks Square for (infra/README.md, "Square's free Appointments plan").
 # APPOINTMENTS_WRITE without APPOINTMENTS_ALL_WRITE makes booking writes "buyer-level", the
 # only kind Square's free Appointments plan accepts; APPOINTMENTS_ALL_READ still lets it
-# read the whole calendar.
+# read the whole calendar. PAYMENTS_* let the owner mark a booking paid (cash, Venmo or
+# Zelle, recorded in Square at no fee) and see card payments taken in the Square app.
 OAUTH_SCOPES = (
     "APPOINTMENTS_READ",
     "APPOINTMENTS_ALL_READ",
@@ -88,6 +93,8 @@ OAUTH_SCOPES = (
     "CUSTOMERS_WRITE",
     "ITEMS_READ",
     "MERCHANT_PROFILE_READ",
+    "PAYMENTS_READ",
+    "PAYMENTS_WRITE",
 )
 
 
@@ -332,6 +339,15 @@ class SquareGateway:
         """
         return self._list_bookings(start, end)
 
+    def get_booking(self, booking_id: str) -> Booking | None:
+        try:
+            response = self._client.bookings.get(booking_id)
+        except ApiError as error:
+            if error.status_code == 404:
+                return None
+            raise _square_error(error) from error
+        return self._booking_from_square(response.booking) if response.booking else None
+
     def _list_bookings(
         self, start: datetime, end: datetime, customer_id: str | None = None
     ) -> list[Booking]:
@@ -414,6 +430,84 @@ class SquareGateway:
             team_member_id=segment.team_member_id if segment else None,
             duration_minutes=segment.duration_minutes if segment else None,
             customer_note=booking.customer_note,
+        )
+
+    # --- payments -------------------------------------------------------------
+
+    def list_payments(self, start: datetime, end: datetime) -> list[Payment]:
+        try:
+            pager = self._client.payments.list(
+                begin_time=to_square_time(start),
+                end_time=to_square_time(end),
+                location_id=self.location_id,
+                sort_order="ASC",
+            )
+            return [self._payment_from_square(p) for p in pager]
+        except ApiError as error:
+            raise _square_error(error) from error
+
+    def record_payment(
+        self, booking: Booking, amount_cents: int, method: str, note: str
+    ) -> Payment:
+        money = {"amount": amount_cents, "currency": "USD"}
+        if method == "Cash":
+            source: dict[str, Any] = {
+                "source_id": "CASH",
+                "cash_details": {"buyer_supplied_money": money},
+            }
+        else:
+            source = {
+                "source_id": "EXTERNAL",
+                "external_details": {
+                    "type": _EXTERNAL_TYPES.get(method, "OTHER"),
+                    "source": method,
+                },
+            }
+        try:
+            response = self._client.payments.create(
+                idempotency_key=str(uuid.uuid4()),
+                amount_money=money,
+                location_id=self.location_id,
+                reference_id=booking.id,
+                note=note,
+                autocomplete=True,
+                **({"customer_id": booking.customer_id} if booking.customer_id else {}),
+                **source,
+            )
+        except ApiError as error:
+            raise _square_error(error) from error
+        return self._payment_from_square(response.payment)
+
+    def refund_payment(self, payment: Payment, reason: str) -> None:
+        try:
+            self._client.refunds.refund_payment(
+                idempotency_key=str(uuid.uuid5(_BOOKING_NAMESPACE, f"refund|{payment.id}")),
+                payment_id=payment.id,
+                amount_money={"amount": payment.amount_cents, "currency": "USD"},
+                reason=reason,
+            )
+        except ApiError as error:
+            raise _square_error(error) from error
+
+    @staticmethod
+    def _payment_from_square(payment: Any) -> Payment:
+        source = payment.source_type or ""
+        if source == "EXTERNAL":
+            details = payment.external_details
+            method = (details.source if details else None) or "Other"
+        elif source == "CASH":
+            method = "Cash"
+        else:
+            method = "Card"
+        return Payment(
+            id=payment.id,
+            status=payment.status,
+            created_at=from_square_time(payment.created_at),
+            amount_cents=payment.amount_money.amount if payment.amount_money else 0,
+            refunded_cents=payment.refunded_money.amount if payment.refunded_money else 0,
+            customer_id=payment.customer_id,
+            reference_id=payment.reference_id,
+            method=method,
         )
 
     def find_customer_by_phone(self, phone: str) -> Customer | None:

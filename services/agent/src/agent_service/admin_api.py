@@ -10,16 +10,18 @@ import hmac
 import logging
 import time
 from datetime import date, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field, field_validator
 
 from agent_service.agents.cards import Card, latest_per_type
 from agent_service.booking import service_for, shop_bookings
-from agent_service.booking_api import SQUARE_DOWN, Backend
+from agent_service.booking_api import SQUARE_DOWN, Backend, Now
 from agent_service.chat_session import ChatTurn, run_chat
+from agent_service.payments import METHODS, PaymentError, mark_paid, mark_unpaid, payments_for
 from agent_service.square.client import SquareError
+from agent_service.square.models import Payment
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin")
@@ -87,7 +89,34 @@ def sign_in(body: SignIn, password: Password) -> Session:
     return Session(token=token, expires_at=expires)
 
 
+# Square refused a payment write: most likely the app was authorized before it asked for
+# payment access (docs/DEVELOPING.md, "Square sign-in").
+PAYMENTS_DOWN = (
+    "Square didn't record that. Try again; if it keeps failing, run the Square sign-in "
+    "step again so the app can record payments."
+)
+
+
+class PaymentView(BaseModel):
+    method: str  # "Venmo", "Cash", "Card"...
+    amount_cents: int
+    # Recorded from here against this booking, so it can be undone here. A card payment
+    # from the Square app is refunded in the Square app.
+    undoable: bool
+
+
+def _payment_view(payment: Payment | None, booking_id: str) -> PaymentView | None:
+    if payment is None:
+        return None
+    return PaymentView(
+        method=payment.method,
+        amount_cents=payment.amount_cents,
+        undoable=payment.reference_id == booking_id,
+    )
+
+
 class ScheduledBooking(BaseModel):
+    id: str
     reference: str
     start: str  # YYYY-MM-DDTHH:MM, shop-local
     time: str  # "12:00 PM – 12:55 PM"
@@ -95,6 +124,8 @@ class ScheduledBooking(BaseModel):
     client: str
     phone: str | None
     note: str | None
+    price_cents: int | None
+    payment: PaymentView | None
 
 
 class ScheduleDay(BaseModel):
@@ -104,6 +135,8 @@ class ScheduleDay(BaseModel):
 
 class Schedule(BaseModel):
     days: list[ScheduleDay]
+    # False when Square's payments couldn't be read: paid or not is unknown.
+    payments_tracked: bool
 
 
 def _clock(value) -> str:
@@ -112,10 +145,10 @@ def _clock(value) -> str:
 
 @router.get("/schedule", dependencies=[Admin])
 def schedule(
-    backend: Backend, start: date, days: Annotated[int, Query(ge=1, le=42)] = 1
+    backend: Backend, now: Now, start: date, days: Annotated[int, Query(ge=1, le=42)] = 1
 ) -> Schedule:
     """Booked appointments for `days` days from `start` (up to 42: a month view's six
-    weeks), grouped by day."""
+    weeks), grouped by day, each with its payment if paid."""
     last = start + timedelta(days=days - 1)
     try:
         rows = shop_bookings(backend, start, last)
@@ -123,6 +156,7 @@ def schedule(
         logger.exception("schedule failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error
 
+    paid = payments_for(backend, [b for b, _ in rows], now)
     by_day: dict[date, list[ScheduledBooking]] = {start + timedelta(i): [] for i in range(days)}
     tz = backend.tz
     for booking, customer in rows:
@@ -131,6 +165,7 @@ def schedule(
         minutes = booking.duration_minutes or (service.duration_minutes if service else 0)
         by_day.setdefault(local.date(), []).append(
             ScheduledBooking(
+                id=booking.id,
                 reference=booking.reference,
                 start=local.strftime("%Y-%m-%dT%H:%M"),
                 time=f"{_clock(local)} – {_clock(local + timedelta(minutes=minutes))}",
@@ -138,9 +173,60 @@ def schedule(
                 client=customer.display_name if customer else "Unknown client",
                 phone=customer.phone_number if customer else None,
                 note=booking.customer_note,
+                price_cents=service.price_cents if service else None,
+                payment=_payment_view((paid or {}).get(booking.id), booking.id),
             )
         )
-    return Schedule(days=[ScheduleDay(date=d, bookings=b) for d, b in sorted(by_day.items())])
+    return Schedule(
+        days=[ScheduleDay(date=d, bookings=b) for d, b in sorted(by_day.items())],
+        payments_tracked=paid is not None,
+    )
+
+
+class MarkPaid(BaseModel):
+    method: Literal[METHODS]  # type: ignore[valid-type]
+    amount_cents: int = Field(gt=0, le=100_000)
+
+
+def _booking(backend: Backend, booking_id: str):
+    try:
+        booking = backend.get_booking(booking_id)
+    except SquareError as error:
+        logger.exception("reading a booking failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error
+    if booking is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That booking isn't in Square.")
+    return booking
+
+
+@router.put("/bookings/{booking_id}/payment", dependencies=[Admin])
+def record_payment(booking_id: str, body: MarkPaid, backend: Backend, now: Now) -> PaymentView:
+    """Mark a booking paid: records cash, Venmo or Zelle in Square against the booking."""
+    booking = _booking(backend, booking_id)
+    try:
+        payment = mark_paid(backend, booking, body.method, body.amount_cents, now)
+    except PaymentError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    except SquareError as error:
+        logger.exception("recording a payment failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, PAYMENTS_DOWN) from error
+    view = _payment_view(payment, booking.id)
+    assert view is not None
+    return view
+
+
+@router.delete("/bookings/{booking_id}/payment", dependencies=[Admin])
+def undo_payment(booking_id: str, backend: Backend, now: Now) -> Response:
+    """Mark a booking unpaid: Square shows the recorded payment as refunded."""
+    booking = _booking(backend, booking_id)
+    try:
+        mark_unpaid(backend, booking, now)
+    except PaymentError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+    except SquareError as error:
+        logger.exception("undoing a payment failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, PAYMENTS_DOWN) from error
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 class AdminChat(BaseModel):

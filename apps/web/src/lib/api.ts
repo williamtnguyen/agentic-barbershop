@@ -321,7 +321,19 @@ export interface AdminSession {
   expiresAt: number; // seconds since epoch
 }
 
+/** How a booking was paid, from Square. `undoable`: recorded from the admin page. */
+export interface BookingPayment {
+  method: string;
+  amount_cents: number;
+  undoable: boolean;
+}
+
+/** What the owner can record; a card goes through the Square app. */
+export const PAYMENT_METHODS = ["Venmo", "Zelle", "Cash", "Other"] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
 export interface ScheduledBooking {
+  id: string;
   reference: string;
   start: string;
   time: string;
@@ -329,6 +341,8 @@ export interface ScheduledBooking {
   client: string;
   phone: string | null;
   note: string | null;
+  price_cents: number | null;
+  payment: BookingPayment | null;
 }
 
 export interface ScheduleDay {
@@ -347,9 +361,34 @@ export async function adminSignIn(password: string): Promise<AdminSession> {
   return { token: body.token, expiresAt: body.expires_at };
 }
 
-export async function getSchedule(token: string, start: string, days = 1): Promise<ScheduleDay[]> {
+export interface Schedule {
+  days: ScheduleDay[];
+  /** False when Square's payments couldn't be read, so paid or not is unknown. */
+  paymentsTracked: boolean;
+}
+
+export async function getSchedule(token: string, start: string, days = 1): Promise<Schedule> {
   const q = new URLSearchParams({ start, days: String(days) });
-  return (await request<{ days: ScheduleDay[] }>(`/admin/schedule?${q}`, { headers: bearer(token) })).days;
+  const body = await request<{ days: ScheduleDay[]; payments_tracked?: boolean }>(`/admin/schedule?${q}`, {
+    headers: bearer(token),
+  });
+  return { days: body.days, paymentsTracked: body.payments_tracked ?? false };
+}
+
+const paymentPath = (bookingId: string) => `/admin/bookings/${encodeURIComponent(bookingId)}/payment`;
+
+/** Mark a booking paid: Square records the cash, Venmo or Zelle against it. */
+export function markPaid(token: string, bookingId: string, method: PaymentMethod, amountCents: number) {
+  return request<BookingPayment>(paymentPath(bookingId), {
+    method: "PUT",
+    headers: { "content-type": "application/json", ...bearer(token) },
+    body: JSON.stringify({ method, amount_cents: amountCents }),
+  });
+}
+
+/** Mark a booking unpaid: Square shows the recorded payment as refunded. */
+export async function markUnpaid(token: string, bookingId: string): Promise<void> {
+  await request<unknown>(paymentPath(bookingId), { method: "DELETE", headers: bearer(token) });
 }
 
 /** Talk to the owner's assistant. A 401 means the session ended (status kept on the error). */

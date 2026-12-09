@@ -134,6 +134,12 @@ def test_reminders_go_out_only_at_the_reminder_hour(fake_square, texter, clock, 
     texts = AppointmentTexts(fake_square, texter, "Fade Studio")
 
     at = lambda hour: lambda: datetime.combine(NOW.date(), time(hour), LA)  # noqa: E731
-    assert reminder_handler({}, texts=texts, backend=fake_square, now=at(9)) == {"reminded": 0}
-    assert reminder_handler({}, texts=texts, backend=fake_square, now=at(10)) == {"reminded": 1}
+    assert reminder_handler({}, texts=texts, backend=fake_square, now=at(9)) == {
+        "reminded": 0,
+        "payment_reminders": 0,
+    }
+    assert reminder_handler({}, texts=texts, backend=fake_square, now=at(10)) == {
+        "reminded": 1,
+        "payment_reminders": 0,
+    }
     assert texter.sent[0][1].endswith("Need to change it? Reply here.")

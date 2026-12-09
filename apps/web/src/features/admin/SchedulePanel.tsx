@@ -5,8 +5,10 @@ import { cn } from "@/lib/utils";
 
 import { Button } from "@/components/ui/button";
 import { toDateString } from "@/components/ui/calendar";
-import { ApiError, getSchedule, type ScheduleDay, type ScheduledBooking } from "@/lib/api";
+import { ApiError, getSchedule, type BookingPayment, type ScheduleDay, type ScheduledBooking } from "@/lib/api";
 import { formatDay, messageOf, Notice } from "@/features/booking/shared";
+
+import { PaymentControl } from "./PaymentControl";
 
 function today() {
   const now = new Date();
@@ -25,7 +27,22 @@ export function displayPhone(phone: string) {
   return m ? `(${m[1]}) ${m[2]}-${m[3]}` : phone;
 }
 
-function Row({ booking }: { booking: ScheduledBooking }) {
+/** The appointment has begun (its start is shop-local, as is the owner's phone). */
+function started(booking: ScheduledBooking) {
+  return new Date(booking.start).getTime() <= Date.now();
+}
+
+function unpaid(booking: ScheduledBooking) {
+  return !booking.payment && started(booking);
+}
+
+interface Payments {
+  token: string;
+  onSignedOut: () => void;
+  onChange: (bookingId: string, payment: BookingPayment | null) => void;
+}
+
+function Row({ booking, payments }: { booking: ScheduledBooking; payments: Payments | null }) {
   return (
     <li className="grid grid-cols-[5.5rem_1fr] gap-3 py-3">
       <div className="text-sm leading-tight font-medium tabular-nums">
@@ -55,6 +72,17 @@ function Row({ booking }: { booking: ScheduledBooking }) {
             <StickyNote className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
             {booking.note}
           </p>
+        )}
+        {payments && (
+          <div className="pt-1">
+            <PaymentControl
+              booking={booking}
+              started={started(booking)}
+              token={payments.token}
+              onSignedOut={payments.onSignedOut}
+              onChange={(payment) => payments.onChange(booking.id, payment)}
+            />
+          </div>
         )}
       </div>
     </li>
@@ -131,6 +159,7 @@ export function SchedulePanel({ token, onSignedOut }: { token: string; onSignedO
   const [view, setView] = useState<View>(rememberedView);
   const [day, setDay] = useState(today);
   const [days, setDays] = useState<ScheduleDay[] | null>(null);
+  const [tracked, setTracked] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(
@@ -139,7 +168,10 @@ export function SchedulePanel({ token, onSignedOut }: { token: string; onSignedO
       setDays(null);
       setError(null);
       getSchedule(token, start, count)
-        .then(setDays)
+        .then((schedule) => {
+          setDays(schedule.days);
+          setTracked(schedule.paymentsTracked);
+        })
         .catch((err) => {
           if (err instanceof ApiError && err.status === 401) return onSignedOut();
           setDays([]);
@@ -164,6 +196,21 @@ export function SchedulePanel({ token, onSignedOut }: { token: string; onSignedO
     setDay(date);
     choose("day");
   }
+
+  const payments: Payments | null = tracked
+    ? {
+        token,
+        onSignedOut,
+        onChange: (bookingId, payment) =>
+          setDays(
+            (current) =>
+              current?.map((d) => ({
+                ...d,
+                bookings: d.bookings.map((b) => (b.id === bookingId ? { ...b, payment } : b)),
+              })) ?? null,
+          ),
+      }
+    : null;
 
   const unit = view === "day" ? "day" : view === "week" ? "week" : "month";
   const showsToday = view === "day" ? day === today() : range(view, day).start === range(view, today()).start;
@@ -218,6 +265,11 @@ export function SchedulePanel({ token, onSignedOut }: { token: string; onSignedO
 
       <div className="mt-3">
         {error && <Notice>{error}</Notice>}
+        {!error && !tracked && days !== null && (
+          <p className="mb-3 rounded-2xl border px-3 py-2.5 text-sm text-muted-foreground">
+            Payments aren't showing. Run the Square sign-in step again to give the app payment access.
+          </p>
+        )}
         {days === null ? (
           <div className="space-y-2" aria-label="Loading bookings">
             {[0, 1, 2].map((i) => (
@@ -225,9 +277,9 @@ export function SchedulePanel({ token, onSignedOut }: { token: string; onSignedO
             ))}
           </div>
         ) : view === "day" ? (
-          <DayList bookings={days[0]?.bookings ?? []} quiet={!!error} />
+          <DayList bookings={days[0]?.bookings ?? []} quiet={!!error} payments={payments} />
         ) : view === "week" ? (
-          <WeekList days={days} onOpen={open} />
+          <WeekList days={days} onOpen={open} tracked={tracked} />
         ) : (
           <MonthGrid days={days} month={parse(day).getMonth()} onOpen={open} />
         )}
@@ -236,18 +288,28 @@ export function SchedulePanel({ token, onSignedOut }: { token: string; onSignedO
   );
 }
 
-function DayList({ bookings, quiet }: { bookings: ScheduledBooking[]; quiet: boolean }) {
+function DayList({
+  bookings,
+  quiet,
+  payments,
+}: {
+  bookings: ScheduledBooking[];
+  quiet: boolean;
+  payments: Payments | null;
+}) {
   if (bookings.length === 0) {
     return quiet ? null : <p className="py-10 text-center text-sm text-muted-foreground">No bookings this day.</p>;
   }
+  const owed = payments ? bookings.filter(unpaid).length : 0;
   return (
     <>
       <p className="text-xs text-muted-foreground">
         {bookings.length} {bookings.length === 1 ? "booking" : "bookings"}
+        {owed > 0 && `, ${owed} not paid yet`}
       </p>
       <ol className="divide-y">
         {bookings.map((b) => (
-          <Row key={b.reference} booking={b} />
+          <Row key={b.reference} booking={b} payments={payments} />
         ))}
       </ol>
     </>
@@ -255,7 +317,15 @@ function DayList({ bookings, quiet }: { bookings: ScheduledBooking[]; quiet: boo
 }
 
 /** A week stacked by day: compact rows; a day's heading opens it. */
-function WeekList({ days, onOpen }: { days: ScheduleDay[]; onOpen: (date: string) => void }) {
+function WeekList({
+  days,
+  onOpen,
+  tracked,
+}: {
+  days: ScheduleDay[];
+  onOpen: (date: string) => void;
+  tracked: boolean;
+}) {
   return (
     <ol className="space-y-1">
       {days.map((d) => (
@@ -278,6 +348,7 @@ function WeekList({ days, onOpen }: { days: ScheduleDay[]; onOpen: (date: string
                   <span className="tabular-nums">{b.time.split(" – ")[0]}</span>
                   <span className="min-w-0 truncate">
                     {b.client} <span className="text-muted-foreground">· {b.service}</span>
+                    {tracked && unpaid(b) && <span className="text-muted-foreground"> · not paid</span>}
                   </span>
                 </li>
               ))}

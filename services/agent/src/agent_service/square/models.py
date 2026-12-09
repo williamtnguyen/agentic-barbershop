@@ -71,3 +71,24 @@ class Booking(BaseModel):
     @property
     def is_active(self) -> bool:
         return self.status in ACTIVE_BOOKING_STATUSES
+
+
+class Payment(BaseModel):
+    """A payment Square holds for the shop: a card taken in the Square app, or cash,
+    Venmo or Zelle recorded by the owner (an "external" payment, which costs nothing)."""
+
+    id: str
+    status: str | None = None
+    created_at: AwareDatetime
+    amount_cents: int = 0
+    refunded_cents: int = 0
+    customer_id: str | None = None
+    # The booking ID, for payments this app records against a booking.
+    reference_id: str | None = None
+    # How it was paid: "Card", "Cash", or the app it came through ("Venmo").
+    method: str = "Card"
+
+    @property
+    def counts(self) -> bool:
+        """Completed and not refunded in full."""
+        return self.status == "COMPLETED" and self.refunded_cents < self.amount_cents
