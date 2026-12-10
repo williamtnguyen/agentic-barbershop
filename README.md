@@ -75,7 +75,7 @@ from the same number, only to clients who opted in. Square's client texts are tu
 | Path | What | Status |
 |---|---|---|
 | `services/agent/` | Python service: FastAPI app, Strands agents, Square integration, texting | skeleton |
-| `apps/web/` | React web app (Vite + TypeScript + Tailwind + shadcn/ui): Book, Chat and Consultation tabs; owner page at `/#admin` | built |
+| `apps/web/` | React web app (Vite + TypeScript + Tailwind + shadcn/ui): Book, Chat and Consultation tabs; owner page at `/admin` | built |
 | `infra/` | AWS CDK (TypeScript): API on Lambda, web app on S3 + CloudFront; the live shop is `Shop-prod` in the beta account. See [infra/README.md](infra/README.md) | deployable |
 
 ## Stack
@@ -125,7 +125,7 @@ Each line is roughly one small PR.
 - [ ] Running-late check-ins: confirm timing with the barber mid-cut, warn the next client
 
 **Admin and door access**
-- [x] Admin page (`/#admin`): owner sign-in, day schedule, booking assistant that books, moves and cancels for clients
+- [x] Admin page (`/admin`): owner sign-in, day schedule, booking assistant that books, moves and cancels for clients
 - [ ] Approvals and takeover from the admin page
 - [ ] Smart lock: a door code per booking sent by text, unlock from the admin area
 

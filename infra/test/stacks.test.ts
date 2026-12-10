@@ -7,7 +7,7 @@ import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
 import { CertificateStack, domainFrom } from "../lib/domain";
 import { GithubDeployStack } from "../lib/github-deploy-stack";
-import { ShopStack } from "../lib/shop-stack";
+import { APP_PAGES_CODE, ShopStack } from "../lib/shop-stack";
 import { STAGES, stageFrom } from "../lib/stages";
 
 const env = { account: "111111111111", region: "us-west-2" };
@@ -36,6 +36,34 @@ function shop(stage: "beta" | "prod") {
 }
 
 describe("ShopStack", () => {
+  it("serves the web app for its page paths, and files as they are", () => {
+    const handler = new Function(`${APP_PAGES_CODE}; return handler;`)() as (event: {
+      request: { uri: string };
+    }) => { uri: string };
+    const served = (uri: string) => handler({ request: { uri } }).uri;
+    expect(served("/")).toBe("/index.html");
+    expect(served("/admin")).toBe("/index.html");
+    expect(served("/chat/")).toBe("/index.html");
+    expect(served("/consult")).toBe("/index.html");
+    expect(served("/privacy.html")).toBe("/privacy.html");
+    expect(served("/assets/index-abc123.js")).toBe("/assets/index-abc123.js");
+    expect(served("/mediapipe/1.2.3/vision_wasm_internal.wasm")).toBe("/mediapipe/1.2.3/vision_wasm_internal.wasm");
+
+    const template = shop("prod");
+    template.hasResourceProperties("AWS::CloudFront::Function", {
+      FunctionConfig: Match.objectLike({ Runtime: "cloudfront-js-2.0" }),
+    });
+    template.hasResourceProperties("AWS::CloudFront::Distribution", {
+      DistributionConfig: Match.objectLike({
+        DefaultCacheBehavior: Match.objectLike({
+          FunctionAssociations: [Match.objectLike({ EventType: "viewer-request" })],
+        }),
+        // The API's behavior has no rewrite: its 404s stay its own.
+        CacheBehaviors: [Match.objectLike({ PathPattern: "/api/*", FunctionAssociations: Match.absent() })],
+      }),
+    });
+  });
+
   it("runs the agent service on arm64 Python with settings from Parameter Store", () => {
     shop("beta").hasResourceProperties("AWS::Lambda::Function", {
       Runtime: "python3.13",

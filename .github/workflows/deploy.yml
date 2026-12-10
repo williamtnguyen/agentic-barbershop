@@ -84,6 +84,7 @@ jobs:
       - name: Smoke test
         run: |
           curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 10 "$SITE_URL/" -o /dev/null
+          curl --fail --silent --show-error --retry 3 --retry-all-errors --retry-delay 10 "$SITE_URL/admin" -o /dev/null
           curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 10 "$SITE_URL/api/health"
           curl --fail --silent --show-error --retry 3 --retry-all-errors --retry-delay 10 "$SITE_URL/api/services" -o /dev/null
           echo "Live at $SITE_URL"
