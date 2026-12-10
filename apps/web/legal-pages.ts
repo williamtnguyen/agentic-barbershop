@@ -41,7 +41,7 @@ const TEXTS = `
   <li>a confirmation when you book, move or cancel;</li>
   <li>a reminder before your appointment;</li>
   <li>replies when you text us, and answers to requests you make (such as a custom time);</li>
-  <li>a payment link if your appointment wasn't paid at the shop.</li>
+  <li>a reminder the day after, with how to pay, if your appointment isn't marked paid.</li>
 </ul>
 <p>No marketing. Expect about 2 to 6 texts per appointment. Message and data rates may apply.</p>
 <p>Reply <strong>STOP</strong> to any text to stop them, and <strong>START</strong> to get them again. Reply <strong>HELP</strong> for help. Carriers aren't liable for delayed or undelivered messages.</p>
@@ -134,7 +134,7 @@ export function termsPage(env: Record<string, string | undefined>) {
 <p>These terms cover booking with ${name} through this site, our chat, and our text messages.</p>
 
 <h2>Bookings</h2>
-<p>Times shown are open when you look and are confirmed when you book. Keep your booking reference: with your mobile number it lets you change or cancel online. Prices are listed with each service and paid at the shop unless we send you a payment link.</p>
+<p>Times shown are open when you look and are confirmed when you book. Keep your booking reference: with your mobile number it lets you change or cancel online. Prices are listed with each service and paid at the shop, or afterwards in the way our payment reminder gives.</p>
 
 <h2>Chat and style suggestions</h2>
 <p>The chat and the style consultation are run by AI. Suggestions are a starting point to talk through with your barber, not a promise of a result. If something the chat says doesn't match your booking confirmation, the confirmation is right.</p>

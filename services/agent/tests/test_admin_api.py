@@ -76,10 +76,12 @@ def test_schedule_lists_active_bookings_by_day(client, fake_square):
         "/admin/schedule", params={"start": "2026-11-19", "days": 3}, headers=sign_in(client)
     )
 
+    assert response.json()["payments_tracked"] is True
     days = response.json()["days"]
     assert [d["date"] for d in days] == ["2026-11-19", "2026-11-20", "2026-11-21"]
     assert days[0]["bookings"] == [
         {
+            "id": fake_square.bookings[0].id,
             "reference": fake_square.bookings[0].reference,
             "start": "2026-11-19T12:00",
             "time": "12:00 PM – 12:55 PM",
@@ -87,6 +89,8 @@ def test_schedule_lists_active_bookings_by_day(client, fake_square):
             "client": "Sam",
             "phone": "+14085550123",
             "note": "low fade",
+            "price_cents": 3000,
+            "payment": None,
         }
     ]
     assert days[1]["bookings"] == days[2]["bookings"] == []

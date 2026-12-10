@@ -1,5 +1,5 @@
-"""Appointment texts: confirmations when a booking is made, moved or cancelled, and a
-reminder the day before.
+"""Appointment texts: confirmations when a booking is made, moved or cancelled, a
+reminder the day before, and a payment reminder the day after (payments.py).
 
 `TextingBackend` wraps the Square backend, so every way a booking changes (the booking
 page, the chat front desk, the owner's assistant) texts the client the same way, and only
@@ -94,6 +94,29 @@ class AppointmentTexts:
             booking,
             f"Reminder, your {self._service_name(booking)} is tomorrow at "
             f"{local.strftime('%-I:%M %p')}. Ref #{booking.reference}. {change}",
+            customer,
+        )
+
+    def payment_reminder(
+        self, booking: Booking, handles: str, customer: Customer | None = None
+    ) -> bool:
+        """The day after: how to pay, for a client the owner hasn't marked paid."""
+        service = next(
+            (
+                s
+                for s in self._backend.list_services()
+                if s.variation_id == booking.service_variation_id
+            ),
+            None,
+        )
+        what = f"your {service.name}" if service else "your appointment"
+        if service and service.price_cents:
+            what += f" ({service.price_display})"
+        return self._send(
+            booking,
+            f"Thanks for coming in yesterday! If you haven't paid for {what} yet, you can "
+            f"send it by {handles.strip()}. Ref #{booking.reference}. "
+            "Already paid? Thank you, ignore this.",
             customer,
         )
 

@@ -18,6 +18,11 @@ What's built so far:
   the opt-in. Each number can hold at most 2 upcoming bookings.
 - **Reminders** the day before, at `REMINDER_HOUR` shop time (10 AM by default), read from
   Square's bookings at that moment, so cancelled or moved ones are skipped.
+- **Payment reminders** the day after, at the same hour, once `PAYMENT_HANDLES` is set: a
+  client whose appointment isn't paid in Square gets one text saying how to pay. The owner
+  marks Venmo, Zelle or cash payments paid on the admin page, which records them in Square
+  (no fee); a card tapped in the Square app with the client attached counts by itself. If
+  Square's payments can't be read, nobody is reminded.
 - **A waitlist for full days**: on the booking page or in chat, a client confirms their number
   with the same one-time code and picks a full day in the next 3 weeks (`WAITLIST_DAYS`). A full day is an open
   day whose times have all been booked; days blocked off in Square never show. If a booking on that
@@ -31,7 +36,7 @@ What's built so far:
   SMS fraud runs up bills, so the app only texts +1 numbers. A non-US number gets "We can
   only text US mobile numbers" instead of a code. The monthly spend limit (part 2) caps
   the rest.
-- Next: custom-time requests, payment links.
+- Next: custom-time requests.
 
 Cost at a small shop's volume (about 120 texts a month): around $3 a month, mostly the
 number's $2 lease. Registration has no fee on AWS's pricing page.
@@ -76,14 +81,14 @@ Do this early: a third party reviews the registration and it can take a while.
 - *Use case*: appointment notifications for a barbershop, plus one-time codes. Booking
   online texts the client a one-time code to confirm their number (user-initiated, one
   message). Clients who also opt in get a confirmation, a reminder the day before, replies
-  to their texts, answers to requests (such as a custom time), and a payment link if an
-  appointment wasn't paid at the shop. Clients who join a full day's waitlist (also confirmed
+  to their texts, answers to requests (such as a custom time), and one payment reminder the
+  day after if the appointment isn't marked paid. Clients who join a full day's waitlist (also confirmed
   with a one-time code) get one text if a spot opens that day. No marketing.
 - *Monthly volume*: under 1,000 messages.
 - *Opt-in workflow*: on the booking page at https://<domain>, the client enters their
   mobile number and can tick an unticked, optional checkbox, "Text me updates and
-  reminders", with: "Your confirmation, any changes and a reminder the day before, from
-  <Shop>. About 2–6 texts per booking. Msg & data rates may apply. Reply STOP to opt out,
+  reminders", with: "Your confirmation, any changes, a reminder the day before and, if
+  unpaid, a payment reminder after, from <Shop>. About 2–6 texts per booking. Msg & data rates may apply. Reply STOP to opt out,
   HELP for help." followed by links to the Terms
   (https://<domain>/terms.html) and Privacy policy (https://<domain>/privacy.html).
   Booking doesn't require it. The time of consent is recorded on the client's profile.
@@ -96,6 +101,7 @@ Do this early: a third party reviews the registration and it can take a while.
   - `<Shop>: 482913 is your code to confirm your booking. It expires in 10 minutes.`
   - `<Shop>: You're booked for Sun, Dec 6 at 2:00 PM (Clipper Cut). Ref #7KQ2XD. Reply STOP to opt out.`
   - `<Shop>: Reminder, your Clipper Cut is tomorrow at 2:00 PM. Need to change it? <domain>`
+  - `<Shop>: Thanks for coming in yesterday! If you haven't paid for your Clipper Cut ($30.00) yet, you can send it by Venmo @<handle> or Zelle <number>. Ref #7KQ2XD. Already paid? Thank you, ignore this.`
   - `<Shop>: A spot just opened on Sun, Dec 13 at 2:00 PM. First to book gets it. Book it: https://<domain> Reply STOP to opt out.`
   - `<Shop>: Your custom time request for Sun, Dec 6 at 7:30 PM is approved. See you then!`
 - *Privacy policy URL*: https://<domain>/privacy.html. *Terms URL*: https://<domain>/terms.html.
@@ -124,6 +130,7 @@ secret), like the other settings in [AWS.md](AWS.md):
 | `SITE_URL` | The booking site (`https://<domain>`), linked from texts so clients can change a booking |
 | `REMINDER_HOUR` | Shop-time hour for day-before reminders; default 10 |
 | `WAITLIST_DAYS` | How many days ahead full days get a waitlist, 1–31; default 21 |
+| `PAYMENT_HANDLES` | How clients pay you, as the payment reminder words it: `Venmo @your-name or Zelle (555) 123-4567`. Empty sends no payment reminders |
 | `VERIFICATION_SECRET` | Optional (SecureString): signs booking codes. Empty derives one from the Square access token |
 
 New settings reach a function on its next cold start; redeploy to apply them at once.

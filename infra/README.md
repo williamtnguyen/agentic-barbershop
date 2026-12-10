@@ -47,6 +47,10 @@ permissions work on the free plan, so connect the app with exactly those, once:
 Buyer-level writes can move or cancel only bookings the app made; bookings made in the
 Square app are changed there. The app still reads the whole calendar.
 
+The app also asks for payment access, so the admin page can show who's paid and record
+Venmo, Zelle or cash in Square. A connection made before it asked (December 2026) lacks
+it: the schedule then says "Payments aren't showing". Run step 2 again and reload.
+
 Texting adds its own (`SMS_ORIGINATION_IDENTITY`, `OWNER_MOBILE`, ...; [docs/TEXTING.md](../docs/TEXTING.md)).
 
 **Square webhook.** So that cancellations made in the Square app also text the client and
