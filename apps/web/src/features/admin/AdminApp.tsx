@@ -141,7 +141,7 @@ function Signed({ session, onSignOut }: { session: AdminSession; onSignOut: (exp
   );
 }
 
-/** The owner's page at /#admin: sign in, then the schedule and the booking assistant. */
+/** The owner's page at /admin: sign in, then the schedule and the booking assistant. */
 export default function AdminApp() {
   const [session, setSession] = useState<AdminSession | null>(loadSession);
   const [expired, setExpired] = useState(false);

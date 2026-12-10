@@ -235,10 +235,21 @@ describe("Chat tab composer and new chat", () => {
     expect(screen.getByRole("tab", { name: "Book" })).toHaveAttribute("aria-selected", "true");
     unmount();
 
-    window.history.replaceState(null, "", "/#chat");
+    window.history.replaceState(null, "", "/chat");
     render(<App />);
     expect(screen.getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText(GREETING)).toBeInTheDocument();
+  });
+
+  it("shows the tab's path in the address bar", async () => {
+    mockApi();
+    window.history.replaceState(null, "", "/");
+    render(<App />);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Consultation" }));
+    expect(window.location.pathname).toBe("/consult");
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Book" }));
+    expect(window.location.pathname).toBe("/");
+    expect(window.location.hash).toBe("");
   });
 
   it("suggests next replies after each answer, and sends one when tapped", async () => {

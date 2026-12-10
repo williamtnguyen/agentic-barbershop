@@ -1,20 +1,31 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 
 import { App } from "./App";
+import { pageOf, tidyUrl } from "./routes";
 
 // The owner's page is a separate bundle, so clients never download it.
 const AdminApp = lazy(() => import("./features/admin/AdminApp"));
 
-const isAdmin = () => window.location.hash.startsWith("#admin");
+const isAdmin = () => pageOf() === "admin";
 
-/** Clients get the booking app; /#admin is the owner's page. */
+/** Clients get the booking app; /admin is the owner's page. */
 export function Root() {
-  const [admin, setAdmin] = useState(isAdmin);
+  const [admin, setAdmin] = useState(() => {
+    tidyUrl();
+    return isAdmin();
+  });
 
   useEffect(() => {
-    const onHash = () => setAdmin(isAdmin());
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
+    const onMove = () => {
+      tidyUrl();
+      setAdmin(isAdmin());
+    };
+    window.addEventListener("popstate", onMove);
+    window.addEventListener("hashchange", onMove);
+    return () => {
+      window.removeEventListener("popstate", onMove);
+      window.removeEventListener("hashchange", onMove);
+    };
   }, []);
 
   if (!admin) return <App />;

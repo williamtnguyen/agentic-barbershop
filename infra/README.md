@@ -26,7 +26,7 @@ start, named after the setting it sets. They override the stack's defaults
 | `/agentic-barbershop/SQUARE_LOCATION_ID` | String | Only if the Square account has several locations |
 | `/agentic-barbershop/BUSINESS_NAME` | String | Recommended |
 | `/agentic-barbershop/BUSINESS_TIMEZONE` | String | If not `America/Los_Angeles` |
-| `/agentic-barbershop/ADMIN_PASSWORD` | SecureString | For the owner's page at `/#admin` (12+ characters) |
+| `/agentic-barbershop/ADMIN_PASSWORD` | SecureString | For the owner's page at `/admin` (12+ characters) |
 | `/agentic-barbershop/SITE_URL` | String | The site's address (`https://example.com`), linked from texts |
 | `/agentic-barbershop/VERIFICATION_SECRET` | SecureString | Recommended: signs booking codes (`openssl rand -hex 32`) |
 | `/agentic-barbershop/SQUARE_WEBHOOK_SIGNATURE_KEY` | SecureString | For cancellations made in the Square app (below) |

@@ -50,7 +50,7 @@ class Settings(BaseSettings):
     # for the provider above) if you have one. Empty uses the main model.
     suggestions_model_id: str = ""
 
-    # Admin page (/#admin): the owner's password, 12+ characters. Empty turns admin off.
+    # Admin page (/admin): the owner's password, 12+ characters. Empty turns admin off.
     admin_password: str = ""
 
     # Texting (AWS End User Messaging SMS; docs/TEXTING.md). "off" until the shop's number

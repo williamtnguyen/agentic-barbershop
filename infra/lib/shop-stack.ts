@@ -40,6 +40,16 @@ export interface ShopStackProps extends StackProps {
  * web app on S3 behind CloudFront, which also routes /api/* to the API so the browser
  * talks to a single origin.
  */
+/** CloudFront Function (viewer request): /admin, /chat or /consult -> /index.html. */
+export const APP_PAGES_CODE = `function handler(event) {
+  var request = event.request;
+  var last = request.uri.split("/").pop();
+  if (last.indexOf(".") === -1) {
+    request.uri = "/index.html";
+  }
+  return request;
+}`;
+
 export class ShopStack extends Stack {
   constructor(scope: Construct, id: string, props: ShopStackProps) {
     // The certificate lives in us-east-1 (CloudFront's rule), so this stack reads it across regions.
@@ -185,6 +195,14 @@ export class ShopStack extends Stack {
       autoDeleteObjects: true,
     });
 
+    // The app's pages are plain paths (/admin, /chat): a path whose last part has no file
+    // extension gets the app, which reads the path. Files and /api are untouched.
+    const appPages = new cloudfront.Function(this, "AppPages", {
+      runtime: cloudfront.FunctionRuntime.JS_2_0,
+      comment: "Serve the web app for its page paths",
+      code: cloudfront.FunctionCode.fromInline(APP_PAGES_CODE),
+    });
+
     const apiDomain = Fn.select(2, Fn.split("/", api.apiEndpoint));
     const distribution = new cloudfront.Distribution(this, "Cdn", {
       comment: `agentic-barbershop ${stage.name}`,
@@ -197,6 +215,7 @@ export class ShopStack extends Stack {
       defaultBehavior: {
         origin: origins.S3BucketOrigin.withOriginAccessControl(site),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        functionAssociations: [{ function: appPages, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }],
       },
       additionalBehaviors: {
         "/api/*": {
@@ -208,6 +227,7 @@ export class ShopStack extends Stack {
         },
       },
       // No error-page rewrites: they would also replace the API's own 404 and 403 replies.
+      // Page paths are handled by the AppPages function instead.
     });
 
     new s3deploy.BucketDeployment(this, "SiteFiles", {

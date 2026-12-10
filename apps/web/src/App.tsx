@@ -17,12 +17,11 @@ import type { StylePick } from "@/features/consult/StylePicks";
 import { useChat } from "@/features/chat/useChat";
 import { ShopCard } from "@/features/shop/ShopCard";
 import { getSuggestions } from "@/lib/api";
-
-type Tab = "book" | "chat" | "consult";
+import { pageOf, showTab, type Tab } from "@/routes";
 
 function initialTab(): Tab {
-  const hash = window.location.hash.slice(1);
-  return hash === "chat" || hash === "consult" ? hash : "book";
+  const page = pageOf();
+  return page === "admin" ? "book" : page;
 }
 
 export function App() {
@@ -37,7 +36,7 @@ export function App() {
 
   function changeTab(next: string) {
     setTab(next as Tab);
-    window.history.replaceState(null, "", next === "book" ? window.location.pathname : `#${next}`);
+    showTab(next as Tab);
   }
 
   function bookStyle(pick: StylePick) {
