@@ -33,6 +33,7 @@ from agent_service.booking import (
     utc_now,
 )
 from agent_service.chat_session import ChatState, PendingCode, VerifiedPhone
+from agent_service.payments import UnpaidLimit, UnpaidPolicy, check_unpaid, unpaid_heads_up
 from agent_service.square.backend import BookingBackend
 from agent_service.square.client import SquareError, normalize_phone
 from agent_service.square.models import Booking, Service
@@ -55,6 +56,11 @@ TOOL_MESSAGES = {
     "too_many": f"This number already has {MAX_UPCOMING} upcoming bookings. Offer to change "
     "or cancel one of them instead.",
 }
+UNPAID = (
+    "Not booked: this client still owes for earlier cuts, so they can't book until they pay. "
+    "Pass this on in your own words: {message}"
+)
+HEADS_UP = "Booked, but they owe for an earlier cut. Tell them: {message}"
 NEED_CODE = (
     "Their number isn't confirmed yet. Call send_booking_code, tell them a 6-digit code is "
     "on its way by text, and pass the code they send back as `code`."
@@ -114,9 +120,13 @@ def build_tools(
     verified_phone: str | None = None,
     session: ChatSession | None = None,
     cards: list[dict] | None = None,
+    unpaid: UnpaidPolicy | None = None,
 ) -> list[Any]:
     """The front desk's tools. Cards for the reply go to `cards`, or the web chat session's
-    (the owner's assistant passes its own list for the services and times it shares)."""
+    (the owner's assistant passes its own list for the services and times it shares).
+
+    `unpaid` stops booking for clients who owe for too many cuts; the owner's assistant
+    leaves it out, so the owner can book anyone."""
     tz = backend.tz
     now = clock or utc_now
     card_sink = cards if cards is not None else (session.cards if session else None)
@@ -358,6 +368,7 @@ def build_tools(
         agreed = now().astimezone(UTC).strftime("%Y-%m-%dT%H:%MZ")
         try:
             wanted = parse_local_time(start, backend)
+            owed = check_unpaid(backend, number, unpaid, now) if unpaid else []
             booking, customer = book(
                 backend,
                 found,
@@ -370,19 +381,24 @@ def build_tools(
                 sms_consent=f"{agreed} in chat" if texts_ok else None,
                 max_upcoming=MAX_UPCOMING,
             )
+        except UnpaidLimit as error:
+            return {"error": UNPAID.format(message=error)}
         except BookingError as error:
             return {"error": TOOL_MESSAGES[error.code]}
         except (SquareError, ValueError) as error:
             return {"error": str(error)}
 
         show_booking("booked", booking)
-        return {
+        result = {
             "booked": True,
             "reference": booking.reference,
             "service": found.name,
             "when": _label(booking.start_at.astimezone(tz)),
             "client": customer.display_name,
         }
+        if owed and unpaid:
+            result["heads_up"] = HEADS_UP.format(message=unpaid_heads_up(owed, backend, unpaid))
+        return result
 
     @tool
     def find_my_bookings(phone: str | None = None, reference: str | None = None) -> dict:

@@ -1,5 +1,5 @@
-"""Whether each booking is paid, marking it paid or unpaid, and reminding clients who
-haven't paid.
+"""Whether each booking is paid, marking it paid or unpaid, reminding clients who
+haven't paid, and stopping online booking for clients who owe for too many cuts.
 
 Square keeps the money record, as it does bookings. A card taken in the Square app is
 already there; cash, Venmo or Zelle the owner records as an "external" payment against the
@@ -12,12 +12,13 @@ A booking counts as paid when Square holds a completed payment, not refunded in 
 """
 
 import logging
-from datetime import datetime, timedelta
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 
-from agent_service.booking import Clock, shop_bookings, utc_now
+from agent_service.booking import BookingError, Clock, shop_bookings, utc_now
 from agent_service.square.backend import BookingBackend
 from agent_service.square.client import SquareError
-from agent_service.square.models import Booking, Payment
+from agent_service.square.models import Booking, Payment, Service
 from agent_service.square.times import day_range
 
 logger = logging.getLogger(__name__)
@@ -124,4 +125,151 @@ def send_payment_reminders(
         texts.payment_reminder(booking, handles, customer)
         for booking, customer in rows
         if paid.get(booking.id) is None
+    )
+
+
+# --- the unpaid limit -------------------------------------------------------------------
+
+DEFAULT_CONTACT = "DM us on Instagram"
+# How far back unpaid cuts are looked for; older ones are the owner's to chase.
+UNPAID_LOOKBACK = timedelta(days=120)
+SEARCH_STEP = timedelta(days=31)  # Square lists at most 31 days of bookings per request
+
+
+@dataclass(frozen=True)
+class UnpaidPolicy:
+    """How many unpaid cuts a client can owe and still book online; one more stops it.
+
+    `since` is the first day the owner marked payments: earlier cuts were never marked, so
+    they don't count. Without it nothing is checked.
+    """
+
+    allowed: int = 2
+    since: date | None = None
+    handles: str = ""  # how to pay, as in payment reminders
+    contact: str = DEFAULT_CONTACT  # how a client who already paid gets it cleared
+
+    @property
+    def on(self) -> bool:
+        return self.since is not None
+
+    @classmethod
+    def from_settings(cls, settings) -> "UnpaidPolicy":
+        return cls(
+            settings.unpaid_allowed,
+            settings.payments_tracked_from,
+            settings.payment_handles,
+            settings.unpaid_contact.strip() or DEFAULT_CONTACT,
+        )
+
+
+@dataclass(frozen=True)
+class OwedCut:
+    booking: Booking
+    service: Service | None
+
+    def label(self, backend: BookingBackend) -> str:
+        """'Sat, Dec 6 Full Haircut ($40.00)'."""
+        day = self.booking.start_at.astimezone(backend.tz).strftime("%a, %b %-d")
+        if self.service is None:
+            return f"{day} appointment"
+        price = f" ({self.service.price_display})" if self.service.price_cents else ""
+        return f"{day} {self.service.name}{price}"
+
+
+class UnpaidLimit(BookingError):
+    def __init__(self, cuts: list[OwedCut], message: str):
+        super().__init__("unpaid", message)
+        self.cuts = cuts
+
+
+def owed_cuts(
+    backend: BookingBackend, phone: str, policy: UnpaidPolicy, now: Clock = utc_now
+) -> list[OwedCut]:
+    """The client's unpaid cuts from earlier days (shop-local), oldest first.
+
+    Cancelled bookings and no-shows owe nothing. Empty when the policy is off, the client is
+    new, or Square's payments can't be read: better to let someone book than to block a
+    client who paid.
+    """
+    if not policy.on or policy.since is None:
+        return []
+    customer = backend.find_customer_by_phone(phone)
+    if customer is None:
+        return []
+    tz = backend.tz
+    at = now()
+    start = max(day_range(policy.since, tz)[0], at - UNPAID_LOOKBACK)
+    end = day_range(at.astimezone(tz).date(), tz)[0]
+    bookings: list[Booking] = []
+    while start < end:
+        stop = min(start + SEARCH_STEP, end)
+        bookings += backend.list_customer_bookings(customer.id, start, stop)
+        start = stop
+    past = sorted((b for b in bookings if b.is_active), key=lambda b: b.start_at)
+    paid = payments_for(backend, past, now)
+    if paid is None:
+        return []
+    services = {s.variation_id: s for s in backend.list_services()}
+    return [
+        OwedCut(b, services.get(b.service_variation_id)) for b in past if paid.get(b.id) is None
+    ]
+
+
+def _listed(cuts: list[OwedCut], backend: BookingBackend) -> str:
+    labels = [c.label(backend) for c in cuts]
+    return labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + " and " + labels[-1]
+
+
+def _owed(cuts: list[OwedCut], backend: BookingBackend) -> str:
+    """'your Sat, Nov 21 Beard Trim ($10.00)' or '2 cuts: ... and ...'."""
+    if len(cuts) == 1:
+        return f"your {_listed(cuts, backend)}"
+    return f"{len(cuts)} cuts: {_listed(cuts, backend)}"
+
+
+def _how_to_pay(policy: UnpaidPolicy) -> str:
+    return f" ({policy.handles.strip()})" if policy.handles.strip() else ""
+
+
+def _up_to(policy: UnpaidPolicy) -> str:
+    if policy.allowed == 0:
+        return "Each cut needs to be paid before you book the next one."
+    cuts = "cut" if policy.allowed == 1 else "cuts"
+    return f"You can owe for up to {policy.allowed} {cuts} at a time."
+
+
+def _already_paid(policy: UnpaidPolicy) -> str:
+    contact = policy.contact[0].upper() + policy.contact[1:]
+    return f"Already paid? {contact} to get it cleared."
+
+
+def check_unpaid(
+    backend: BookingBackend, phone: str, policy: UnpaidPolicy, now: Clock = utc_now
+) -> list[OwedCut]:
+    """Before a client books online: raises UnpaidLimit when they owe for more cuts than
+    the policy allows, else returns what they owe (for a heads-up once they're booked)."""
+    cuts = owed_cuts(backend, phone, policy, now)
+    if cuts and len(cuts) > policy.allowed:
+        raise UnpaidLimit(
+            cuts,
+            f"You can't book online yet: you still owe for {_owed(cuts, backend)}. "
+            f"{_up_to(policy)} Please pay{_how_to_pay(policy)}, then book. "
+            f"{_already_paid(policy)}",
+        )
+    return cuts
+
+
+def unpaid_heads_up(cuts: list[OwedCut], backend: BookingBackend, policy: UnpaidPolicy) -> str:
+    """For a client who booked while owing: what's unpaid, the rule if they're at it, and
+    how to sort it out."""
+    if not cuts:
+        return ""
+    if len(cuts) >= policy.allowed:
+        ask = f"{_up_to(policy)} Please pay{_how_to_pay(policy)} before your next booking."
+    else:
+        ask = f"Please pay{_how_to_pay(policy)} when you can."
+    return (
+        f"You're booked. Heads up: you still owe for {_owed(cuts, backend)}. {ask} "
+        f"{_already_paid(policy)}"
     )

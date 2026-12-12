@@ -117,6 +117,7 @@ Each line is roughly one small PR.
 - [x] Text consent and the booking code in chat, with the same 2-booking limit
 - [x] Chat cards: services, open times (tap to pick) and booking confirmations shown from Square's data under the reply
 - [x] Paid or not on the admin page: mark Venmo, Zelle or cash paid (recorded in Square at no fee; cards from the Square app count by themselves), and a payment reminder text the day after to clients who haven't paid
+- [x] Unpaid limit: a client can owe for up to 2 cuts and still book online, with a heads-up; a 3rd unpaid cut stops online booking until they pay
 - [ ] Custom-time requests at 1.5×
 - [ ] Barber approval and takeover by text
 - [x] Waitlist for full days: join on the booking page or in chat with the texted code; one text when a spot opens there, first to book gets it; stored on the client's Square profile

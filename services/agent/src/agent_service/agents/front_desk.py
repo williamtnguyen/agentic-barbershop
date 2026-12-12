@@ -8,6 +8,7 @@ from strands.models import Model
 
 from agent_service.agents.tools import ChatSession, build_tools, texting_backend
 from agent_service.chat_session import AgentFactory, ChatContext
+from agent_service.payments import UnpaidPolicy
 from agent_service.settings import Settings
 from agent_service.square.backend import BookingBackend
 
@@ -120,7 +121,13 @@ def create_front_desk_agent(
     return Agent(
         model=model,
         messages=messages or [],
-        tools=build_tools(backend, clock=now, verified_phone=client_phone, session=session),
+        tools=build_tools(
+            backend,
+            clock=now,
+            verified_phone=client_phone,
+            session=session,
+            unpaid=UnpaidPolicy.from_settings(settings),
+        ),
         system_prompt=build_prompt(settings, now(), client_phone, codes, cards=session is not None),
         callback_handler=None,
     )

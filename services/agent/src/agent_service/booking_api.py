@@ -28,6 +28,7 @@ from agent_service.booking import (
     reschedule,
     service_for,
 )
+from agent_service.payments import UnpaidLimit, UnpaidPolicy, check_unpaid, unpaid_heads_up
 from agent_service.square.backend import BookingBackend
 from agent_service.square.client import SquareError, normalize_phone
 from agent_service.square.models import Booking, Service
@@ -50,6 +51,8 @@ API_MESSAGES = {
     "too_many": f"This number already has {MAX_UPCOMING} upcoming bookings. "
     "Change or cancel one first.",
 }
+# Status for a client who owes for too many cuts (the message says what and how to pay).
+UNPAID_STATUS = status.HTTP_402_PAYMENT_REQUIRED
 VERIFY_FIRST = "verify_phone"
 CODE_NOT_SENT = "We couldn't send a code just now. Try again in a minute."
 NOT_US = "We can only text US mobile numbers. Enter a US number to book."
@@ -75,6 +78,10 @@ def get_texting(request: Request) -> TextingBackend | None:
     return backend if isinstance(backend, TextingBackend) else None
 
 
+def get_unpaid_policy(request: Request) -> UnpaidPolicy:
+    return request.app.state.get_unpaid_policy()
+
+
 def get_verification_key(request: Request) -> bytes:
     return request.app.state.get_verification_key()
 
@@ -83,6 +90,7 @@ Backend = Annotated[BookingBackend, Depends(get_backend)]
 Texting = Annotated[TextingBackend | None, Depends(get_texting)]
 VerificationKey = Annotated[bytes, Depends(get_verification_key)]
 Now = Annotated[Clock, Depends(get_clock)]
+Unpaid = Annotated[UnpaidPolicy, Depends(get_unpaid_policy)]
 
 
 class ServiceOut(BaseModel):
@@ -167,6 +175,8 @@ class BookingOut(BaseModel):
     start: str
     when: str
     client: str
+    # Set when the client still owes for an earlier cut: what, and how to sort it out.
+    heads_up: str | None = None
 
 
 class ManageRequest(BaseModel):
@@ -428,7 +438,12 @@ def send_code(body: CodeRequest, texting: Texting, key: VerificationKey, now: No
 
 @router.post("/bookings", status_code=status.HTTP_201_CREATED)
 def create_booking(
-    body: BookingRequest, backend: Backend, texting: Texting, key: VerificationKey, now: Now
+    body: BookingRequest,
+    backend: Backend,
+    texting: Texting,
+    key: VerificationKey,
+    now: Now,
+    unpaid: Unpaid,
 ) -> BookingOut:
     if texting is not None:
         if body.verification is None:
@@ -440,6 +455,7 @@ def create_booking(
     service = _service(backend, body.service_id)
     try:
         start = parse_local_time(body.start, backend)
+        owed = check_unpaid(backend, body.phone, unpaid, now)
         booking, customer = book(
             backend,
             service,
@@ -456,6 +472,8 @@ def create_booking(
             ),
             max_upcoming=MAX_UPCOMING,
         )
+    except UnpaidLimit as error:
+        raise HTTPException(UNPAID_STATUS, str(error)) from error
     except BookingError as error:
         raise _booking_error(error) from error
     except SquareError as error:
@@ -470,6 +488,7 @@ def create_booking(
         start=local.strftime("%Y-%m-%dT%H:%M"),
         when=local.strftime("%A, %B %-d at %-I:%M %p"),
         client=customer.display_name,
+        heads_up=unpaid_heads_up(owed, backend, unpaid) or None,
     )
 
 

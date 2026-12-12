@@ -1,5 +1,6 @@
 """Runtime configuration, read from environment variables (or a local .env file)."""
 
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -66,6 +67,20 @@ class Settings(BaseSettings):
     # How clients pay you, as the day-after payment reminder words it, such as
     # "Venmo @your-name or Zelle (555) 123-4567". Empty sends no payment reminders.
     payment_handles: str = ""
+    # How many unpaid earlier cuts a client can owe and still book online (with a
+    # heads-up); one more stops online booking. Only cuts from PAYMENTS_TRACKED_FROM on
+    # count, the day you started marking payments; until it's set, nothing is checked.
+    unpaid_allowed: int = Field(2, ge=0, le=10)
+    # How a client who already paid gets it cleared, as the unpaid messages word it, such
+    # as "text <your name> or DM @<handle> on Instagram".
+    unpaid_contact: str = "DM us on Instagram"
+    payments_tracked_from: date | None = None
+
+    @field_validator("payments_tracked_from", mode="before")
+    @classmethod
+    def _blank_is_unset(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
     waitlist_days: int = Field(21, ge=1, le=31)  # how far ahead full days get a waitlist
     # Square Developer Dashboard → Webhooks → the subscription's signature key. Set, the
     # webhook at SITE_URL/api/square/webhook announces every cancellation.

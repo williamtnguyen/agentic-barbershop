@@ -137,6 +137,7 @@ def test_books_and_removes_the_time(client, fake_square):
         "start": "2026-11-19T12:00",
         "when": "Thursday, November 19 at 12:00 PM",
         "client": "Sam",
+        "heads_up": None,
     }
     assert fake_square.bookings[0].start_at == datetime(2026, 11, 19, 20, 0, tzinfo=UTC)
     assert fake_square.find_customer_by_phone("4085550123").given_name == "Sam"
