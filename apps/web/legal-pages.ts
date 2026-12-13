@@ -104,6 +104,7 @@ export function privacyPage(env: Record<string, string | undefined>) {
 <ul>
   <li><strong>Square</strong> keeps our bookings, client records and payments.</li>
   <li><strong>Amazon Web Services</strong> hosts this site, runs the AI that answers chats and reads consultation photos, and sends our text messages.</li>
+  <li><strong>Cloudflare Turnstile</strong> checks that a person, not a bot, is booking or chatting. It looks at signals from your browser, not your bookings.</li>
 </ul>
 <p>They handle it only to provide these services to us.</p>
 ${TEXTS}

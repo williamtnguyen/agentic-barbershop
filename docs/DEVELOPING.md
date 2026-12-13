@@ -64,6 +64,7 @@ sees new or changed secrets after you stop and restart it.
 | `BUSINESS_NAME`, `VITE_BUSINESS_NAME` | Shop name the agent and web app show | Your choice |
 | `VITE_BRAND_STATUS` | Optional; the small line next to the name in the header, like your hours. Default "Open for online booking" | Your choice |
 | `VITE_BRAND_PALETTE` | Optional; the header ombre: `sky`, `sunset`, `matcha`, or `rotate` (default, eases through all three) | Your choice |
+| `VITE_TURNSTILE_SITE_KEY` | Optional; Cloudflare Turnstile's site key (public). With it, the browser solves the bot check before chat and booking. Set `TURNSTILE_SECRET_KEY` on the server too, or nothing is checked | [Cloudflare](https://dash.cloudflare.com) → Turnstile |
 | `VITE_BRAND_HOURS`, `VITE_BRAND_ADDRESS`, `VITE_BRAND_INSTAGRAM`, `VITE_BRAND_PHONE` | Optional; the shop card revealed by pulling the sheet down (address links to maps, Instagram to the profile, phone to a call). Each shows only when set | Your choice |
 | `VITE_BRAND_EMAIL` | Contact email on the privacy and terms pages (`/privacy.html`, `/terms.html`); texting providers expect an address at your own domain. Phone is listed there too when set | Your choice |
 | `TEXTING_MODE` | `off` (default), `fake` (prints texts in the terminal, including the booking code to type in) or `aws` (the stack sets this) | [TEXTING.md](TEXTING.md) |
@@ -71,6 +72,7 @@ sees new or changed secrets after you stop and restart it.
 | `OWNER_MOBILE` | Your own phone: texts clients send to the shop number are forwarded here | Your choice |
 | `VERIFICATION_SECRET` | Optional; signs the booking codes. Empty derives one from the Square access token | Your choice |
 | `SQUARE_WEBHOOK_SIGNATURE_KEY` | Deployed only; leave empty in a codespace. Turns on Square's booking webhook so cancellations made in the Square app also text the client and the waitlist ([infra/README.md](../infra/README.md)) | Square Developer Dashboard → Webhooks → your subscription |
+| `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile's secret key (SecureString). With it, chat, reply suggestions, photo reads, booking, booking codes and the waitlist need a solved bot check; pair it with the site key below. Empty: no check | [Cloudflare](https://dash.cloudflare.com) → Turnstile |
 | `AI_PAUSED` | Set to `true` by the usage alarm when AI calls run away, or by you: chat, reply suggestions and photo reads answer "paused" while booking keeps working. Delete it and reload to turn AI back on ([AWS.md](AWS.md)) | Set by the stack |
 | `SITE_URL`, `REMINDER_HOUR`, `WAITLIST_DAYS` | The booking site linked from texts; the shop-time hour day-before reminders go out (default 10); how many days ahead full days get a waitlist (default 21) | Your choice |
 | `PAYMENT_HANDLES` | How clients pay you, as the day-after payment reminder words it ("Venmo @your-name or Zelle (555) 123-4567"). Empty sends no payment reminders | Your choice |

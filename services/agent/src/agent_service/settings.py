@@ -67,6 +67,9 @@ class Settings(BaseSettings):
     # Set by the stack's usage alarm when AI calls run away (usage.py): chat, reply
     # suggestions and photo reads answer "paused" until it's deleted. Booking still works.
     ai_paused: bool = False
+    # Cloudflare Turnstile's secret key (human.py). With it, chat, booking, booking codes,
+    # the waitlist and photo reads need a solved bot check; without it, they don't.
+    turnstile_secret_key: str = ""
     # How clients pay you, as the day-after payment reminder words it, such as
     # "Venmo @your-name or Zelle (555) 123-4567". Empty sends no payment reminders.
     payment_handles: str = ""

@@ -213,7 +213,8 @@ One-time steps for the pipeline:
    - **Deployment branches and tags**: selected branches, `main`.
    - **Environment variables**: `AWS_ACCOUNT_ID` (the beta account's 12 digits), `DOMAIN`
      and `HOSTED_ZONE_ID` (part 6), and the web app's `VITE_BUSINESS_NAME`,
-     `VITE_BRAND_EMAIL` and any other `VITE_BRAND_*` ([DEVELOPING.md](DEVELOPING.md)).
+     `VITE_BRAND_EMAIL` and any other `VITE_BRAND_*` ([DEVELOPING.md](DEVELOPING.md)), and
+     `VITE_TURNSTILE_SITE_KEY` for the bot check (its secret key goes in Parameter Store).
      These are public on the site anyway, so they're variables, not secrets. The run
      masks them (`***`) in its logs, which anyone can read on a public repo, and sets no
      environment URL, so nothing ties the repo to the shop.

@@ -9,6 +9,7 @@ interface ImportMetaEnv {
   readonly VITE_BRAND_INSTAGRAM?: string;
   readonly VITE_BRAND_PHONE?: string;
   readonly VITE_API_BASE_URL?: string;
+  readonly VITE_TURNSTILE_SITE_KEY?: string;
 }
 
 /** The installed @mediapipe/tasks-vision version (vite.config.ts). */
