@@ -19,6 +19,7 @@ from agent_service.booking import BookingError, Clock, shop_bookings, utc_now
 from agent_service.square.backend import BookingBackend
 from agent_service.square.client import SquareError
 from agent_service.square.models import Booking, Payment, Service
+from agent_service.square.profiles import bookings_of
 from agent_service.square.times import day_range
 
 logger = logging.getLogger(__name__)
@@ -194,8 +195,8 @@ def owed_cuts(
     """
     if not policy.on or policy.since is None:
         return []
-    customer = backend.find_customer_by_phone(phone)
-    if customer is None:
+    profiles = backend.find_customers_by_phone(phone)  # all of them: one client
+    if not profiles:
         return []
     tz = backend.tz
     at = now()
@@ -204,7 +205,7 @@ def owed_cuts(
     bookings: list[Booking] = []
     while start < end:
         stop = min(start + SEARCH_STEP, end)
-        bookings += backend.list_customer_bookings(customer.id, start, stop)
+        bookings += bookings_of(backend, profiles, start, stop)
         start = stop
     past = sorted((b for b in bookings if b.is_active), key=lambda b: b.start_at)
     paid = payments_for(backend, past, now)

@@ -38,6 +38,8 @@ class Customer(BaseModel):
     given_name: str | None = None
     family_name: str | None = None
     phone_number: str | None = None
+    email_address: str | None = None
+    created_at: AwareDatetime | None = None
 
     @property
     def display_name(self) -> str:

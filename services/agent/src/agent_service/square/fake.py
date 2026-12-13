@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from agent_service.square.client import SquareError, normalize_phone
 from agent_service.square.models import Booking, Customer, Payment, Service, Slot
+from agent_service.square.profiles import main_profile
 
 TEAM_MEMBER = "TM_FAKE"
 
@@ -68,7 +69,10 @@ class FakeSquareGateway:
         self.hours = hours if hours is not None else DEFAULT_HOURS
         self._clock = clock or (lambda: datetime.now(UTC))
         self.bookings: list[Booking] = []
-        self.customers: dict[str, Customer] = {}
+        self.customers: dict[str, Customer] = {}  # phone -> the profile this site made
+        # More profiles with a number already in `customers`, as Square's own booking page
+        # makes when a client books with another email (add_profile).
+        self.other_profiles: list[Customer] = []
         self.consents: dict[str, str] = {}  # customer ID -> when and where they agreed to texts
         self.waitlist: dict[str, date] = {}  # customer ID -> the day they're waiting on
         self.payments: list[Payment] = []
@@ -173,7 +177,7 @@ class FakeSquareGateway:
         return next((b for b in self.bookings if b.id == booking_id), None)
 
     def get_customers(self, customer_ids: list[str]) -> dict[str, Customer]:
-        by_id = {c.id: c for c in self.customers.values()}
+        by_id = {c.id: c for c in self.list_customers()}
         return {i: by_id[i] for i in customer_ids if i in by_id}
 
     def _replace(self, booking: Booking, **changes: object) -> Booking:
@@ -207,7 +211,30 @@ class FakeSquareGateway:
     # --- customers ----------------------------------------------------------
 
     def find_customer_by_phone(self, phone: str) -> Customer | None:
-        return self.customers.get(normalize_phone(phone))
+        return main_profile(self, self.find_customers_by_phone(phone))
+
+    def find_customers_by_phone(self, phone: str) -> list[Customer]:
+        number = normalize_phone(phone)
+        return [c for c in self.list_customers() if c.phone_number == number]
+
+    def list_customers(self) -> list[Customer]:
+        return list(self.customers.values()) + self.other_profiles
+
+    def add_profile(
+        self, phone: str, given_name: str, email_address: str | None = None
+    ) -> Customer:
+        """Another profile for a number: what Square's booking page makes for a new email."""
+        profile = Customer(
+            id=f"CU_{len(self.customers) + len(self.other_profiles) + 1}",
+            given_name=given_name,
+            phone_number=normalize_phone(phone),
+            email_address=email_address,
+        )
+        if profile.phone_number in self.customers:
+            self.other_profiles.append(profile)
+        else:
+            self.customers[profile.phone_number or ""] = profile
+        return profile
 
     def create_customer(
         self, phone: str, given_name: str | None = None, family_name: str | None = None
@@ -215,7 +242,7 @@ class FakeSquareGateway:
         phone_number = normalize_phone(phone)
         if phone_number not in self.customers:
             self.customers[phone_number] = Customer(
-                id=f"CU_{len(self.customers) + 1}",
+                id=f"CU_{len(self.customers) + len(self.other_profiles) + 1}",
                 given_name=given_name,
                 family_name=family_name,
                 phone_number=phone_number,
@@ -238,7 +265,7 @@ class FakeSquareGateway:
         return self.waitlist.get(customer_id)
 
     def customers_waiting_on(self, day: date) -> list[Customer]:
-        by_id = {c.id: c for c in self.customers.values()}
+        by_id = {c.id: c for c in self.list_customers()}
         return [by_id[cid] for cid, d in self.waitlist.items() if d == day and cid in by_id]
 
     def open_weekdays(self) -> set[int]:

@@ -239,7 +239,10 @@ def test_find_customer_by_phone_uses_e164():
     customer = gateway.find_customer_by_phone("(408) 555-0123")
 
     query = client.customers.search.call_args.kwargs["query"]
-    assert query == {"filter": {"phone_number": {"exact": "+14085550123"}}}
+    assert query == {
+        "filter": {"phone_number": {"exact": "+14085550123"}},
+        "sort": {"field": "CREATED_AT", "order": "ASC"},
+    }
     assert (customer.id, customer.display_name) == ("C1", "Sam")
 
 
@@ -515,11 +518,7 @@ def test_finds_clients_waiting_on_a_day_by_the_fields_value():
     gateway, client = make_gateway()
     client.customers.search.side_effect = [
         SimpleNamespace(
-            customers=[
-                SimpleNamespace(
-                    id="CU1", given_name="Alex", family_name=None, phone_number="+14085550144"
-                )
-            ],
+            customers=[SquareCustomer(id="CU1", given_name="Alex", phone_number="+14085550144")],
             cursor="next",
         ),
         SimpleNamespace(customers=[], cursor=None),

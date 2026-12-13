@@ -12,6 +12,7 @@ from typing import Literal
 from agent_service.square.backend import BookingBackend
 from agent_service.square.client import SquareError
 from agent_service.square.models import Booking, Customer, Service, Slot, booking_reference
+from agent_service.square.profiles import bookings_of
 from agent_service.square.times import day_range
 
 logger = logging.getLogger(__name__)
@@ -183,12 +184,13 @@ def normalize_reference(reference: str) -> str:
 
 
 def upcoming_bookings(backend: BookingBackend, phone: str, now: Clock = utc_now) -> list[Booking]:
-    """The client's active bookings from now on, soonest first. Empty for an unknown phone."""
-    customer = backend.find_customer_by_phone(phone)
-    if customer is None:
+    """The client's active bookings from now on, soonest first, from every profile with
+    their number (square/profiles.py). Empty for an unknown phone."""
+    profiles = backend.find_customers_by_phone(phone)
+    if not profiles:
         return []
     start = now()
-    bookings = backend.list_customer_bookings(customer.id, start, start + UPCOMING_WINDOW)
+    bookings = bookings_of(backend, profiles, start, start + UPCOMING_WINDOW)
     return sorted((b for b in bookings if b.is_active), key=lambda b: b.start_at)
 
 

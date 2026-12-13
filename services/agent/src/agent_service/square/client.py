@@ -15,6 +15,7 @@ from square.environment import SquareEnvironment
 
 from agent_service.settings import Settings
 from agent_service.square.models import Booking, Customer, Payment, Service, Slot
+from agent_service.square.profiles import main_profile
 from agent_service.square.times import from_square_time, to_square_time
 
 # Square requires availability searches to span at least 24 hours and at most 32 days.
@@ -511,15 +512,29 @@ class SquareGateway:
         )
 
     def find_customer_by_phone(self, phone: str) -> Customer | None:
+        return main_profile(self, self.find_customers_by_phone(phone))
+
+    def find_customers_by_phone(self, phone: str) -> list[Customer]:
         try:
             response = self._client.customers.search(
-                query={"filter": {"phone_number": {"exact": normalize_phone(phone)}}},
-                limit=1,
+                query={
+                    "filter": {"phone_number": {"exact": normalize_phone(phone)}},
+                    "sort": {"field": "CREATED_AT", "order": "ASC"},
+                },
+                limit=100,
             )
         except ApiError as error:
             raise _square_error(error) from error
-        customers = response.customers or []
-        return self._customer_from_square(customers[0]) if customers else None
+        return [self._customer_from_square(c) for c in response.customers or []]
+
+    def list_customers(self) -> list[Customer]:
+        try:
+            pager = self._client.customers.list(
+                limit=100, sort_field="CREATED_AT", sort_order="ASC"
+            )
+            return [self._customer_from_square(c) for c in pager]
+        except ApiError as error:
+            raise _square_error(error) from error
 
     def create_customer(
         self, phone: str, given_name: str | None = None, family_name: str | None = None
@@ -655,4 +670,6 @@ class SquareGateway:
             given_name=customer.given_name,
             family_name=customer.family_name,
             phone_number=customer.phone_number,
+            email_address=customer.email_address,
+            created_at=from_square_time(customer.created_at) if customer.created_at else None,
         )

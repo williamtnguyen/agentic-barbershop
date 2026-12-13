@@ -87,6 +87,47 @@ describe("AdminApp", () => {
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer tok");
   });
 
+  it("lists clients with more than one Square profile, so the owner can merge them", async () => {
+    mockApi({
+      "/admin/session": session,
+      "/admin/schedule": () => ({ body: { days: [{ date: "2026-11-19", bookings: [] }] } }),
+      "/admin/clients/duplicates": () => ({
+        body: {
+          clients: [
+            {
+              phone: "+14085550123",
+              profiles: [
+                { id: "C2", name: "Sammy", email: "sam@home.example", created: "2025-03-01", main: true },
+                { id: "C1", name: "Sam", email: "sam@work.example", created: null, main: false },
+              ],
+            },
+          ],
+        },
+      }),
+    });
+    render(<AdminApp />);
+    const user = await signIn();
+
+    await user.click(await screen.findByText("Sammy has 2 Square profiles"));
+    const list = screen.getByRole("list", { name: "Clients with more than one profile" });
+    expect(list).toHaveTextContent("(408) 555-0123");
+    expect(list).toHaveTextContent("Sammysam@home.examplemade Mar 2025New bookings go here");
+    expect(list).toHaveTextContent("Samsam@work.example");
+    expect(screen.getByText(/merge them in Square/)).toHaveTextContent("A merge can't be undone.");
+  });
+
+  it("shows nothing about profiles when every client has one", async () => {
+    mockApi({
+      "/admin/session": session,
+      "/admin/schedule": () => ({ body: { days: [{ date: "2026-11-19", bookings: [SAM] }] } }),
+      "/admin/clients/duplicates": () => ({ body: { clients: [] } }),
+    });
+    render(<AdminApp />);
+    await signIn();
+    await screen.findByText("Sam");
+    expect(screen.queryByText(/Square profile/)).toBeNull();
+  });
+
   it("moves between days", async () => {
     const fetchMock = mockApi({
       "/admin/session": session,

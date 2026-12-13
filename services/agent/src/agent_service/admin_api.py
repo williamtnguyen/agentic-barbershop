@@ -21,7 +21,8 @@ from agent_service.booking_api import SQUARE_DOWN, Backend, Now
 from agent_service.chat_session import ChatTurn, run_chat
 from agent_service.payments import METHODS, PaymentError, mark_paid, mark_unpaid, payments_for
 from agent_service.square.client import SquareError
-from agent_service.square.models import Payment
+from agent_service.square.models import Customer, Payment
+from agent_service.square.profiles import duplicate_groups, main_profile
 from agent_service.usage import record_model_call
 
 logger = logging.getLogger(__name__)
@@ -228,6 +229,59 @@ def undo_payment(booking_id: str, backend: Backend, now: Now) -> Response:
         logger.exception("undoing a payment failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, PAYMENTS_DOWN) from error
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+class ProfileView(BaseModel):
+    id: str
+    name: str
+    email: str | None = None
+    # Shop-local day the profile was made, when Square says.
+    created: date | None = None
+    # Where new bookings go (square/profiles.py): the profile to keep when merging.
+    main: bool = False
+
+
+class DuplicateClient(BaseModel):
+    phone: str
+    profiles: list[ProfileView]
+
+
+class DuplicateClients(BaseModel):
+    clients: list[DuplicateClient]
+
+
+def _profile_view(backend: Backend, customer: Customer, main: bool) -> ProfileView:
+    return ProfileView(
+        id=customer.id,
+        name=customer.display_name,
+        email=customer.email_address,
+        created=customer.created_at.astimezone(backend.tz).date() if customer.created_at else None,
+        main=main,
+    )
+
+
+@router.get("/clients/duplicates", dependencies=[Admin])
+def duplicate_clients(backend: Backend) -> DuplicateClients:
+    """Clients with more than one Square profile for one phone number, main profile first.
+
+    The site already treats them as one client; merging them in Square tidies it up.
+    """
+    try:
+        groups = duplicate_groups(backend.list_customers())
+        clients = []
+        for group in groups:
+            main = main_profile(backend, group)
+            ordered = sorted(group, key=lambda p: p is not main)
+            clients.append(
+                DuplicateClient(
+                    phone=group[0].phone_number or "",
+                    profiles=[_profile_view(backend, p, p is main) for p in ordered],
+                )
+            )
+    except SquareError as error:
+        logger.exception("listing duplicate clients failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error
+    return DuplicateClients(clients=clients)
 
 
 class AdminChat(BaseModel):
