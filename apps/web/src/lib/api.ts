@@ -71,10 +71,13 @@ export async function sendChat(message: string, history: Turn[] = [], state?: Ch
 
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
+    // Paused (503) or rate-limited (429): the server's own words say what to do instead.
+    const told = [429, 503].includes(response.status) && typeof body.detail === "string" ? body.detail : null;
     throw new ChatError(
-      response.status === 422
-        ? "That message couldn't be sent. Keep it under 2,000 characters."
-        : "The front desk didn't answer. Try again in a moment.",
+      told ??
+        (response.status === 422
+          ? "That message couldn't be sent. Keep it under 2,000 characters."
+          : "The front desk didn't answer. Try again in a moment."),
     );
   }
   return { reply: body.reply, state: body.state, cards: Array.isArray(body.cards) ? body.cards : [] };

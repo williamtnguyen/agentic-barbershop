@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from agent_service.consult.face_profile import FaceMeasurements, FaceProfile, profile
 from agent_service.consult.hair_read import HairRead, read_hair
 from agent_service.consult.style_match import Hair, Preferences, Recommendation, recommend
+from agent_service.usage import READ_PAUSED, record_model_call
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +60,9 @@ def _jpeg(encoded: str) -> bytes:
 def read(body: ReadRequest, request: Request) -> HairRead:
     """What one photo shows of the client's hair, to pre-fill the consult's hair questions."""
     photo = _jpeg(body.photo)
+    if request.app.state.is_ai_paused():
+        raise HTTPException(503, READ_PAUSED)
+    record_model_call("hair_read")
     try:
         return read_hair(request.app.state.get_consult_model(), photo)
     except Exception:

@@ -5,6 +5,8 @@ import { HttpApi, HttpMethod } from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import type * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
+import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
+import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
@@ -33,7 +35,17 @@ export interface ShopStackProps extends StackProps {
   /** The shop's own domain and its certificate (CertificateStack). Without it the site
    * is served at its CloudFront address only. */
   readonly domain?: { readonly site: SiteDomain; readonly certificate: acm.ICertificate };
+  /** Where alarms email (AWS sends a confirmation link first). Without it they still pause
+   * AI features but tell no one. */
+  readonly alertEmail?: string;
 }
+
+/**
+ * AI calls (chat turns, reply suggestions, photo reads) that trip the pause, well above a
+ * one-chair shop's real use. Each costs a few cents of model time, so the day's cap bounds
+ * a runaway bill to tens of dollars.
+ */
+export const MODEL_CALL_LIMITS = { perHour: 200, perDay: 1000 };
 
 /**
  * One environment of the shop: the agent service on Lambda behind an HTTP API, and the
@@ -172,6 +184,77 @@ export class ShopStack extends Stack {
       resources: [this.formatArn({ service: "sms-voice", resource: "*" })],
     });
     for (const texting of [fn, textsFn, remindersFn]) texting.addToRolePolicy(sendTexts);
+
+    // --- Guardrails ---------------------------------------------------------------------
+    // Alarms email the owner. The usage ones also pause AI features: the app counts each
+    // model call as Shop/ModelCalls (usage.py), and past a limit a small function sets
+    // AI_PAUSED and reloads the API, so chat and photo reads answer "paused" while booking
+    // keeps working. Turning AI back on is the owner's call (docs/AWS.md).
+    const alerts = new sns.Topic(this, "Alerts", { displayName: "Shop alerts" });
+    if (props.alertEmail) alerts.addSubscription(new subscriptions.EmailSubscription(props.alertEmail));
+    const email = new cwActions.SnsAction(alerts);
+
+    const pauseAi = textsWorker("PauseAi", "agent_service.aws_lambda.pause_ai_handler", Duration.seconds(30));
+    pauseAi.addEnvironment("API_FUNCTION_NAME", fn.functionName);
+    pauseAi.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["ssm:PutParameter"],
+        resources: [
+          this.formatArn({
+            service: "ssm",
+            resource: "parameter",
+            resourceName: `${SETTINGS_PARAMETER_PATH.slice(1)}/AI_PAUSED`,
+          }),
+        ],
+      }),
+    );
+    pauseAi.addToRolePolicy(
+      new iam.PolicyStatement({ actions: ["lambda:UpdateFunctionConfiguration"], resources: [fn.functionArn] }),
+    );
+
+    const alarm = (id: string, description: string, metric: cloudwatch.IMetric, threshold: number) =>
+      new cloudwatch.Alarm(this, id, {
+        alarmName: `${this.stackName}-${id}`,
+        alarmDescription: description,
+        metric,
+        threshold,
+        evaluationPeriods: 1,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      });
+    const modelCalls = (period: Duration) =>
+      new cloudwatch.Metric({ namespace: "Shop", metricName: "ModelCalls", statistic: "Sum", period });
+
+    for (const [id, period, limit, span] of [
+      ["ModelCallsPerHour", Duration.hours(1), MODEL_CALL_LIMITS.perHour, "an hour"],
+      ["ModelCallsPerDay", Duration.days(1), MODEL_CALL_LIMITS.perDay, "a day"],
+    ] as const) {
+      alarm(
+        id,
+        `${limit}+ AI calls in ${span}: chat, suggestions and photo reads are now paused. ` +
+          "Booking still works. To turn AI back on, delete the AI_PAUSED parameter and reload (docs/AWS.md).",
+        modelCalls(period),
+        limit,
+      ).addAlarmAction(email, new cwActions.LambdaAction(pauseAi, { useUniquePermissionId: true }));
+    }
+    alarm(
+      "ApiCrashes",
+      "The API crashed or timed out 5+ times in 5 minutes. Check its logs (docs/AWS.md).",
+      fn.metricErrors({ period: Duration.minutes(5), statistic: "Sum" }),
+      5,
+    ).addAlarmAction(email);
+    alarm(
+      "RemindersFailed",
+      "The reminders run failed, so some day-before or payment reminders may not have gone out.",
+      remindersFn.metricErrors({ period: Duration.hours(1), statistic: "Sum" }),
+      1,
+    ).addAlarmAction(email);
+    alarm(
+      "ReplyForwardingFailed",
+      "Forwarding a client's text to your phone failed. Check the shop number's texts in the console.",
+      textsFn.metricErrors({ period: Duration.hours(1), statistic: "Sum" }),
+      1,
+    ).addAlarmAction(email);
 
     const api = new HttpApi(this, "HttpApi", { createDefaultStage: false });
     api.addStage("Stage", {

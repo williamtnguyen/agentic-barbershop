@@ -22,6 +22,7 @@ from agent_service.settings import get_settings
 from agent_service.square.backend import BookingBackend
 from agent_service.square_webhook import router as square_webhook_router
 from agent_service.square_webhook import webhook_url
+from agent_service.usage import CHAT_PAUSED, record_model_call
 from agent_service.verification import verification_key
 from agent_service.wiring import build_backend, build_model
 
@@ -75,6 +76,7 @@ def create_app(
     verification_key_bytes: bytes | None = None,
     square_webhook: tuple[str, str] | None = None,
     unpaid_policy: UnpaidPolicy | None = None,
+    ai_paused: bool | None = None,
 ) -> FastAPI:
     """Build the app. Anything not passed in is built from settings on first use.
 
@@ -99,6 +101,15 @@ def create_app(
 
     app.state.unpaid_policy = unpaid_policy
     app.state.get_unpaid_policy = get_unpaid_policy
+
+    def is_ai_paused() -> bool:
+        """AI_PAUSED, set by the usage alarm (usage.py); read once per cold start."""
+        if app.state.ai_paused is None:
+            app.state.ai_paused = get_settings().ai_paused
+        return app.state.ai_paused
+
+    app.state.ai_paused = ai_paused
+    app.state.is_ai_paused = is_ai_paused
 
     def get_verification_key() -> bytes:
         if app.state.verification_key is None:
@@ -175,6 +186,9 @@ def create_app(
 
     @app.post("/chat")
     async def chat(body: ChatRequest) -> ChatResponse:
+        if is_ai_paused():
+            raise HTTPException(503, CHAT_PAUSED)
+        record_model_call("chat")
         try:
             reply, context = await run_chat(
                 get_front_desk(), body.message, body.history, body.state
@@ -187,6 +201,9 @@ def create_app(
     @app.post("/chat/suggestions")
     def chat_suggestions(body: SuggestionsRequest) -> SuggestionsResponse:
         """Short replies the client can tap next, from the latest turns."""
+        if is_ai_paused():
+            return SuggestionsResponse(suggestions=[])
+        record_model_call("suggestions")
         try:
             return SuggestionsResponse(
                 suggestions=suggest_replies(get_suggestions_model(), body.turns)

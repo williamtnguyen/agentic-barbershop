@@ -120,6 +120,32 @@ def reminder_handler(
     return {"reminded": reminded, "payment_reminders": unpaid}
 
 
+def pause_ai_handler(event: dict, context: Any = None, *, ssm=None, lambda_client=None) -> dict:
+    """Runs when a usage alarm goes off (CloudWatch alarm action): sets AI_PAUSED and
+    reloads the API function so new requests read it (usage.py). The owner turns AI back
+    on by deleting the parameter and reloading (docs/AWS.md)."""
+    from datetime import UTC, datetime
+
+    data = event.get("alarmData", {})
+    if data.get("state", {}).get("value") != "ALARM":
+        return {"paused": False}
+    path = os.environ["SETTINGS_PARAMETER_PATH"]
+    api = os.environ["API_FUNCTION_NAME"]
+    if ssm is None or lambda_client is None:
+        import boto3
+
+        ssm = ssm or boto3.client("ssm")
+        lambda_client = lambda_client or boto3.client("lambda")
+    ssm.put_parameter(Name=f"{path}/AI_PAUSED", Value="true", Type="String", Overwrite=True)
+    alarm = data.get("alarmName", "a usage alarm")
+    lambda_client.update_function_configuration(
+        FunctionName=api,
+        Description=f"AI paused by {alarm} at {datetime.now(UTC):%Y-%m-%dT%H:%MZ}"[:256],
+    )
+    logger.warning("AI paused by %s", alarm)
+    return {"paused": True}
+
+
 # The API function builds the app at import; the texts functions don't need it.
 handler = (
     build_handler()

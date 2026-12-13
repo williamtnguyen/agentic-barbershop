@@ -7,7 +7,7 @@ import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
 import { CertificateStack, domainFrom } from "../lib/domain";
 import { GithubDeployStack } from "../lib/github-deploy-stack";
-import { APP_PAGES_CODE, ShopStack } from "../lib/shop-stack";
+import { APP_PAGES_CODE, MODEL_CALL_LIMITS, ShopStack } from "../lib/shop-stack";
 import { STAGES, stageFrom } from "../lib/stages";
 
 const env = { account: "111111111111", region: "us-west-2" };
@@ -28,14 +28,67 @@ beforeAll(() => {
   buildDir = path.join(dir, "build");
 });
 
-function shop(stage: "beta" | "prod") {
+function shop(stage: "beta" | "prod", alertEmail?: string) {
   const app = new App();
-  return Template.fromStack(
-    new ShopStack(app, `Shop-${stage}`, { env, stage: STAGES[stage], apiBundle, webDist, buildDir }),
-  );
+  const props = { env, stage: STAGES[stage], apiBundle, webDist, buildDir, alertEmail };
+  return Template.fromStack(new ShopStack(app, `Shop-${stage}`, props));
 }
 
 describe("ShopStack", () => {
+  it("pauses AI features and emails when AI calls run away", () => {
+    const template = shop("prod", "owner@example.com");
+    for (const [name, period, limit] of [
+      ["Shop-prod-ModelCallsPerHour", 3600, MODEL_CALL_LIMITS.perHour],
+      ["Shop-prod-ModelCallsPerDay", 86400, MODEL_CALL_LIMITS.perDay],
+    ] as const) {
+      template.hasResourceProperties("AWS::CloudWatch::Alarm", {
+        AlarmName: name,
+        Namespace: "Shop",
+        MetricName: "ModelCalls",
+        Statistic: "Sum",
+        Period: period,
+        Threshold: limit,
+        TreatMissingData: "notBreaching",
+        // Email, then the function that sets AI_PAUSED.
+        AlarmActions: [Match.objectLike({ Ref: Match.stringLikeRegexp("Alerts") }), Match.anyValue()],
+      });
+    }
+    template.hasResourceProperties("AWS::SNS::Subscription", { Protocol: "email", Endpoint: "owner@example.com" });
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      Handler: "agent_service.aws_lambda.pause_ai_handler",
+      Environment: { Variables: Match.objectLike({ API_FUNCTION_NAME: Match.anyValue() }) },
+    });
+    // It can write only the pause switch, and change only the API function.
+    const pauseSwitch = Match.arrayWith([Match.stringLikeRegexp(":parameter/agentic-barbershop/AI_PAUSED$")]);
+    template.hasResourceProperties("AWS::IAM::Policy", {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({ Action: "ssm:PutParameter", Resource: { "Fn::Join": ["", pauseSwitch] } }),
+          Match.objectLike({
+            Action: "lambda:UpdateFunctionConfiguration",
+            Resource: { "Fn::GetAtt": [Match.stringLikeRegexp("^Api"), "Arn"] },
+          }),
+        ]),
+      },
+    });
+  });
+
+  it("emails when the API crashes or reminders or reply forwarding fail", () => {
+    const template = shop("prod", "owner@example.com");
+    for (const name of ["ApiCrashes", "RemindersFailed", "ReplyForwardingFailed"]) {
+      template.hasResourceProperties("AWS::CloudWatch::Alarm", {
+        AlarmName: `Shop-prod-${name}`,
+        MetricName: "Errors",
+        Namespace: "AWS/Lambda",
+        AlarmActions: [Match.objectLike({ Ref: Match.stringLikeRegexp("Alerts") })],
+      });
+    }
+  });
+
+  it("subscribes no email without an address", () => {
+    shop("prod").resourceCountIs("AWS::SNS::Subscription", 1); // the inbound texts function only
+  });
+
   it("serves the web app for its page paths, and files as they are", () => {
     const handler = new Function(`${APP_PAGES_CODE}; return handler;`)() as (event: {
       request: { uri: string };
