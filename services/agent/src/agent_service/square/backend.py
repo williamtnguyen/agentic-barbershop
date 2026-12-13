@@ -38,7 +38,17 @@ class BookingBackend(Protocol):
 
     def reschedule_booking(self, booking: Booking, slot: Slot) -> Booking: ...
 
-    def find_customer_by_phone(self, phone: str) -> Customer | None: ...
+    def find_customer_by_phone(self, phone: str) -> Customer | None:
+        """The client's main profile (clients.main_profile) among those with this number."""
+        ...
+
+    def find_customers_by_phone(self, phone: str) -> list[Customer]:
+        """Every profile with this number, oldest first: usually one."""
+        ...
+
+    def list_customers(self) -> list[Customer]:
+        """Every client profile, oldest first."""
+        ...
 
     def create_customer(
         self, phone: str, given_name: str | None = None, family_name: str | None = None

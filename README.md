@@ -92,6 +92,7 @@ Each line is roughly one small PR.
 **Built**
 - [x] Repo skeleton, CI, health endpoint
 - [x] Square client: services, availability, booking (timezone-correct), customers by phone
+- [x] One client per phone number: profiles Square's own booking page made for other emails count as the same client (bookings, unpaid cuts, text consent); new bookings go on one main profile, and the admin page lists them for merging in Square
 - [x] Front desk agent v0 with Square tools, local chat CLI
 - [x] `/chat` endpoint with per-conversation memory (in process for now)
 - [x] Scenario tests: scripted conversations against a real model

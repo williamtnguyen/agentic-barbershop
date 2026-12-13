@@ -48,9 +48,17 @@ class AppointmentTexts:
             customer = self._backend.get_customers([booking.customer_id]).get(booking.customer_id)
         if customer is None or not customer.phone_number:
             return None
-        if not self._backend.sms_consent(customer.id):
+        if not self._consented(customer):
             return None
         return customer
+
+    def _consented(self, customer: Customer) -> bool:
+        """Whether the client agreed to texts. Consent is for the number, so it counts from
+        any of their profiles: a booking made on another one still gets its texts."""
+        if self._backend.sms_consent(customer.id):
+            return True
+        others = self._backend.find_customers_by_phone(customer.phone_number or "")
+        return any(self._backend.sms_consent(p.id) for p in others if p.id != customer.id)
 
     def _send(self, booking: Booking, body: str, customer: Customer | None = None) -> bool:
         try:

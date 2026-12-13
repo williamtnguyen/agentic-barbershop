@@ -416,6 +416,28 @@ export async function getSchedule(token: string, start: string, days = 1): Promi
   return { days: body.days, paymentsTracked: body.payments_tracked ?? false };
 }
 
+/** One Square profile of a client listed as having more than one. */
+export interface ClientProfile {
+  id: string;
+  name: string;
+  email: string | null;
+  /** The day it was made, YYYY-MM-DD, when Square says. */
+  created: string | null;
+  /** Where new bookings go. */
+  main: boolean;
+}
+
+/** A client with more than one Square profile for their phone number, main profile first. */
+export interface DuplicateClient {
+  phone: string;
+  profiles: ClientProfile[];
+}
+
+export async function getDuplicateClients(token: string): Promise<DuplicateClient[]> {
+  const body = await request<{ clients: DuplicateClient[] }>("/admin/clients/duplicates", { headers: bearer(token) });
+  return body.clients;
+}
+
 const paymentPath = (bookingId: string) => `/admin/bookings/${encodeURIComponent(bookingId)}/payment`;
 
 /** Mark a booking paid: Square records the cash, Venmo or Zelle against it. */
