@@ -31,6 +31,8 @@ export interface Capture {
   /** Null when hair covered the forehead or wasn't found in most frames. */
   hairline: Hairline | null;
   hairlineHidden: boolean;
+  /** The last good frame's points, for drawing the scan on the result (ScanResult.tsx). */
+  landmarks?: Landmarks | null;
 }
 
 export interface FrameState {
@@ -136,6 +138,7 @@ export async function createAnalyzer(): Promise<Analyzer> {
       let measuredAt = 0;
       // When the current steady stretch began; a scan takes at least minScanMs from here.
       let steadySince: number | null = null;
+      let lastGood: Landmarks | null = null;
 
       const tick = () => {
         if (!running) return;
@@ -151,7 +154,10 @@ export async function createAnalyzer(): Promise<Analyzer> {
         const check = checkFrame(landmarks, jawOpen, frame);
         const measured = landmarks && check.ok ? measure(landmarks, frame.width, frame.height) : null;
 
-        if (measured) goodFrames++;
+        if (measured) {
+          goodFrames++;
+          lastGood = landmarks;
+        }
         if (check.ok) steadySince ??= now;
         else if (!measurements) steadySince = null;
         // Once the face is measured, sample every good frame until there are enough hairline
@@ -201,6 +207,7 @@ export async function createAnalyzer(): Promise<Analyzer> {
             measurements: medianOf(measurements),
             hairline: !hairlineHidden && visible.length ? medianOf(visible) : null,
             hairlineHidden,
+            landmarks: lastGood,
           });
         }
       };

@@ -10,13 +10,17 @@ import { cn } from "@/lib/utils";
 import type { Capture, FrameState } from "./analyzer";
 import { loadFaceTracking, preloadFaceTracking } from "./faceTracking";
 import { loadTimes } from "./loadTimes";
-import { drawFace } from "./overlay";
+import { drawFace, type FaceConnections } from "./overlay";
 import { grabPhoto } from "./photo";
 import { HOLD_STILL } from "./quality";
 import { FaceGuideArt, ScanTips } from "./ScanIntro";
+import { ScanResult } from "./ScanResult";
 import { type StylePick, StylePicks } from "./StylePicks";
 
 type Step = "intro" | "starting" | "live" | "measuring" | "result" | "error";
+
+/** The mesh's lines, kept once face tracking loads so a remembered result can draw them. */
+let meshConnections: FaceConnections | null = null;
 
 const REGION_LABELS: [string, string][] = [
   ["forehead", "Forehead"],
@@ -72,6 +76,8 @@ export interface ConsultResult {
   profile: FaceProfile;
   /** Null when there was no photo read (it failed or took too long). */
   hairRead: HairRead | null;
+  /** The scan photo as a local object URL, for the result's picture; never uploaded for this. */
+  photoUrl?: string | null;
 }
 
 /** The least time "Reading your measurements" shows. None in tests. */
@@ -133,6 +139,7 @@ export function ConsultPanel({
   const [error, setError] = useState<string | null>(null);
   const [capture, setCapture] = useState<Capture | null>(remembered?.capture ?? null);
   const [profile, setProfile] = useState<FaceProfile | null>(remembered?.profile ?? null);
+  const [photoUrl, setPhotoUrl] = useState<string | null>(remembered?.photoUrl ?? null);
   const face = useMemo(() => (capture ? toRequest(capture) : null), [capture]);
   // Undefined while the photo is being read.
   const [hairRead, setHairRead] = useState<HairRead | null | undefined>(remembered?.hairRead);
@@ -166,6 +173,10 @@ export function ConsultPanel({
     setPictureReady(false);
     setError(null);
     setProfile(null);
+    setPhotoUrl((old) => {
+      if (old) URL.revokeObjectURL(old);
+      return null;
+    });
     setNudge("");
     setProgress(0);
 
@@ -218,6 +229,7 @@ export function ConsultPanel({
     setTracking(true);
     setWaited(performance.now() - liveAt);
     const { analyzer, connections } = loaded;
+    meshConnections = connections;
     stopTracking.current = analyzer.stop;
     let lastNudge = "";
     // A watchdog: tracking that never reports a frame says so instead of sitting there.
@@ -255,6 +267,7 @@ export function ConsultPanel({
     const reading = photo
       .then((blob) => (blob ? withTimeout(readHair(blob), READ_TIMEOUT_MS) : null))
       .catch(() => null);
+    const picture = photo.then((blob) => (blob ? URL.createObjectURL(blob) : null)).catch(() => null);
 
     let next: FaceProfile;
     try {
@@ -265,15 +278,20 @@ export function ConsultPanel({
       setStep("error");
       return;
     }
-    if (id !== attempt.current) return;
+    const url = await picture;
+    if (id !== attempt.current) {
+      if (url) URL.revokeObjectURL(url);
+      return;
+    }
+    setPhotoUrl(url);
     setProfile(next);
     setStep("result");
-    onResult({ capture: done, profile: next, hairRead: null });
+    onResult({ capture: done, profile: next, hairRead: null, photoUrl: url });
 
     const read = await reading;
     if (id !== attempt.current) return;
     setHairRead(read);
-    onResult({ capture: done, profile: next, hairRead: read });
+    onResult({ capture: done, profile: next, hairRead: read, photoUrl: url });
   }
 
   async function copyMeasurements() {
@@ -379,6 +397,16 @@ export function ConsultPanel({
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">{profile.summary}</p>
           </div>
+
+          {capture && (
+            <ScanResult
+              photoUrl={photoUrl}
+              landmarks={capture.landmarks ?? null}
+              measurements={capture.measurements}
+              regions={profile.regions}
+              connections={meshConnections}
+            />
+          )}
 
           <ul className="space-y-2" aria-label="Closest shapes">
             {profile.shapes.slice(0, 3).map((s) => (
