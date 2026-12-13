@@ -137,6 +137,7 @@ Each line is roughly one small PR.
 - [x] Style catalog (base cuts + side treatments) and researched, cited styling principles ([docs/consult/PRINCIPLES.md](docs/consult/PRINCIPLES.md)); scoring
 - [x] Style picks in the Consult tab: quick hair questions, top pick with what to ask for and barber notes, Book this carries the notes into the booking
 - [x] Photo hair read: one photo at the end of the scan, Claude reads hair type, thickness, current length and beard to pre-fill the questions; picks say whether they can be cut today
+- [x] Three steps with a step bar: Scan, Your face (the scan and what it measured), Styles; tap any step reached or use the back button, and answers are kept
 - [ ] Front desk hands style questions to the consult ("what cut suits me?" over chat or text)
 - [ ] Client profile memory; feedback after the cut ("clients with a similar face loved this")
 

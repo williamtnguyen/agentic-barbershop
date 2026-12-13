@@ -1,5 +1,5 @@
 import { RotateCcw } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Masthead, PULL_SCOPE, STAGE } from "@/components/masthead";
@@ -33,6 +33,16 @@ export function App() {
   const [consult, setConsult] = useState<ConsultResult | null>(null);
   const [shopOpen, setShopOpen] = useState(false);
   const [chosen, setChosen] = useState<ChosenStyle | null>(null);
+
+  // The back button can land on another tab's page (the consult adds an entry per step): follow it.
+  useEffect(() => {
+    function onPopState() {
+      const page = pageOf();
+      if (page !== "admin") setTab(page);
+    }
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   function changeTab(next: string) {
     setTab(next as Tab);

@@ -8,6 +8,7 @@ import { type FaceProfile, type FaceProfileRequest, getFaceProfile, type HairRea
 import { cn } from "@/lib/utils";
 
 import type { Capture, FrameState } from "./analyzer";
+import { type ConsultView, ConsultSteps, stepIndex, VIEW_LABELS, VIEWS } from "./ConsultSteps";
 import { loadFaceTracking, preloadFaceTracking } from "./faceTracking";
 import { loadTimes } from "./loadTimes";
 import { drawFace, type FaceConnections } from "./overlay";
@@ -78,6 +79,35 @@ export interface ConsultResult {
   hairRead: HairRead | null;
   /** The scan photo as a local object URL, for the result's picture; never uploaded for this. */
   photoUrl?: string | null;
+  /** The step showing, and the furthest step reached, so coming back to the tab lands there. */
+  view?: ConsultView;
+  reached?: ConsultView;
+}
+
+/**
+ * Each step forward adds a browser history entry, so the phone's back button (or swipe) goes
+ * back one step rather than off the page. An entry holds its step and how many consult entries
+ * sit under it, so the step bar can jump back with history.go only over entries it made.
+ */
+interface StepEntry {
+  consultStep: ConsultView;
+  below: number;
+}
+
+function entryOf(state: unknown): StepEntry | null {
+  const entry = state as Partial<StepEntry> | null;
+  return entry && VIEWS.includes(entry.consultStep as ConsultView) && typeof entry.below === "number"
+    ? (entry as StepEntry)
+    : null;
+}
+
+/** The step to open on: the one in the current history entry if it's still reachable. */
+function openingView(remembered: ConsultResult | null): ConsultView {
+  if (!remembered) return "scan";
+  const reached = remembered.reached ?? "face";
+  const entry = entryOf(window.history.state);
+  if (entry && stepIndex(entry.consultStep) <= stepIndex(reached)) return entry.consultStep;
+  return remembered.view ?? "face";
 }
 
 /** The least time "Reading your measurements" shows. None in tests. */
@@ -132,6 +162,8 @@ export function ConsultPanel({
   onBook?: (pick: StylePick) => void;
 }) {
   const [step, setStep] = useState<Step>(remembered ? "result" : "intro");
+  const [view, setView] = useState<ConsultView>(() => openingView(remembered));
+  const [reached, setReached] = useState<ConsultView>(remembered ? (remembered.reached ?? "face") : "scan");
   /** The camera's picture has settled; until then it stays hidden behind "Starting…". */
   const [pictureReady, setPictureReady] = useState(false);
   const [nudge, setNudge] = useState("");
@@ -167,8 +199,74 @@ export function ConsultPanel({
     return stopCamera;
   }, [stopCamera]);
 
+  // The app keeps the finished consult, including which step shows, so switching tabs keeps it.
+  const report = useRef(onResult);
+  report.current = onResult;
+  useEffect(() => {
+    if (step !== "result" || !capture || !profile) return;
+    report.current({ capture, profile, hairRead: hairRead ?? null, photoUrl, view, reached });
+  }, [step, capture, profile, hairRead, photoUrl, view, reached]);
+
+  // The back button: show the step its history entry holds, if the client has reached it.
+  const latest = useRef({ reached, step });
+  latest.current = { reached, step };
+  useEffect(() => {
+    function onPopState(event: PopStateEvent) {
+      const entry = entryOf(event.state);
+      const { reached, step } = latest.current;
+      if (!entry || step !== "result" || stepIndex(entry.consultStep) > stepIndex(reached)) return;
+      setView(entry.consultStep);
+    }
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  const viewNow = useRef(view);
+  viewNow.current = view;
+
+  // A new step takes focus, so a screen reader announces it and the page shows its top.
+  const viewTop = useRef<HTMLElement>(null);
+  const shown = useRef(view);
+  useEffect(() => {
+    if (shown.current === view) return;
+    shown.current = view;
+    viewTop.current?.focus();
+  }, [view]);
+
+  /** Move to a step, back or forward, keeping the browser history in step with it. */
+  function go(next: ConsultView) {
+    // Read through a ref: a scan finishing calls this from the closure of the render that started it.
+    const view = viewNow.current;
+    const from = stepIndex(view);
+    const to = stepIndex(next);
+    if (to === from) return;
+    const entry = entryOf(window.history.state);
+    const ours = entry?.consultStep === view ? entry : null;
+    if (to < from) {
+      // Back over entries this consult added: undo them, so the back button doesn't replay them.
+      if (ours && ours.below >= from - to) window.history.go(to - from);
+      else window.history.replaceState({ consultStep: next, below: 0 } satisfies StepEntry, "");
+    } else {
+      // Label the entry we're leaving, then add one per step forward.
+      let below = ours?.below ?? 0;
+      if (!ours) window.history.replaceState({ consultStep: view, below } satisfies StepEntry, "");
+      for (let i = from + 1; i <= to; i++) {
+        window.history.pushState({ consultStep: VIEWS[i], below: ++below } satisfies StepEntry, "");
+      }
+    }
+    viewNow.current = next;
+    setView(next);
+  }
+
+  function setReachedAndGo(next: ConsultView) {
+    if (stepIndex(next) > stepIndex(reached)) setReached(next);
+    go(next);
+  }
+
   async function start() {
     attempt.current++;
+    go("scan");
+    setReached("scan");
     setStep("starting");
     setPictureReady(false);
     setError(null);
@@ -286,12 +384,12 @@ export function ConsultPanel({
     setPhotoUrl(url);
     setProfile(next);
     setStep("result");
-    onResult({ capture: done, profile: next, hairRead: null, photoUrl: url });
+    setReached("face");
+    go("face");
 
     const read = await reading;
     if (id !== attempt.current) return;
     setHairRead(read);
-    onResult({ capture: done, profile: next, hairRead: read, photoUrl: url });
   }
 
   async function copyMeasurements() {
@@ -307,22 +405,29 @@ export function ConsultPanel({
 
   const showCamera = step === "starting" || step === "live";
   const steady = nudge === HOLD_STILL;
+  // The step bar can be used before a scan and once one is done, not while the camera is on.
+  const settledStep = step === "intro" || step === "result" || step === "error";
 
   return (
     <div className="space-y-5 px-4 py-5">
-      {step === "intro" && (
-        <div className="space-y-4">
+      <ConsultSteps view={view} reached={reached} locked={!settledStep} onGo={go} />
+
+      {(step === "intro" || (step === "result" && view === "scan")) && (
+        <section ref={viewTop} tabIndex={-1} aria-label={VIEW_LABELS.scan} className="space-y-4 outline-none">
           <FaceGuideArt />
           <ScanTips />
           <p className="text-xs leading-relaxed text-muted-foreground">
             Your face shape is measured on your device. One photo goes to our AI to read your hair type and length, just
             for this consult; it isn't stored.
           </p>
+          {step === "result" && (
+            <p className="text-sm text-muted-foreground">A new scan replaces your current result.</p>
+          )}
           <Button className="w-full" size="lg" onClick={start}>
             <Camera />
-            Start camera
+            {step === "result" ? "Scan again" : "Start camera"}
           </Button>
-        </div>
+        </section>
       )}
 
       <div
@@ -386,8 +491,8 @@ export function ConsultPanel({
         </div>
       )}
 
-      {step === "result" && profile && (
-        <div className="space-y-5">
+      {step === "result" && profile && view === "face" && (
+        <section ref={viewTop} tabIndex={-1} aria-label={VIEW_LABELS.face} className="space-y-5 outline-none">
           <div>
             <p className="text-xs text-muted-foreground">Your face shape</p>
             <h2 className="mt-1 text-lg font-semibold capitalize">
@@ -445,24 +550,38 @@ export function ConsultPanel({
             )}
           </details>
 
-          {face &&
-            (hairRead === undefined ? (
-              <Loading hint="Takes a few seconds">Reading your hair from the photo…</Loading>
-            ) : (
-              <StylePicks key={attempt.current} face={face} profile={profile} hairRead={hairRead} onBook={onBook} />
-            ))}
+          <Button className="w-full" size="lg" onClick={() => setReachedAndGo("styles")}>
+            See styles for you
+          </Button>
 
           <div className="grid grid-cols-2 gap-3">
             <Button variant="outline" onClick={start}>
               <RotateCcw />
-              Retake
+              Scan again
             </Button>
             <Button variant="ghost" onClick={copyMeasurements}>
               {copied ? <Check /> : <ClipboardCopy />}
               {copied ? "Copied" : "Copy measurements"}
             </Button>
           </div>
-        </div>
+        </section>
+      )}
+
+      {step === "result" && profile && view === "styles" && hairRead === undefined && (
+        <Loading hint="Takes a few seconds">Reading your hair from the photo…</Loading>
+      )}
+
+      {/* Mounted as soon as it can be, and kept while on other steps, so its answers survive going back. */}
+      {step === "result" && profile && face && hairRead !== undefined && (
+        <section
+          ref={view === "styles" ? viewTop : undefined}
+          tabIndex={-1}
+          aria-label={VIEW_LABELS.styles}
+          hidden={view !== "styles"}
+          className="outline-none"
+        >
+          <StylePicks key={attempt.current} face={face} profile={profile} hairRead={hairRead} onBook={onBook} />
+        </section>
       )}
     </div>
   );

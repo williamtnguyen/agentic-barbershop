@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -80,6 +80,7 @@ describe("ConsultPanel", () => {
       value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: stopTrack }] })) },
     });
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    window.history.replaceState(null, "");
     PHOTO.blob = null;
     fetchMock = vi.fn(async (input: string) => {
       const path = String(input);
@@ -109,6 +110,7 @@ describe("ConsultPanel", () => {
     expect(screen.getByText("slight recession")).toBeInTheDocument();
     expect(stopTrack).toHaveBeenCalled();
     const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    await userEvent.setup().click(screen.getByRole("button", { name: "See styles for you" }));
     expect(await screen.findByRole("heading", { name: "French crop" })).toBeInTheDocument();
     expect(body).toEqual({
       length_to_cheek_width: 1.3,
@@ -195,13 +197,22 @@ describe("ConsultPanel", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Start camera" }));
     await act(async () => captured(CAPTURE));
     await screen.findByRole("heading", { name: "oval" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "See styles for you" }));
     await screen.findByRole("heading", { name: "French crop" });
-    expect(onResult).toHaveBeenLastCalledWith({ capture: CAPTURE, profile: PROFILE, hairRead: null, photoUrl: null });
+    expect(onResult).toHaveBeenLastCalledWith({
+      capture: CAPTURE,
+      profile: PROFILE,
+      hairRead: null,
+      photoUrl: null,
+      view: "styles",
+      reached: "styles",
+    });
 
     unmount();
     render(<ConsultPanel remembered={onResult.mock.lastCall![0]} />);
-    expect(screen.getByRole("heading", { name: "oval" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "French crop" })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Your face" }));
+    expect(screen.getByRole("heading", { name: "oval" })).toBeInTheDocument();
   });
 
   it("says a photo is taken, and what happens to it", () => {
@@ -226,6 +237,8 @@ describe("ConsultPanel", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Start camera" }));
     await act(async () => captured(CAPTURE));
 
+    await screen.findByRole("heading", { name: "oval" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "See styles for you" }));
     expect(await screen.findByText(HAIR_READ.note)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Wavy" })).toHaveAttribute("aria-pressed", "true");
     const read = fetchMock.mock.calls.find(([input]) => String(input).endsWith("/consult/read"))!;
@@ -236,6 +249,8 @@ describe("ConsultPanel", () => {
       profile: PROFILE,
       hairRead: HAIR_READ,
       photoUrl: expect.toSatisfy((url: unknown) => url === null || typeof url === "string"),
+      view: "styles",
+      reached: "styles",
     });
   });
 
@@ -249,9 +264,76 @@ describe("ConsultPanel", () => {
     render(<ConsultPanel />);
     await userEvent.setup().click(screen.getByRole("button", { name: "Start camera" }));
     await act(async () => captured(CAPTURE));
+    await screen.findByRole("heading", { name: "oval" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "See styles for you" }));
 
     expect(await screen.findByRole("heading", { name: "French crop" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Wavy" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  describe("step bar", () => {
+    const steps = () => screen.getByRole("navigation", { name: "Consult steps" });
+    const stepButton = (name: string) => within(steps()).queryByRole("button", { name });
+    const current = () => within(steps()).getByText((_, el) => el?.getAttribute("aria-current") === "step");
+
+    async function scanned() {
+      const user = userEvent.setup();
+      render(<ConsultPanel />);
+      await user.click(screen.getByRole("button", { name: "Start camera" }));
+      await act(async () => captured(CAPTURE));
+      await screen.findByRole("heading", { name: "oval" });
+      return user;
+    }
+
+    it("starts on Scan with nothing else to tap, and is locked while the camera is on", async () => {
+      render(<ConsultPanel />);
+      expect(current()).toHaveTextContent("Scan");
+      expect(within(steps()).queryAllByRole("button")).toEqual([]);
+      await userEvent.setup().click(screen.getByRole("button", { name: "Start camera" }));
+      await screen.findByRole("status");
+      expect(within(steps()).queryAllByRole("button")).toEqual([]);
+    });
+
+    it("steps forward to Styles, back to Your face and forward again, without losing answers", async () => {
+      const user = await scanned();
+      expect(current()).toHaveTextContent("Your face");
+      expect(stepButton("Scan")).toBeInTheDocument();
+      expect(stepButton("Styles")).toBeNull(); // not reached yet
+
+      await user.click(screen.getByRole("button", { name: "See styles for you" }));
+      expect(current()).toHaveTextContent("Styles");
+      await user.click(await screen.findByRole("button", { name: "Straight" }));
+
+      await user.click(stepButton("Your face")!);
+      expect(screen.getByRole("heading", { name: "oval" })).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "French crop" })).toBeNull();
+
+      await user.click(stepButton("Styles")!); // still reached: no rescan needed
+      expect(screen.getByRole("button", { name: "Straight" })).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("goes back a step with the browser's back button", async () => {
+      const user = await scanned();
+      await user.click(screen.getByRole("button", { name: "See styles for you" }));
+      expect(current()).toHaveTextContent("Styles");
+
+      await act(async () => {
+        window.history.back();
+        await new Promise((resolve) => window.addEventListener("popstate", resolve, { once: true }));
+      });
+      expect(current()).toHaveTextContent("Your face");
+    });
+
+    it("keeps the result on the Scan step until a new scan starts, which clears the later steps", async () => {
+      const user = await scanned();
+      await user.click(stepButton("Scan")!);
+      expect(screen.getByText("A new scan replaces your current result.")).toBeInTheDocument();
+      expect(stepButton("Your face")).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Scan again" }));
+      await screen.findByRole("status");
+      expect(stepButton("Your face")).toBeNull();
+    });
   });
 });
 
