@@ -107,7 +107,8 @@ Each line is roughly one small PR.
 - [x] Infra: Lambda + HTTP API + Parameter Store + S3/CloudFront (CDK), beta and prod accounts
 - [x] Deploy pipeline: merge → CI → approve in GitHub → deploy → smoke test (GitHub Actions, keyless)
 - [x] Stateless chat: the browser sends the recent turns with each message, so any server (or Lambda) can answer; no database
-- [ ] Square webhook endpoint with signature verification
+- [x] Square webhook endpoint with signature verification
+- [x] Spending guardrails: AI calls counted as a CloudWatch metric; past 200 an hour or 1,000 a day, chat, suggestions and photo reads pause on their own (booking keeps working) and the owner gets an email; emails too when the API crashes or reminders or reply forwarding fail
 
 **Texting**
 - [x] Privacy policy and terms pages (`/privacy.html`, `/terms.html`); text opt-in on the booking form, recorded on the client's Square profile

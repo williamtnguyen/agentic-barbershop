@@ -30,6 +30,7 @@ new ShopStack(app, `Shop-${stage.name}`, {
   webDist: app.node.tryGetContext("webDist") ?? path.join(root, "../apps/web/dist"),
   buildDir: path.join(root, "build"),
   domain: site && certificate && { site, certificate },
+  alertEmail: app.node.tryGetContext("alertEmail") || undefined,
 });
 
 new GithubDeployStack(app, "GithubDeploy", {

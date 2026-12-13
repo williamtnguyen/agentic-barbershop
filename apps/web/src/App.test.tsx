@@ -154,6 +154,15 @@ describe("Chat tab", () => {
     expect(sentBodies(fetchMock)).toEqual([{ message: "What do you offer?" }]);
   });
 
+  it("says when chat is paused, in the server's words", async () => {
+    mockApi({ status: 503, body: { detail: "Chat is paused right now. You can still book on the Book tab." } });
+    await renderChat();
+    await type("hi");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Chat is paused right now. You can still book on the Book tab.",
+    );
+  });
+
   it("shows a connection error and retries the same message", async () => {
     const fetchMock = mockApi(new TypeError("network down"), {
       body: { reply: "Hey! What can I do for you?" },

@@ -225,3 +225,35 @@ One-time steps for the pipeline:
    ```
 
    [infra/README.md](../infra/README.md) lists every parameter.
+5. **Alert email** (optional but recommended): add an `ALERT_EMAIL` environment variable
+   with your address. The next deploy subscribes it to the shop's alerts; AWS emails a
+   confirmation link first, which you must click. The run masks it like the rest.
+
+### Alerts and the AI pause
+
+Every chat turn, reply suggestion and photo read is a paid model call. The app counts them
+(CloudWatch metric `Shop/ModelCalls`), and two alarms watch the count:
+
+| Alarm | Trips at | Does |
+|---|---|---|
+| `Shop-prod-ModelCallsPerHour` | 200 AI calls in an hour | Emails you and pauses AI features |
+| `Shop-prod-ModelCallsPerDay` | 1,000 in a day | Same |
+| `Shop-prod-ApiCrashes` | 5 crashes or timeouts in 5 minutes | Emails you |
+| `Shop-prod-RemindersFailed` | A failed reminders run | Emails you |
+| `Shop-prod-ReplyForwardingFailed` | A client's text not forwarded | Emails you |
+
+Real use is a small fraction of those limits, so a tripped usage alarm almost always means
+something is hammering the chat. **Paused** means the chat says it's paused and points to
+the Book tab, reply suggestions go quiet and the photo read sends people to the hair
+questions. Booking, the admin page and the owner's assistant keep working.
+
+The pause stays until you lift it. Once you've looked (CloudWatch → Log groups → the API's
+logs), turn AI back on:
+
+```bash
+aws ssm delete-parameter --profile beta --region us-west-2 --name /agentic-barbershop/AI_PAUSED
+```
+
+Then run the reload loop from [infra/README.md](../infra/README.md). To pause AI by hand,
+put that parameter with the value `true` and reload. The limits are `MODEL_CALL_LIMITS` in
+`infra/lib/shop-stack.ts`.

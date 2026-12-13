@@ -64,6 +64,9 @@ class Settings(BaseSettings):
     verification_secret: str = ""
     site_url: str = ""  # the booking site, linked from texts ("https://example.com")
     reminder_hour: int = 10  # local hour the day-before reminders go out
+    # Set by the stack's usage alarm when AI calls run away (usage.py): chat, reply
+    # suggestions and photo reads answer "paused" until it's deleted. Booking still works.
+    ai_paused: bool = False
     # How clients pay you, as the day-after payment reminder words it, such as
     # "Venmo @your-name or Zelle (555) 123-4567". Empty sends no payment reminders.
     payment_handles: str = ""

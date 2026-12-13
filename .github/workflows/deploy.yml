@@ -41,6 +41,7 @@ jobs:
       VITE_BRAND_STATUS: ${{ vars.VITE_BRAND_STATUS }}
       DOMAIN: ${{ vars.DOMAIN }}
       HOSTED_ZONE_ID: ${{ vars.HOSTED_ZONE_ID }}
+      ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
     steps:
       # The repo is public and so are these logs: hide every shop-specific value in them
       # (the domain, account, zone and brand settings print as ***).
@@ -50,7 +51,7 @@ jobs:
         working-directory: .
         run: |
           for value in "$AWS_ACCOUNT_ID" "$DOMAIN" "$HOSTED_ZONE_ID" "$VITE_BUSINESS_NAME" \
-            "$VITE_BRAND_EMAIL" "$VITE_BRAND_PHONE" "$VITE_BRAND_ADDRESS" "$VITE_BRAND_INSTAGRAM"; do
+            "$VITE_BRAND_EMAIL" "$VITE_BRAND_PHONE" "$VITE_BRAND_ADDRESS" "$VITE_BRAND_INSTAGRAM" "$ALERT_EMAIL"; do
             [ -n "$value" ] && echo "::add-mask::$value"
           done
           true
@@ -79,6 +80,7 @@ jobs:
         run: |
           context=(-c stage=prod)
           if [ -n "$DOMAIN" ]; then context+=(-c "domain=$DOMAIN" -c "hostedZoneId=$HOSTED_ZONE_ID"); fi
+          if [ -n "$ALERT_EMAIL" ]; then context+=(-c "alertEmail=$ALERT_EMAIL"); fi
           npx cdk deploy Shop-prod "${context[@]}" --require-approval never --outputs-file outputs.json
           echo "SITE_URL=$(jq -r '.["Shop-prod"].SiteUrl' outputs.json)" >> "$GITHUB_ENV"
       - name: Smoke test

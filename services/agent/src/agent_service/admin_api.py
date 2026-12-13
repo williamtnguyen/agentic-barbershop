@@ -22,6 +22,7 @@ from agent_service.chat_session import ChatTurn, run_chat
 from agent_service.payments import METHODS, PaymentError, mark_paid, mark_unpaid, payments_for
 from agent_service.square.client import SquareError
 from agent_service.square.models import Payment
+from agent_service.usage import record_model_call
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin")
@@ -250,6 +251,8 @@ class AdminReply(BaseModel):
 
 @router.post("/chat", dependencies=[Admin])
 async def chat(body: AdminChat, request: Request) -> AdminReply:
+    # Counted, but never paused: the owner is signed in, and may need it most then.
+    record_model_call("owner_chat")
     try:
         reply, context = await run_chat(
             request.app.state.get_owner_desk(), body.message, body.history, None
