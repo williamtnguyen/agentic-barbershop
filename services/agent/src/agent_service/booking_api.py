@@ -28,6 +28,9 @@ from agent_service.booking import (
     reschedule,
     service_for,
 )
+from agent_service.human import HEADER as HUMAN_HEADER
+from agent_service.human import NEEDED as HUMAN_NEEDED
+from agent_service.human import valid_pass
 from agent_service.payments import UnpaidLimit, UnpaidPolicy, check_unpaid, unpaid_heads_up
 from agent_service.square.backend import BookingBackend
 from agent_service.square.client import SquareError, normalize_phone
@@ -84,6 +87,19 @@ def get_unpaid_policy(request: Request) -> UnpaidPolicy:
 
 def get_verification_key(request: Request) -> bytes:
     return request.app.state.get_verification_key()
+
+
+def require_human(request: Request) -> None:
+    """A solved bot check (human.py), when TURNSTILE_SECRET_KEY is set."""
+    state = request.app.state
+    if not state.get_turnstile_secret():
+        return
+    key = state.get_verification_key()
+    if not valid_pass(key, request.headers.get(HUMAN_HEADER), state.clock()):
+        raise HTTPException(status.HTTP_428_PRECONDITION_REQUIRED, HUMAN_NEEDED)
+
+
+Human = Depends(require_human)
 
 
 Backend = Annotated[BookingBackend, Depends(get_backend)]
@@ -334,7 +350,7 @@ def waitlist_days(service_id: str, backend: Backend, texting: Texting, now: Now)
     )
 
 
-@router.post("/waitlist", status_code=status.HTTP_201_CREATED)
+@router.post("/waitlist", status_code=status.HTTP_201_CREATED, dependencies=[Human])
 def join_waitlist(
     body: WaitlistRequest, backend: Backend, texting: Texting, key: VerificationKey, now: Now
 ) -> WaitlistDay:
@@ -416,7 +432,7 @@ def code_needed(texting: Texting) -> CodeSent:
     return CodeSent(required=texting is not None)
 
 
-@router.post("/bookings/code")
+@router.post("/bookings/code", dependencies=[Human])
 def send_code(body: CodeRequest, texting: Texting, key: VerificationKey, now: Now) -> CodeSent:
     """Text a code that proves the client holds this phone. Not needed while texting is off."""
     if texting is None:
@@ -436,7 +452,7 @@ def send_code(body: CodeRequest, texting: Texting, key: VerificationKey, now: No
     return CodeSent(required=True, token=token)
 
 
-@router.post("/bookings", status_code=status.HTTP_201_CREATED)
+@router.post("/bookings", status_code=status.HTTP_201_CREATED, dependencies=[Human])
 def create_booking(
     body: BookingRequest,
     backend: Backend,

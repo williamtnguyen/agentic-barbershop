@@ -12,6 +12,7 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from agent_service.booking_api import Human
 from agent_service.consult.face_profile import FaceMeasurements, FaceProfile, profile
 from agent_service.consult.hair_read import HairRead, read_hair
 from agent_service.consult.style_match import Hair, Preferences, Recommendation, recommend
@@ -56,7 +57,7 @@ def _jpeg(encoded: str) -> bytes:
     return photo
 
 
-@router.post("/read")
+@router.post("/read", dependencies=[Human])
 def read(body: ReadRequest, request: Request) -> HairRead:
     """What one photo shows of the client's hair, to pre-fill the consult's hair questions."""
     photo = _jpeg(body.photo)

@@ -14,9 +14,12 @@ from agent_service.agents.front_desk import front_desk_factory
 from agent_service.agents.owner_desk import owner_factory
 from agent_service.agents.suggestions import MAX_TURNS, Suggestion, Turn, suggest_replies
 from agent_service.booking import Clock, utc_now
+from agent_service.booking_api import Human
 from agent_service.booking_api import router as booking_router
 from agent_service.chat_session import AgentFactory, ChatState, ChatTurn, run_chat
 from agent_service.consult_api import router as consult_router
+from agent_service.human import FAILED as HUMAN_FAILED
+from agent_service.human import PASS_TTL, Verifier, issue_pass, siteverify
 from agent_service.payments import UnpaidPolicy
 from agent_service.settings import get_settings
 from agent_service.square.backend import BookingBackend
@@ -57,6 +60,19 @@ class ChatResponse(BaseModel):
     cards: list[Card] = Field(default_factory=list)
 
 
+class HumanRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=4096)
+
+
+class HumanPass(BaseModel):
+    model_config = {"populate_by_name": True}
+
+    # False when the bot check is off: send requests without a pass.
+    required: bool
+    pass_: str | None = Field(None, alias="pass", serialization_alias="pass")
+    expires_in: int | None = None
+
+
 class SuggestionsRequest(BaseModel):
     turns: list[Turn] = Field(min_length=1, max_length=MAX_TURNS)
 
@@ -77,6 +93,8 @@ def create_app(
     square_webhook: tuple[str, str] | None = None,
     unpaid_policy: UnpaidPolicy | None = None,
     ai_paused: bool | None = None,
+    turnstile_secret: str | None = None,
+    turnstile_verify: Verifier = siteverify,
 ) -> FastAPI:
     """Build the app. Anything not passed in is built from settings on first use.
 
@@ -110,6 +128,15 @@ def create_app(
 
     app.state.ai_paused = ai_paused
     app.state.is_ai_paused = is_ai_paused
+
+    def get_turnstile_secret() -> str:
+        """TURNSTILE_SECRET_KEY; empty turns the bot check off (human.py)."""
+        if app.state.turnstile_secret is None:
+            app.state.turnstile_secret = get_settings().turnstile_secret_key
+        return app.state.turnstile_secret
+
+    app.state.turnstile_secret = turnstile_secret
+    app.state.get_turnstile_secret = get_turnstile_secret
 
     def get_verification_key() -> bytes:
         if app.state.verification_key is None:
@@ -184,7 +211,23 @@ def create_app(
     def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
 
-    @app.post("/chat")
+    @app.post("/human")
+    def human(body: HumanRequest, request: Request) -> HumanPass:
+        """Trade a solved Turnstile token for a pass the protected endpoints accept."""
+        secret = get_turnstile_secret()
+        if not secret:
+            return HumanPass(required=False)
+        forwarded = request.headers.get("x-forwarded-for", "")
+        ip = forwarded.split(",")[0].strip() or (request.client.host if request.client else None)
+        if not turnstile_verify(secret, body.token, ip):
+            raise HTTPException(403, HUMAN_FAILED)
+        return HumanPass(
+            required=True,
+            pass_=issue_pass(get_verification_key(), app.state.clock()),
+            expires_in=int(PASS_TTL.total_seconds()),
+        )
+
+    @app.post("/chat", dependencies=[Human])
     async def chat(body: ChatRequest) -> ChatResponse:
         if is_ai_paused():
             raise HTTPException(503, CHAT_PAUSED)
@@ -198,7 +241,7 @@ def create_app(
             raise HTTPException(502, "The assistant couldn't respond. Try again.") from error
         return ChatResponse(reply=reply, state=context.state, cards=latest_per_type(context.cards))
 
-    @app.post("/chat/suggestions")
+    @app.post("/chat/suggestions", dependencies=[Human])
     def chat_suggestions(body: SuggestionsRequest) -> SuggestionsResponse:
         """Short replies the client can tap next, from the latest turns."""
         if is_ai_paused():

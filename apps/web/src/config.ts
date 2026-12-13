@@ -21,4 +21,6 @@ export const config = {
     phone: import.meta.env.VITE_BRAND_PHONE || "",
   },
   apiBaseUrl: (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, ""),
+  /** Cloudflare Turnstile's site key: with it, chat and booking first pass a bot check (lib/human.ts). */
+  turnstileSiteKey: import.meta.env.VITE_TURNSTILE_SITE_KEY || "",
 };

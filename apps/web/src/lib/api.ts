@@ -1,4 +1,5 @@
 import { config } from "@/config";
+import { HUMAN_HEADER, HumanCheckError, humanPass } from "./human";
 
 /**
  * What the server hands back with each reply (a code texted to confirm a number, say), to
@@ -44,6 +45,28 @@ export interface ChatReply {
 
 export class ChatError extends Error {}
 
+/** Posts that need the bot check's pass (lib/human.ts); the server lists the same ones. */
+const NEEDS_HUMAN = new Set([
+  "/chat",
+  "/chat/suggestions",
+  "/consult/read",
+  "/bookings",
+  "/bookings/code",
+  "/waitlist",
+]);
+
+/** `headers` plus the bot check's pass, for a post to a protected path. */
+async function withHumanPass(
+  path: string,
+  init: RequestInit | undefined,
+  fresh = false,
+): Promise<RequestInit | undefined> {
+  if (init?.method !== "POST" || !NEEDS_HUMAN.has(path)) return init;
+  const pass = await humanPass(fresh);
+  if (!pass) return init;
+  return { ...init, headers: { ...(init.headers as Record<string, string> | undefined), [HUMAN_HEADER]: pass } };
+}
+
 /** The request body: the new message, the conversation before it, and the last state. */
 function chatBody(message: string, history: Turn[], state?: ChatState) {
   return JSON.stringify({
@@ -58,14 +81,20 @@ function chatBody(message: string, history: Turn[], state?: ChatState) {
  * the state from the previous reply.
  */
 export async function sendChat(message: string, history: Turn[] = [], state?: ChatState): Promise<ChatReply> {
+  const post: RequestInit = {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: chatBody(message, history, state),
+  };
   let response: Response;
   try {
-    response = await fetch(`${config.apiBaseUrl}/chat`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: chatBody(message, history, state),
-    });
-  } catch {
+    response = await fetch(`${config.apiBaseUrl}/chat`, await withHumanPass("/chat", post));
+    // A pass that ran out: get a new one and send once more.
+    if (response.status === 428) {
+      response = await fetch(`${config.apiBaseUrl}/chat`, await withHumanPass("/chat", post, true));
+    }
+  } catch (err) {
+    if (err instanceof HumanCheckError) throw new ChatError(err.message);
     throw new ChatError("Couldn't reach the front desk. Check your connection and try again.");
   }
 
@@ -180,8 +209,13 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${config.apiBaseUrl}${path}`, init);
-  } catch {
+    response = await fetch(`${config.apiBaseUrl}${path}`, await withHumanPass(path, init));
+    // A pass that ran out: get a new one and send once more.
+    if (response.status === 428 && init?.method === "POST") {
+      response = await fetch(`${config.apiBaseUrl}${path}`, await withHumanPass(path, init, true));
+    }
+  } catch (err) {
+    if (err instanceof HumanCheckError) throw new ApiError(err.message, 403);
     throw new ApiError("Couldn't reach the shop. Check your connection and try again.", 0);
   }
   const body = await response.json().catch(() => ({}));
