@@ -196,7 +196,7 @@ describe("ConsultPanel", () => {
     await act(async () => captured(CAPTURE));
     await screen.findByRole("heading", { name: "oval" });
     await screen.findByRole("heading", { name: "French crop" });
-    expect(onResult).toHaveBeenLastCalledWith({ capture: CAPTURE, profile: PROFILE, hairRead: null });
+    expect(onResult).toHaveBeenLastCalledWith({ capture: CAPTURE, profile: PROFILE, hairRead: null, photoUrl: null });
 
     unmount();
     render(<ConsultPanel remembered={onResult.mock.lastCall![0]} />);
@@ -230,7 +230,13 @@ describe("ConsultPanel", () => {
     expect(screen.getByRole("button", { name: "Wavy" })).toHaveAttribute("aria-pressed", "true");
     const read = fetchMock.mock.calls.find(([input]) => String(input).endsWith("/consult/read"))!;
     expect(JSON.parse(String(read[1]?.body))).toEqual({ photo: "/9j/4A==" });
-    expect(onResult).toHaveBeenLastCalledWith({ capture: CAPTURE, profile: PROFILE, hairRead: HAIR_READ });
+    // The scan photo shows on the result as a local URL (null where the browser has none).
+    expect(onResult).toHaveBeenLastCalledWith({
+      capture: CAPTURE,
+      profile: PROFILE,
+      hairRead: HAIR_READ,
+      photoUrl: expect.toSatisfy((url: unknown) => url === null || typeof url === "string"),
+    });
   });
 
   it("shows the picks without a read when the photo can't be read", async () => {
