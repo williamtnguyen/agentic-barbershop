@@ -28,7 +28,9 @@ class BookingError(Exception):
 
     def __init__(
         self,
-        code: Literal["slot_taken", "name_required", "bad_time", "not_found", "same_time"],
+        code: Literal[
+            "slot_taken", "name_required", "bad_time", "not_found", "same_time", "unpaid"
+        ],
         message: str,
     ):
         super().__init__(message)

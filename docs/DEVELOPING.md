@@ -73,6 +73,7 @@ sees new or changed secrets after you stop and restart it.
 | `SQUARE_WEBHOOK_SIGNATURE_KEY` | Deployed only; leave empty in a codespace. Turns on Square's booking webhook so cancellations made in the Square app also text the client and the waitlist ([infra/README.md](../infra/README.md)) | Square Developer Dashboard → Webhooks → your subscription |
 | `SITE_URL`, `REMINDER_HOUR`, `WAITLIST_DAYS` | The booking site linked from texts; the shop-time hour day-before reminders go out (default 10); how many days ahead full days get a waitlist (default 21) | Your choice |
 | `PAYMENT_HANDLES` | How clients pay you, as the day-after payment reminder words it ("Venmo @your-name or Zelle (555) 123-4567"). Empty sends no payment reminders | Your choice |
+| `UNPAID_ALLOWED`, `PAYMENTS_TRACKED_FROM`, `UNPAID_CONTACT` | How many unpaid earlier cuts a client can owe and still book online, with a heads-up (default 2); one more stops online booking (site and chat). Only cuts from `PAYMENTS_TRACKED_FROM` (YYYY-MM-DD, the day you started marking payments) count; until it's set, nothing is checked. `UNPAID_CONTACT` is how a client who already paid gets it cleared, as those messages word it ("text <your name> or DM @<handle> on Instagram"; default "DM us on Instagram") | Your choice |
 | `ADMIN_PASSWORD` | Owner's sign-in for the admin page (`/admin`), 12+ characters. Empty turns admin off | Your choice; a passphrase from your password manager |
 
 Deployed, these live in SSM Parameter Store in each AWS account ([AWS.md](AWS.md)); `.env`

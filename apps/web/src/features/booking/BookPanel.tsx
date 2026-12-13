@@ -22,7 +22,7 @@ import { config } from "@/config";
 import { cn } from "@/lib/utils";
 
 import { ManageBooking } from "./ManageBooking";
-import { formatDay, messageOf, Notice, Section, validPhone } from "./shared";
+import { DmLink, formatDay, messageOf, Notice, Section, validPhone } from "./shared";
 import { SlotPicker } from "./SlotPicker";
 
 const EMPTY_FORM = { firstName: "", lastName: "", phone: "", note: "", texts: false };
@@ -126,6 +126,8 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
   const codeStepRef = useRef<HTMLDivElement>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The error is the unpaid limit, so the notice offers the shop's Instagram DMs.
+  const [owes, setOwes] = useState(false);
   const [booked, setBooked] = useState<BookingResult | null>(null);
   const [reloadTimes, setReloadTimes] = useState(0);
   const [openings, setOpenings] = useState<NextOpening[] | null>(null);
@@ -215,6 +217,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
     if (!service || !time) return;
     setSubmitting(true);
     setError(null);
+    setOwes(false);
     try {
       setBooked(
         await createBooking({
@@ -241,6 +244,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
       // Anything else (say, this number's booking limit) starts the code step over.
       setVerify(null);
       setError(messageOf(err));
+      setOwes(err instanceof ApiError && err.status === 402);
       if (err instanceof ApiError && err.status === 409) {
         setTime(null);
         setReloadTimes((n) => n + 1);
@@ -309,6 +313,15 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
         <p className="mt-3 text-xs text-muted-foreground">
           Keep the reference with your phone number to change or cancel online.
         </p>
+        {booked.headsUp && (
+          <div role="status" className="mt-5 rounded-2xl border px-4 py-3 text-sm">
+            <p>{booked.headsUp}</p>
+            <DmLink
+              handle={config.shop.instagram}
+              className="mt-2 inline-block font-medium underline underline-offset-4"
+            />
+          </div>
+        )}
         <Button variant="outline" className="mt-6 w-full" onClick={startOver}>
           Book another appointment
         </Button>
@@ -574,7 +587,15 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
               )}
               {error && (
                 <div ref={formErrorRef}>
-                  <Notice>{error}</Notice>
+                  <Notice>
+                    {error}
+                    {owes && (
+                      <DmLink
+                        handle={config.shop.instagram}
+                        className="mt-2 block w-fit font-medium underline underline-offset-4"
+                      />
+                    )}
+                  </Notice>
                 </div>
               )}
               <Button

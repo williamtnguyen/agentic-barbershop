@@ -160,6 +160,8 @@ export interface BookingResult {
   start: string;
   when: string;
   client: string;
+  /** Set when the client still owes for an earlier cut: what, and how to sort it out. */
+  headsUp: string | null;
 }
 
 /** An API failure. `message` is safe to show; `status` is 0 for network failures. */
@@ -242,6 +244,7 @@ export async function createBooking(input: BookingInput): Promise<BookingResult>
     start: string;
     when: string;
     client: string;
+    heads_up?: string | null;
   }>("/bookings", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -263,6 +266,7 @@ export async function createBooking(input: BookingInput): Promise<BookingResult>
     start: body.start,
     when: body.when,
     client: body.client,
+    headsUp: body.heads_up ?? null,
   };
 }
 

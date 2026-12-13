@@ -17,6 +17,7 @@ from agent_service.booking import Clock, utc_now
 from agent_service.booking_api import router as booking_router
 from agent_service.chat_session import AgentFactory, ChatState, ChatTurn, run_chat
 from agent_service.consult_api import router as consult_router
+from agent_service.payments import UnpaidPolicy
 from agent_service.settings import get_settings
 from agent_service.square.backend import BookingBackend
 from agent_service.square_webhook import router as square_webhook_router
@@ -73,6 +74,7 @@ def create_app(
     suggestions_model: Model | None = None,
     verification_key_bytes: bytes | None = None,
     square_webhook: tuple[str, str] | None = None,
+    unpaid_policy: UnpaidPolicy | None = None,
 ) -> FastAPI:
     """Build the app. Anything not passed in is built from settings on first use.
 
@@ -89,6 +91,14 @@ def create_app(
         return app.state.backend
 
     app.state.get_backend = get_backend
+
+    def get_unpaid_policy() -> UnpaidPolicy:
+        if app.state.unpaid_policy is None:
+            app.state.unpaid_policy = UnpaidPolicy.from_settings(get_settings())
+        return app.state.unpaid_policy
+
+    app.state.unpaid_policy = unpaid_policy
+    app.state.get_unpaid_policy = get_unpaid_policy
 
     def get_verification_key() -> bytes:
         if app.state.verification_key is None:

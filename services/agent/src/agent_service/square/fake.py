@@ -153,6 +153,8 @@ class FakeSquareGateway:
     def list_customer_bookings(
         self, customer_id: str, start: datetime, end: datetime
     ) -> list[Booking]:
+        if end - start > timedelta(days=31):  # Square's limit, as in the real client
+            raise ValueError("booking search is limited to 31 days")
         return sorted(
             (
                 b

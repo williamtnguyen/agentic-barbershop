@@ -4,6 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BookPanel } from "./BookPanel";
 
+vi.mock("@/config", async (importOriginal) => {
+  const { config } = await importOriginal<typeof import("@/config")>();
+  return { config: { ...config, shop: { ...config.shop, instagram: "fadestudio" } } };
+});
+
 const SERVICES = [
   { id: "SV_FULL", name: "Full Service", minutes: 80, price: "$40.00", description: "Scissor cut." },
   { id: "SV_CLIPPER", name: "Clipper Cut", minutes: 55, price: "$30.00", description: null },
@@ -224,6 +229,51 @@ describe("BookPanel", () => {
       first_name: "Sam",
       note: "low fade",
     });
+  });
+
+  it("tells a client who still owes for a cut, with a way to DM the shop", async () => {
+    const headsUp =
+      "You're booked. Heads up: you still owe for your Sat, Nov 21 Beard Trim ($10.00). Please pay when you can. " +
+      "Already paid? Text Alex or DM @fadestudio on Instagram to get it cleared.";
+    mockApi({
+      book: () => ({
+        status: 201,
+        body: {
+          booking_id: "bk1",
+          reference: "7KQ2XD",
+          service: "Clipper Cut",
+          start: "2026-11-19T12:00",
+          when: "Thursday, November 19 at 12:00 PM",
+          client: "Sam",
+          heads_up: headsUp,
+        },
+      }),
+    });
+    render(<BookPanel />);
+    const user = await pickClipperThursdayNoon();
+    await user.type(screen.getByLabelText("First name"), "Sam");
+    await user.type(screen.getByLabelText(/Mobile number/), "4085550123");
+    await user.click(screen.getByRole("button", { name: /^Book Thursday/ }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(headsUp);
+    expect(screen.getByRole("link", { name: "DM @fadestudio" })).toHaveAttribute("href", "https://ig.me/m/fadestudio");
+  });
+
+  it("explains why a client who owes for too many cuts can't book, and keeps their details", async () => {
+    const detail =
+      "You can't book online yet: you still owe for 3 cuts: Thu, Nov 12 Clipper Cut ($30.00), Thu, Nov 19 Clipper " +
+      "Cut ($30.00) and Sat, Nov 21 Beard Trim ($10.00). You can owe for up to 2 cuts at a time. Please pay, then " +
+      "book. Already paid? Text Alex or DM @fadestudio on Instagram to get it cleared.";
+    mockApi({ book: () => ({ status: 402, body: { detail } }) });
+    render(<BookPanel />);
+    const user = await pickClipperThursdayNoon();
+    await user.type(screen.getByLabelText("First name"), "Sam");
+    await user.type(screen.getByLabelText(/Mobile number/), "4085550123");
+    await user.click(screen.getByRole("button", { name: /^Book Thursday/ }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(detail);
+    expect(screen.getByRole("link", { name: "DM @fadestudio" })).toBeInTheDocument();
+    expect(screen.getByLabelText("First name")).toHaveValue("Sam");
   });
 
   it("asks for a valid phone number before booking", async () => {

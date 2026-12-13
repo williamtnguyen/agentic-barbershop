@@ -55,6 +55,22 @@ export function Section({
   );
 }
 
+/** Instagram's direct-message link for the shop, if it has an Instagram. */
+export function instagramDm(handle: string): string | null {
+  return handle ? `https://ig.me/m/${encodeURIComponent(handle)}` : null;
+}
+
+/** "DM us on Instagram" as a link to the shop's DMs, when the shop has an Instagram. */
+export function DmLink({ handle, className }: { handle: string; className?: string }) {
+  const href = instagramDm(handle);
+  if (!href) return null;
+  return (
+    <a href={href} target="_blank" rel="noreferrer" className={className ?? "font-medium underline underline-offset-4"}>
+      DM @{handle}
+    </a>
+  );
+}
+
 export function Notice({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <div
