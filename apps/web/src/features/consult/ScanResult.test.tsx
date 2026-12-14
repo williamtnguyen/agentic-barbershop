@@ -42,27 +42,15 @@ describe("measuredLines", () => {
 });
 
 describe("scanCrop", () => {
-  it("frames the face at 4:5 with room around it, inside the photo", () => {
-    const crop = scanCrop(face(), 1280, 960);
-    expect(crop.width / crop.height).toBeCloseTo(SCAN_SIZE.width / SCAN_SIZE.height, 5);
-    expect(crop.x).toBeGreaterThanOrEqual(0);
-    expect(crop.y).toBeGreaterThanOrEqual(0);
-    expect(crop.x + crop.width).toBeLessThanOrEqual(1280);
-    expect(crop.y + crop.height).toBeLessThanOrEqual(960);
-    // The face (0.25..0.75 of 960 px tall) fills about 70% of the crop.
-    expect(480 / crop.height).toBeCloseTo(0.7, 1);
-  });
-
-  it("shrinks to fit when the face nearly fills the photo", () => {
-    const crop = scanCrop(face(0.05, 0.95, 0.05, 0.95), 640, 480);
-    expect(crop.width).toBeLessThanOrEqual(640);
-    expect(crop.height).toBeLessThanOrEqual(480);
-    expect(crop.width / crop.height).toBeCloseTo(0.8, 5);
+  it("shows the square from the middle of the photo, like the live camera", () => {
+    expect(scanCrop(960, 1280)).toEqual({ x: 0, y: 160, width: 960, height: 960 });
+    expect(scanCrop(1280, 960)).toEqual({ x: 160, y: 0, width: 960, height: 960 });
+    expect(SCAN_SIZE.width).toBe(SCAN_SIZE.height);
   });
 
   it("mirrors points like the live camera", () => {
-    const crop = { x: 0, y: 0, width: 100, height: 125 };
-    expect(toScan({ x: 0.1, y: 0.2 }, crop, 100, 125)).toEqual({
+    const crop = { x: 0, y: 0, width: 100, height: 100 };
+    expect(toScan({ x: 0.1, y: 0.2 }, crop, 100, 100)).toEqual({
       x: 0.9 * SCAN_SIZE.width,
       y: 0.2 * SCAN_SIZE.height,
     });

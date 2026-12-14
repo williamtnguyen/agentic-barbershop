@@ -105,17 +105,17 @@ export function ScanResult({
   return (
     <section aria-label="What we measured" className="space-y-4">
       {showPicture && (
-        <figure className="overflow-hidden rounded-2xl bg-black">
+        <figure className="mx-auto w-3/4 max-w-xs overflow-hidden rounded-2xl bg-black">
           <canvas
             ref={canvas}
             width={SCAN_SIZE.width}
             height={SCAN_SIZE.height}
             role="img"
             aria-label="Your scan, with the four measured lines numbered 1 to 4"
-            className="block aspect-[4/5] w-full"
+            className="block aspect-square w-full"
             data-drawn={drawn || undefined}
           />
-          <figcaption className="px-4 py-3 text-xs text-white/75">
+          <figcaption className="px-3 py-2.5 text-xs text-white/75">
             Your scan at the moment it was measured. This picture isn&apos;t saved.
           </figcaption>
         </figure>
