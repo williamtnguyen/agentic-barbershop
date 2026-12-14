@@ -134,6 +134,7 @@ Each line is roughly one small PR.
 **Visits**
 - [x] Visits tab: sign in with phone number and the reference of a cut from the past year, or a sign-in link the owner copies from the admin schedule (30 days on the device); next appointments with change or cancel, the past year of cuts with your notes and paid or not, Book this again
 - [x] Leaderboard: most visits, longest client and months in a row since the shop opened; settled months counted once a day and saved, recent ones read live; every client as first name and last initial unless they hide themselves; signed in, your own spot
+- [x] Shop stats above the leaderboard, with no names: cuts since the first one, a dot per cut for the last 12 weeks, and a square per week for the past year
 - [ ] Texted code to sign in, once texting is on
 
 **Admin and door access**

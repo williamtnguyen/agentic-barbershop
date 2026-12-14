@@ -264,9 +264,12 @@ put that parameter with the value `true` and reload. The limits are `MODEL_CALL_
 
 The stack makes one private, encrypted S3 bucket (`Data`, kept if the stack is deleted) for
 small files the app keeps for itself. Today that's the leaderboard's counts for months that
-have settled (`leaderboard/counts.json`). A function runs daily at about 3 AM Pacific and
-adds each month as it settles: the first run counts every booking since the Square location
-was made (a minute or so), and later runs usually have nothing to do. The API only reads the
-file. Square stays the record: delete the file, or press **Recount from Square** on the admin
-page, and it's rebuilt. Until the first run, the leaderboard shows the last couple of months.
+have settled (`leaderboard/counts.json`), and the shop's cuts per day for Shop stats. A
+function runs daily at about 3 AM Pacific and adds each month as it settles: the first run
+counts every booking since the Square location was made (a minute or so), and later runs
+usually have nothing to do. The API only reads the file. Square stays the record: delete the
+file, or press **Recount from Square** on the admin page, and it's rebuilt. Until the first
+run, the leaderboard shows the last couple of months and Shop stats waits. When a release
+changes what's saved, the next run rebuilds the file, and the board keeps showing the old
+counts meanwhile.
 Nothing to set up; the stack wires the bucket and the function into the app.

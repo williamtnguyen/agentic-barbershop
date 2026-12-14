@@ -467,8 +467,20 @@ export interface LeaderboardBoard {
   yourValue: string | null;
 }
 
+/** The shop's own numbers, no names. */
+export interface ShopNumbers {
+  /** Cuts since the first one. */
+  total: number;
+  /** The first cut, "2024-01-21". */
+  since: string | null;
+  /** The last 52 weeks, oldest first, each from the Sunday it starts on ("2026-12-13"). */
+  weeks: { start: string; cuts: number }[];
+}
+
 export interface Leaderboard {
   boards: LeaderboardBoard[];
+  /** Null until the daily job has saved cuts per day. */
+  shop: ShopNumbers | null;
   signedIn: boolean;
   onBoard: boolean;
   /** The name the board shows them as: "Marcus T.". */
@@ -482,6 +494,7 @@ interface LeaderboardBody {
     your_rank: number | null;
     your_value: string | null;
   }[];
+  shop?: ShopNumbers | null;
   signed_in: boolean;
   on_board: boolean;
   shown_as: string | null;
@@ -495,6 +508,7 @@ function toLeaderboard(body: LeaderboardBody): Leaderboard {
       yourRank: b.your_rank,
       yourValue: b.your_value,
     })),
+    shop: body.shop ?? null,
     signedIn: body.signed_in,
     onBoard: body.on_board,
     shownAs: body.shown_as,

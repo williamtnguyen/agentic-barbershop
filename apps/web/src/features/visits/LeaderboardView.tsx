@@ -13,6 +13,8 @@ import {
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
+import { ShopStats } from "./ShopStats";
+
 const BOARDS: { id: LeaderboardId; label: string }[] = [
   { id: "visits", label: "Most visits" },
   { id: "tenure", label: "Longest client" },
@@ -20,7 +22,8 @@ const BOARDS: { id: LeaderboardId; label: string }[] = [
 ];
 
 /**
- * The shop leaderboard: open to everyone, every client shown as first name and last initial
+ * Shop stats: the shop's own numbers (ShopStats), then the leaderboard. Both are open to
+ * everyone. The leaderboard shows every client as first name and last initial
  * unless they've hidden themselves. Signed in, the client sees their spot and can hide.
  */
 export function LeaderboardView({
@@ -77,7 +80,7 @@ export function LeaderboardView({
         {error}
       </Notice>
     ) : (
-      <Loading>Getting the leaderboard…</Loading>
+      <Loading>Getting the shop stats…</Loading>
     );
   }
 
@@ -89,6 +92,7 @@ export function LeaderboardView({
 
   return (
     <div className="space-y-5">
+      {data.shop && <ShopStats shop={data.shop} />}
       <div>
         <h2 className="text-xl font-semibold tracking-tight">Shop leaderboard</h2>
         <p className="mt-1 text-sm text-muted-foreground">

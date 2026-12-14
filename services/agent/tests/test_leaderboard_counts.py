@@ -12,7 +12,14 @@ from fastapi.testclient import TestClient
 from agent_service import leaderboard
 from agent_service.app import create_app
 from agent_service.aws_lambda import leaderboard_handler
-from agent_service.leaderboard import client_stats, freeze, saved_summary, settled_before
+from agent_service.leaderboard import (
+    client_stats,
+    freeze,
+    saved_summary,
+    settled_before,
+    shop_pulse,
+    week_start,
+)
 from agent_service.leaderboard_store import MemoryStore, S3Store
 
 from .conftest import LA
@@ -200,6 +207,62 @@ def test_the_board_reads_the_saved_counts(shop, clock):
     ]
     tenure = next(b for b in body["boards"] if b["board"] == "tenure")["entries"]
     assert tenure[0]["value"] == "since Jan 2024"
+
+
+def test_the_shop_numbers_count_every_cut_week_by_week(shop):
+    store = Saved()
+    freeze(shop, store, on(2026, 11, 18))
+    pulse = shop_pulse(shop, store, on(2026, 11, 18))
+    assert (pulse.total, pulse.since) == (7, date(2024, 1, 21))  # saved and live together
+    assert len(pulse.weeks) == 52
+    assert pulse.weeks[-1] == (date(2026, 11, 15), 1)  # this week starts on Sunday Nov 15
+    assert pulse.weeks[0][0] == date(2025, 11, 23)
+    busy = [(start, cuts) for start, cuts in pulse.weeks if cuts]
+    assert busy == [
+        (date(2026, 9, 6), 1),
+        (date(2026, 10, 4), 1),
+        (date(2026, 11, 8), 1),
+        (date(2026, 11, 15), 1),
+    ]
+
+
+def test_weeks_start_on_sunday():
+    assert week_start(date(2026, 12, 13)) == date(2026, 12, 13)  # a Sunday
+    assert week_start(date(2026, 12, 19)) == date(2026, 12, 13)  # the Saturday after
+
+
+def test_the_shop_numbers_wait_for_saved_counts(shop):
+    assert shop_pulse(shop, Saved(), on(2026, 11, 18)) is None  # live months alone undercount
+
+
+def test_an_older_file_keeps_the_boards_up_while_it_is_rebuilt(shop):
+    store = Saved()
+    freeze(shop, store, on(2026, 11, 18))
+    old = store.load()
+    old["version"] = 1
+    old.pop("days")
+    store.save(old)
+    leaderboard.forget()
+    assert client_stats(shop, store, on(2026, 11, 18))[SAM_E164].visits == 5
+    assert shop_pulse(shop, store, on(2026, 11, 18)) is None
+
+    saves = store.saves
+    assert freeze(shop, store, on(2026, 11, 18))["months_added"] == 32
+    assert store.saves == saves + 2  # no partial saves over the old counts
+    leaderboard.forget()
+    assert shop_pulse(shop, store, on(2026, 11, 18)).total == 7
+
+
+def test_the_board_shows_the_shop_numbers_hidden_clients_included(shop, clock):
+    store = Saved()
+    freeze(shop, store, clock)
+    sam = shop.find_customer_by_phone(SAM)
+    shop.set_hidden_from_leaderboard(sam.id, True)
+    client = TestClient(create_app(backend=shop, clock=clock, leaderboard_store=store))
+    body = client.get("/visits/leaderboard").json()
+    assert (body["shop"]["total"], body["shop"]["since"]) == (7, "2024-01-21")
+    assert body["shop"]["weeks"][-1] == {"start": "2026-11-15", "cuts": 1}
+    assert "Sam" not in json.dumps(body["shop"])
 
 
 def test_the_owner_sees_what_is_saved_and_can_rebuild(shop, clock):

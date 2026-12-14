@@ -17,6 +17,7 @@ from agent_service.leaderboard import (
     counts,
     display_name,
     ranked,
+    shop_pulse,
     sort_key,
     value_label,
 )
@@ -190,8 +191,21 @@ class LeaderboardBoard(BaseModel):
     your_value: str | None = None
 
 
+class ShopWeek(BaseModel):
+    start: date  # the Sunday it starts on
+    cuts: int
+
+
+class ShopNumbers(BaseModel):
+    total: int  # cuts since the first one
+    since: date | None
+    weeks: list[ShopWeek]  # the last 52, oldest first, this week last
+
+
 class Leaderboard(BaseModel):
     boards: list[LeaderboardBoard]
+    # The shop's own numbers, no names; None until the saved counts have them.
+    shop: ShopNumbers | None = None
     signed_in: bool
     # Signed in: whether they're shown (they've visits and haven't hidden), and as what.
     on_board: bool = False
@@ -238,8 +252,14 @@ def _leaderboard(backend: Backend, store: Store, now: Now, phone: str | None) ->
     elif phone:
         main = main_profile(backend, backend.find_customers_by_phone(phone))
         shown_as = display_name(main) if main else None
+    pulse = shop_pulse(backend, store, now)
+    shop = None
+    if pulse:
+        weeks = [ShopWeek(start=start, cuts=cuts) for start, cuts in pulse.weeks]
+        shop = ShopNumbers(total=pulse.total, since=pulse.since, weeks=weeks)
     return Leaderboard(
         boards=boards,
+        shop=shop,
         signed_in=phone is not None,
         on_board=you is not None and phone not in hidden,
         shown_as=shown_as,

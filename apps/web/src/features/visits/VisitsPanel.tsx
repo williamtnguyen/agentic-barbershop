@@ -128,12 +128,12 @@ function PaidTag({ paid }: { paid: boolean | null }) {
 
 type Sub = "mine" | "board";
 const SUBS: { id: Sub; label: string }[] = [
-  { id: "board", label: "Leaderboard" },
+  { id: "board", label: "Shop stats" },
   { id: "mine", label: "Your visits" },
 ];
 
 /**
- * The Visits tab, in two parts: the Leaderboard, which it opens on, and Your visits (sign in
+ * The Visits tab, in two parts: Shop stats (the shop's numbers and leaderboard), which it opens on, and Your visits (sign in
  * with phone number and a booking reference or a link from the shop, kept on this device for
  * 30 days). Opening a sign-in link goes straight to Your visits.
  */

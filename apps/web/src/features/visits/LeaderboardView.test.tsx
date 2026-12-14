@@ -119,11 +119,52 @@ describe("LeaderboardView", () => {
     mockApi(() => PUBLIC);
     render(<VisitsPanel onBook={() => {}} onBookAgain={() => {}} />);
     const user = userEvent.setup();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Leaderboard", "Your visits"]);
-    expect(screen.getByRole("tab", { name: "Leaderboard" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Shop stats", "Your visits"]);
+    expect(screen.getByRole("tab", { name: "Shop stats" })).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByRole("heading", { name: "Shop leaderboard" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     expect(screen.getByRole("heading", { name: "See your visits" })).toBeInTheDocument();
+  });
+
+  it("leads with the shop's numbers: cuts in all, a dot per cut, a square per week", async () => {
+    const weeks = Array.from({ length: 52 }, (_, i) => ({
+      start: new Date(Date.UTC(2025, 11, 21) + i * 7 * 86_400_000).toISOString().slice(0, 10),
+      cuts: i === 50 ? 0 : (i % 5) + 4,
+    }));
+    mockApi(() => ({ ...PUBLIC, shop: { total: 612, since: "2024-01-21", weeks } }));
+    render(<LeaderboardView session={null} onSignIn={() => {}} onSignedOut={() => {}} />);
+
+    const stats = await screen.findByRole("region", { name: "Shop stats" });
+    expect(within(stats).getByText("612")).toBeInTheDocument();
+    expect(within(stats).getByText("cuts since Jan 2024")).toBeInTheDocument();
+    const [recent, year] = within(stats).getAllByRole("img");
+    expect(recent.querySelectorAll("circle")).toHaveLength(weeks.slice(-12).reduce((n, w) => n + w.cuts, 0));
+    expect(recent).toHaveAccessibleName(/oldest first: 4, 5, 6, 7, 8, 4, 5, 6, 7, 8, 0, 5$/);
+    expect(recent.querySelector("line")).not.toBeNull(); // a week with no cuts
+    expect(year.querySelectorAll("rect")).toHaveLength(52);
+    expect(year).toHaveAccessibleName("Past year: 51 of 52 weeks with cuts, busiest 8 cuts");
+    expect(within(year).getByText("Week of Dec 6: 0 cuts")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Shop leaderboard" })).toBeInTheDocument();
+  });
+
+  it("shades a week by its cuts, not by the busiest week, and fits the dots to the busiest", async () => {
+    const weeks = Array.from({ length: 52 }, (_, i) => ({
+      start: `2026-01-${String((i % 28) + 1).padStart(2, "0")}`,
+      cuts: i % 3,
+    }));
+    mockApi(() => ({ ...PUBLIC, shop: { total: 52, since: "2026-01-04", weeks } }));
+    render(<LeaderboardView session={null} onSignIn={() => {}} onSignedOut={() => {}} />);
+    const [recent, year] = within(await screen.findByRole("region", { name: "Shop stats" })).getAllByRole("img");
+    const twos = [...year.querySelectorAll("rect")].filter((r) => r.textContent?.endsWith(": 2 cuts"));
+    expect(twos[0].getAttribute("class")).toContain("55%"); // the second shade, though 2 is the most
+    expect(recent.getAttribute("viewBox")).toBe("0 0 300 74"); // room for 4 dots, not 8
+  });
+
+  it("shows just the boards until the shop's numbers are saved", async () => {
+    mockApi(() => ({ ...PUBLIC, shop: null }));
+    render(<LeaderboardView session={null} onSignIn={() => {}} onSignedOut={() => {}} />);
+    expect(await screen.findByRole("heading", { name: "Shop leaderboard" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Shop stats" })).toBeNull();
   });
 });
