@@ -73,9 +73,9 @@ describe("ShopStack", () => {
     });
   });
 
-  it("emails when the API crashes or reminders or reply forwarding fail", () => {
+  it("emails when the API crashes or reminders, the leaderboard or reply forwarding fail", () => {
     const template = shop("prod", "owner@example.com");
-    for (const name of ["ApiCrashes", "RemindersFailed", "ReplyForwardingFailed"]) {
+    for (const name of ["ApiCrashes", "RemindersFailed", "LeaderboardFailed", "ReplyForwardingFailed"]) {
       template.hasResourceProperties("AWS::CloudWatch::Alarm", {
         AlarmName: `Shop-prod-${name}`,
         MetricName: "Errors",
@@ -185,6 +185,38 @@ describe("ShopStack", () => {
       Handler: "agent_service.aws_lambda.reminder_handler",
     });
     template.hasResourceProperties("AWS::Events::Rule", { ScheduleExpression: "cron(0 * * * ? *)" });
+  });
+
+  it("saves the leaderboard's counts daily in a private bucket the API can only read", () => {
+    const template = shop("beta");
+    template.hasResourceProperties("AWS::S3::Bucket", {
+      BucketEncryption: Match.objectLike({}),
+      PublicAccessBlockConfiguration: {
+        BlockPublicAcls: true,
+        BlockPublicPolicy: true,
+        IgnorePublicAcls: true,
+        RestrictPublicBuckets: true,
+      },
+    });
+    template.hasResource("AWS::S3::Bucket", { DeletionPolicy: "Retain" });
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      Handler: "agent_service.aws_lambda.leaderboard_handler",
+      Timeout: 600,
+      Environment: { Variables: Match.objectLike({ DATA_BUCKET: Match.anyValue() }) },
+    });
+    template.hasResourceProperties("AWS::Events::Rule", { ScheduleExpression: "cron(17 11 * * ? *)" });
+    template.hasResourceProperties("AWS::Lambda::Function", {
+      Handler: "agent_service.aws_lambda.handler",
+      Environment: {
+        Variables: Match.objectLike({ DATA_BUCKET: Match.anyValue(), LEADERBOARD_JOB_FUNCTION: Match.anyValue() }),
+      },
+    });
+    const policies = Object.values(template.findResources("AWS::IAM::Policy"));
+    const api = policies.find((p) => JSON.stringify(p.Properties.Roles).includes("ApiServiceRole"))!;
+    const apiActions = JSON.stringify(api.Properties.PolicyDocument.Statement.map((s: { Action: unknown }) => s.Action));
+    expect(apiActions).toContain("s3:GetObject");
+    expect(apiActions).not.toContain("s3:PutObject"); // only the daily job writes
+    expect(apiActions).toContain("lambda:InvokeFunction"); // the admin page's rebuild
   });
 
   it("throttles the API and routes /api/* to the function", () => {

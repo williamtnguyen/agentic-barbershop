@@ -17,6 +17,7 @@ import { useChat } from "@/features/chat/useChat";
 import { type AdminSession, adminSignIn, ApiError, ChatError, sendAdminChat } from "@/lib/api";
 
 import { DuplicateClients } from "./DuplicateClients";
+import { LeaderboardCounts } from "./LeaderboardCounts";
 import { SchedulePanel } from "./SchedulePanel";
 import { loadSession, saveSession } from "./session";
 
@@ -134,6 +135,7 @@ function Signed({ session, onSignOut }: { session: AdminSession; onSignOut: (exp
         <TabsContent value="schedule" className="min-h-0 overflow-y-auto overscroll-contain">
           <SchedulePanel token={session.token} onSignedOut={signedOut} />
           <DuplicateClients token={session.token} />
+          <LeaderboardCounts token={session.token} onSignedOut={signedOut} />
         </TabsContent>
         <TabsContent value="assistant" forceMount className="min-h-0 data-[state=inactive]:hidden">
           <ChatPanel chat={chat} draft={draft} setDraft={setDraft} inputRef={input} voice={OWNER_VOICE} />

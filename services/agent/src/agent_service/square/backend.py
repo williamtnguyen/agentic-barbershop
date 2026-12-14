@@ -72,6 +72,10 @@ class BookingBackend(Protocol):
         """Profiles whose client asked to be left off the leaderboard."""
         ...
 
+    def location_opened(self) -> date | None:
+        """When the shop's Square location was created."""
+        ...
+
     def open_weekdays(self) -> set[int]:
         """Weekdays the shop opens, Monday 0."""
         ...

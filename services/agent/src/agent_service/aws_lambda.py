@@ -120,6 +120,23 @@ def reminder_handler(
     return {"reminded": reminded, "payment_reminders": unpaid}
 
 
+def leaderboard_handler(event: dict, context: Any = None, *, backend=None, store=None) -> dict:
+    """Runs daily (and on the admin page's rebuild, with {"rebuild": true}): saves the
+    leaderboard counts for months that have settled (leaderboard.py)."""
+    from agent_service.leaderboard import freeze
+    from agent_service.leaderboard_store import S3Store
+    from agent_service.settings import get_settings
+    from agent_service.square.client import SquareGateway
+
+    _load_settings_once()
+    settings = get_settings()
+    backend = backend or SquareGateway.from_settings(settings)
+    store = store or S3Store(settings.data_bucket)
+    summary = freeze(backend, store, rebuild=bool(event.get("rebuild")))
+    logger.info("leaderboard counts saved: %s", summary)
+    return summary
+
+
 def pause_ai_handler(event: dict, context: Any = None, *, ssm=None, lambda_client=None) -> dict:
     """Runs when a usage alarm goes off (CloudWatch alarm action): sets AI_PAUSED and
     reloads the API function so new requests read it (usage.py). The owner turns AI back

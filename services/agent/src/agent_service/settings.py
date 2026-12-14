@@ -70,6 +70,12 @@ class Settings(BaseSettings):
     # Cloudflare Turnstile's secret key (human.py). With it, chat, booking, booking codes,
     # the waitlist and photo reads need a solved bot check; without it, they don't.
     turnstile_secret_key: str = ""
+
+    # Leaderboard (leaderboard.py): the private bucket that holds its saved counts, and the
+    # function that rebuilds them. The stack sets both; empty locally, where counts are
+    # kept in memory instead.
+    data_bucket: str = ""
+    leaderboard_job_function: str = ""
     # How clients pay you, as the day-after payment reminder words it, such as
     # "Venmo @your-name or Zelle (555) 123-4567". Empty sends no payment reminders.
     payment_handles: str = ""

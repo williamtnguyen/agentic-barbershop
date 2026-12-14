@@ -178,6 +178,35 @@ export class ShopStack extends Stack {
       targets: [new targets.LambdaFunction(remindersFn, { retryAttempts: 2 })],
     });
 
+    // --- Saved data ---------------------------------------------------------------------
+    // Small files the app keeps for itself, such as the leaderboard's counts for months
+    // that have settled (leaderboard.py). Private; Square stays the record, so any file
+    // here can be rebuilt from it. Kept if the stack is deleted.
+    const data = new s3.Bucket(this, "Data", {
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    // Daily, in the small hours: saves the counts for any month that has settled. The admin
+    // page's rebuild runs it too. Ten minutes covers a first count of years of bookings.
+    const leaderboardFn = textsWorker(
+      "Leaderboard",
+      "agent_service.aws_lambda.leaderboard_handler",
+      Duration.minutes(10),
+    );
+    leaderboardFn.addEnvironment("DATA_BUCKET", data.bucketName);
+    new events.Rule(this, "DailyLeaderboard", {
+      schedule: events.Schedule.cron({ minute: "17", hour: "11" }), // about 3 AM Pacific
+      targets: [new targets.LambdaFunction(leaderboardFn, { retryAttempts: 2 })],
+    });
+    data.grantReadWrite(leaderboardFn);
+    data.grantRead(fn);
+    fn.addEnvironment("DATA_BUCKET", data.bucketName);
+    fn.addEnvironment("LEADERBOARD_JOB_FUNCTION", leaderboardFn.functionName);
+    leaderboardFn.grantInvoke(fn);
+
     const sendTexts = new iam.PolicyStatement({
       actions: ["sms-voice:SendTextMessage"],
       // Only this account's numbers, pools, configuration sets and opt-out lists.
@@ -247,6 +276,12 @@ export class ShopStack extends Stack {
       "RemindersFailed",
       "The reminders run failed, so some day-before or payment reminders may not have gone out.",
       remindersFn.metricErrors({ period: Duration.hours(1), statistic: "Sum" }),
+      1,
+    ).addAlarmAction(email);
+    alarm(
+      "LeaderboardFailed",
+      "Saving the leaderboard's counts failed; the board shows recent months until it works again.",
+      leaderboardFn.metricErrors({ period: Duration.days(1), statistic: "Sum" }),
       1,
     ).addAlarmAction(email);
     alarm(

@@ -1,27 +1,39 @@
-"""The shop leaderboard: most visits, longest client and longest streak.
+"""The shop leaderboard: most visits, longest client and longest streak, since the shop opened.
 
 Every client is on it, as first name and last initial, unless they hide themselves from
 Visits; that choice is a field on their Square profile ("Leaderboard": hidden), so Square
 stays the record. A signed-in client also sees their own spot.
 
-Everything comes from the shop's bookings over the last three years, one client per phone
-number (square/profiles.py). Reading them takes a few dozen Square calls, so the counts are
-kept for an hour; who's hidden is read fresh each time, so hiding shows at once."""
+Counts come from every booking since the shop's Square location was made, one client per
+phone number. Reading all of that from Square on every visit would be slow, so it's split:
+
+- Settled months (before the start of the month two months back; on Dec 13 that's
+  everything before Oct 1) are counted once and saved (leaderboard_store.py). A daily job
+  (`freeze`) adds each month as it settles. A booking that old doesn't change the board,
+  even if it's edited later; the admin page can rebuild the counts from scratch.
+- Recent months are read from Square on each count: three requests at most.
+
+Each count is kept in memory for an hour. Who's hidden is read fresh every time.
+"""
 
 import threading
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 
 from agent_service.booking import Clock, utc_now
+from agent_service.leaderboard_store import Store
 from agent_service.square.backend import BookingBackend
 from agent_service.square.client import normalize_phone
 from agent_service.square.models import Booking, Customer
 
-LOOKBACK = timedelta(days=3 * 365)
-SEARCH_STEP = timedelta(days=31)  # Square lists at most 31 days of bookings per request
+# The saved file's layout. Change it, or what counts as a visit, and bump this: a file with
+# another version is rebuilt.
+VERSION = 1
+LIVE_MONTHS = 2  # whole months before this one that are still read live
+NO_HISTORY = timedelta(days=3 * 365)  # how far back to go if Square doesn't say when it opened
 KEPT_FOR = timedelta(hours=1)
 SHOWN = 10
 
@@ -33,7 +45,7 @@ BOARDS: tuple[Board, ...] = ("visits", "tenure", "streak")
 class ClientStats:
     name: str  # first name and last initial, from the profile they book with most
     visits: int
-    first: date  # their first visit, or when their profile was made if that's earlier
+    first: date  # their first visit
     streak: int  # months in a row with a cut, up to this month (or last, if not in yet)
 
 
@@ -54,6 +66,79 @@ def streak_months(months: set[tuple[int, int]], today: date) -> int:
     return count
 
 
+# --- Months ------------------------------------------------------------------------------
+
+
+def month_start(day: date) -> date:
+    return day.replace(day=1)
+
+
+def add_months(day: date, months: int) -> date:
+    index = day.year * 12 + day.month - 1 + months
+    return date(index // 12, index % 12 + 1, 1)
+
+
+def settled_before(today: date) -> date:
+    """The first day that's still read live: the start of the month two months back."""
+    return add_months(month_start(today), -LIVE_MONTHS)
+
+
+def _midnight(day: date, backend: BookingBackend) -> datetime:
+    return datetime.combine(day, time(), backend.tz)
+
+
+def _windows(
+    start: date, end: datetime, backend: BookingBackend
+) -> list[tuple[datetime, datetime]]:
+    """Whole shop-local months from `start` until `end`, the last one cut at `end`. A month
+    is at most 31 days, which is as much as Square lists in one request."""
+    windows = []
+    day = month_start(start)
+    while _midnight(day, backend) < end:
+        stop = min(_midnight(add_months(day, 1), backend), end)
+        windows.append((_midnight(day, backend), stop))
+        day = add_months(day, 1)
+    return windows
+
+
+def _read(backend: BookingBackend, windows: list[tuple[datetime, datetime]]) -> list[list[Booking]]:
+    """Each window's bookings, six requests at a time, in window order."""
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        return list(pool.map(lambda w: backend.list_bookings(*w), windows))
+
+
+# --- Tallies: per Square profile, so a merge or a new phone number is picked up on reading.
+
+
+def _tally(clients: dict[str, dict], bookings: list[Booking], before: datetime, tz) -> None:
+    """Add the visits among `bookings` (kept, and started before `before`) to `clients`."""
+    for booking in bookings:
+        if not (booking.is_active and booking.customer_id and booking.start_at < before):
+            continue
+        day = booking.start_at.astimezone(tz).date()
+        entry = clients.setdefault(
+            booking.customer_id, {"visits": 0, "first": day.isoformat(), "months": []}
+        )
+        entry["visits"] += 1
+        entry["first"] = min(entry["first"], day.isoformat())
+        month = day.strftime("%Y-%m")
+        if month not in entry["months"]:
+            entry["months"].append(month)
+
+
+def _people(backend: BookingBackend, ids: list[str]) -> dict[str, dict]:
+    """Each profile's phone number and name for the board ({} for profiles Square doesn't
+    have any more, whose visits then drop off)."""
+    found = backend.get_customers(ids)
+    people = {}
+    for customer_id, customer in found.items():
+        people[customer_id] = {
+            "phone": _phone(customer),
+            "name": display_name(customer) if (customer.given_name or "").strip() else None,
+        }
+    return people
+
+
 def _phone(customer: Customer) -> str | None:
     try:
         return normalize_phone(customer.phone_number) if customer.phone_number else None
@@ -61,80 +146,177 @@ def _phone(customer: Customer) -> str | None:
         return None
 
 
-def _scan(backend: BookingBackend, now: datetime) -> dict[str, ClientStats]:
-    """Every client's stats from the shop's past bookings, by phone number."""
-    windows = []
-    start = now - LOOKBACK
-    while start < now:
-        windows.append((start, min(start + SEARCH_STEP, now)))
-        start += SEARCH_STEP
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        pieces = list(pool.map(lambda w: backend.list_bookings(*w), windows))
-    kept: dict[str, Booking] = {}
-    for piece in pieces:
-        for booking in piece:
-            if booking.is_active and booking.customer_id and booking.start_at < now:
-                kept[booking.id] = booking
-    customers = backend.get_customers(sorted({b.customer_id or "" for b in kept.values()}))
+def _usable(data: dict | None) -> dict | None:
+    return data if data and data.get("version") == VERSION and "until" in data else None
 
-    dates: dict[str, list[date]] = defaultdict(list)
-    made: dict[str, list[date]] = defaultdict(list)
-    profiles: dict[str, list[Customer]] = defaultdict(list)
-    used: dict[str, int] = defaultdict(int)  # bookings per profile
-    tz = backend.tz
-    for booking in kept.values():
-        customer = customers.get(booking.customer_id or "")
-        phone = _phone(customer) if customer else None
+
+# --- Saving settled months: the daily job -----------------------------------------------
+
+
+def freeze(
+    backend: BookingBackend, store: Store, now: Clock = utc_now, rebuild: bool = False
+) -> dict:
+    """Bring the saved counts up to the settled line: count each month that has settled
+    since the last run (or, the first time or on `rebuild`, every month since the shop
+    opened), and refresh the phone numbers and names. Returns a summary.
+
+    Safe to stop at any point and run again: a first build saves after every few months
+    and carries on from there. A rebuild works on a copy and only replaces the saved counts
+    when it's done, so the board keeps working meanwhile.
+    """
+    at = now()
+    today = at.astimezone(backend.tz).date()
+    line = settled_before(today)
+    saved = store.load()
+    data = None if rebuild else _usable(saved)
+    first_build = data is None
+    if data is None or date.fromisoformat(data["until"]) < line:
+        # There's counting to do: say so in the saved file, so the admin page knows a
+        # recount is running even after a reload (until it's done or RUNNING_FOR passes).
+        marked = dict(saved or {"version": VERSION})
+        marked["running_since"] = _stamp(at)
+        store.save(marked)
+    if data is None:
+        opened = backend.location_opened() or (today - NO_HISTORY)
+        data = {
+            "version": VERSION,
+            "until": month_start(opened).isoformat(),
+            "clients": {},
+            "people": {},
+        }
+        if not rebuild:
+            data["running_since"] = _stamp(at)  # kept on the partial saves below
+
+    until = date.fromisoformat(data["until"])
+    windows = _windows(until, _midnight(line, backend), backend) if until < line else []
+    added = 0
+    for i in range(0, len(windows), 6):
+        batch = windows[i : i + 6]
+        for (_, stop), bookings in zip(batch, _read(backend, batch), strict=True):
+            _tally(data["clients"], bookings, stop, backend.tz)
+            data["until"] = stop.astimezone(backend.tz).date().isoformat()
+            added += 1
+        if first_build and not rebuild:
+            store.save(data)  # a long first build can resume from here
+
+    data["people"] = _people(backend, sorted(data["clients"]))
+    data.pop("running_since", None)
+    data["built_at"] = _stamp(now())
+    store.save(data)
+    forget()
+    return {"until": data["until"], "months_added": added, "clients": len(data["clients"])}
+
+
+def _stamp(moment: datetime) -> str:
+    return moment.astimezone(UTC).isoformat(timespec="seconds")
+
+
+# A run that said it started longer ago than this has stopped (the job's limit is 10 minutes).
+RUNNING_FOR = timedelta(minutes=15)
+
+
+def saved_summary(store: Store, now: Clock = utc_now) -> dict:
+    """What's saved, for the admin page: counted up to which day, when it was last brought
+    up to date, for how many profiles, and since when a count has been running (if one is)."""
+    raw = store.load() or {}
+    started = raw.get("running_since")
+    running = None
+    if isinstance(started, str):
+        try:
+            since = datetime.fromisoformat(started)
+        except ValueError:
+            since = None
+        if since and timedelta(0) <= now() - since < RUNNING_FOR:
+            running = started
+    data = _usable(raw)
+    if data is None:
+        return {"until": None, "built_at": None, "clients": 0, "running_since": running}
+    return {
+        "until": data["until"],
+        "built_at": data.get("built_at"),
+        "clients": len(data["clients"]),
+        "running_since": running,
+    }
+
+
+# --- Reading: saved months plus the live ones -------------------------------------------
+
+
+def _count(backend: BookingBackend, store: Store, at: datetime) -> dict[str, ClientStats]:
+    today = at.astimezone(backend.tz).date()
+    line = settled_before(today)
+    data = _usable(store.load())
+    if store.inline and (data is None or date.fromisoformat(data["until"]) < line):
+        freeze(backend, store, lambda: at)  # nothing else keeps them up to date here
+        data = _usable(store.load())
+
+    clients: dict[str, dict] = {k: dict(v) for k, v in (data or {}).get("clients", {}).items()}
+    people: dict[str, dict] = dict((data or {}).get("people", {}))
+    # The live months, from the settled line. If the daily job is behind, the months
+    # between what's saved and the line are missing until it catches up: better a short
+    # gap than a slow page.
+    live: dict[str, dict] = {}
+    windows = _windows(line, at, backend)
+    for bookings in _read(backend, windows):
+        _tally(live, bookings, at, backend.tz)
+    for customer_id, entry in live.items():
+        saved = clients.get(customer_id)
+        if saved is None:
+            clients[customer_id] = entry
+        else:
+            clients[customer_id] = {
+                "visits": saved["visits"] + entry["visits"],
+                "first": min(saved["first"], entry["first"]),
+                "months": sorted(set(saved["months"]) | set(entry["months"])),
+            }
+    unknown = [c for c in clients if c not in people]
+    if unknown:
+        people.update(_people(backend, unknown))
+
+    # One client per phone number: add up their profiles.
+    by_phone: dict[str, list[str]] = defaultdict(list)
+    for customer_id in clients:
+        phone = (people.get(customer_id) or {}).get("phone")
         if phone:
-            dates[phone].append(booking.start_at.astimezone(tz).date())
-            used[booking.customer_id or ""] += 1
-    for customer in customers.values():
-        phone = _phone(customer)
-        if phone:
-            profiles[phone].append(customer)
-            if customer.created_at:
-                made[phone].append(customer.created_at.astimezone(tz).date())
-
-    def name(phone: str) -> str | None:
-        """From the profile with a name they book with most; None if none has a first name."""
-        named = [c for c in profiles[phone] if (c.given_name or "").strip()]
-        best = max(named, key=lambda c: (used[c.id], bool(c.family_name)), default=None)
-        return display_name(best) if best else None
-
-    today = now.astimezone(tz).date()
+            by_phone[phone].append(customer_id)
     stats = {}
-    for phone, days in dates.items():
-        shown = name(phone)
-        if shown is None:  # nothing to show them as
+    for phone, ids in by_phone.items():
+        named = [c for c in ids if people[c].get("name")]
+        if not named:  # nothing to show them as
             continue
+        main = max(named, key=lambda c: clients[c]["visits"])
+        months = {tuple(int(x) for x in m.split("-")) for c in ids for m in clients[c]["months"]}
         stats[phone] = ClientStats(
-            name=shown,
-            visits=len(days),
-            first=min(days + made[phone]),
-            streak=streak_months({(d.year, d.month) for d in days}, today),
+            name=people[main]["name"],
+            visits=sum(clients[c]["visits"] for c in ids),
+            first=date.fromisoformat(min(clients[c]["first"] for c in ids)),
+            streak=streak_months(months, today),  # type: ignore[arg-type]
         )
     return stats
 
 
-_kept: dict[int, tuple[datetime, dict[str, ClientStats]]] = {}
+_kept: dict[tuple[int, int], tuple[datetime, dict[str, ClientStats]]] = {}
 _lock = threading.Lock()
 
 
-def client_stats(backend: BookingBackend, now: Clock = utc_now) -> dict[str, ClientStats]:
-    """Every client's stats by phone number, read at most once an hour."""
+def client_stats(
+    backend: BookingBackend, store: Store, now: Clock = utc_now
+) -> dict[str, ClientStats]:
+    """Every client's stats by phone number, counted at most once an hour."""
     at = now()
+    key = (id(backend), id(store))
     with _lock:
-        held = _kept.get(id(backend))
-        if held and at - held[0] < KEPT_FOR:
+        held = _kept.get(key)
+        if held and timedelta(0) <= at - held[0] < KEPT_FOR:
             return held[1]
-    stats = _scan(backend, at)
+    stats = _count(backend, store, at)
     with _lock:
-        _kept[id(backend)] = (at, stats)
+        _kept[key] = (at, stats)
     return stats
 
 
 def forget() -> None:
-    """Drop the kept stats (tests, and after a change that should show at once)."""
+    """Drop the counts kept in memory, so the next read counts again."""
     with _lock:
         _kept.clear()
 

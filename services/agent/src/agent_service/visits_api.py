@@ -4,7 +4,7 @@ import logging
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator
 
 from agent_service.booking import service_for
@@ -20,6 +20,7 @@ from agent_service.leaderboard import (
     sort_key,
     value_label,
 )
+from agent_service.leaderboard_store import Store
 from agent_service.payments import payments_for
 from agent_service.square.client import SquareError, normalize_phone
 from agent_service.square.profiles import main_profile
@@ -167,6 +168,13 @@ def your_visits(
 # --- Leaderboard --------------------------------------------------------------------
 
 
+def get_leaderboard_store(request: Request) -> Store:
+    return request.app.state.get_leaderboard_store()
+
+
+LeaderboardStore = Annotated[Store, Depends(get_leaderboard_store)]
+
+
 class LeaderboardEntry(BaseModel):
     rank: int
     name: str  # first name and last initial
@@ -201,8 +209,8 @@ def _phone_of(customer) -> str | None:
         return None
 
 
-def _leaderboard(backend: Backend, now: Now, phone: str | None) -> Leaderboard:
-    stats = client_stats(backend, now)
+def _leaderboard(backend: Backend, store: Store, now: Now, phone: str | None) -> Leaderboard:
+    stats = client_stats(backend, store, now)
     hidden = {p for c in backend.hidden_from_leaderboard() if (p := _phone_of(c))}
     shown = [p for p in stats if p not in hidden]
     you = stats.get(phone) if phone else None
@@ -241,6 +249,7 @@ def _leaderboard(backend: Backend, now: Now, phone: str | None) -> Leaderboard:
 @router.get("/leaderboard")
 def leaderboard(
     backend: Backend,
+    store: LeaderboardStore,
     key: VerificationKey,
     now: Now,
     session: Annotated[str | None, Header(alias=SESSION_HEADER)] = None,
@@ -248,7 +257,7 @@ def leaderboard(
     """The shop leaderboard, open to all; signed in, it adds the client's own spot."""
     phone = session_phone(key, session, now())
     try:
-        return _leaderboard(backend, now, phone)
+        return _leaderboard(backend, store, now, phone)
     except SquareError as error:
         logger.exception("reading the leaderboard failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error
@@ -258,6 +267,7 @@ def leaderboard(
 def choose_leaderboard(
     body: LeaderboardChoice,
     backend: Backend,
+    store: LeaderboardStore,
     key: VerificationKey,
     now: Now,
     session: Annotated[str | None, Header(alias=SESSION_HEADER)] = None,
@@ -269,7 +279,7 @@ def choose_leaderboard(
     try:
         for profile in backend.find_customers_by_phone(phone):
             backend.set_hidden_from_leaderboard(profile.id, not body.on)
-        return _leaderboard(backend, now, phone)
+        return _leaderboard(backend, store, now, phone)
     except SquareError as error:
         logger.exception("changing the leaderboard choice failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error

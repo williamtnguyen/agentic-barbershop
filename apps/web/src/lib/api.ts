@@ -605,6 +605,31 @@ export async function makeVisitsLink(token: string, phone: string): Promise<stri
   return `${window.location.origin}/visits#signin=${encodeURIComponent(body.token)}`;
 }
 
+/** What the leaderboard has saved: settled months are counted up to `until` (YYYY-MM-DD). */
+export interface LeaderboardCounts {
+  until: string | null;
+  /** When the saved counts were last brought up to date (ISO, UTC). */
+  builtAt: string | null;
+  clients: number;
+  /** When the count that's running now started, if one is (ISO, UTC). */
+  runningSince: string | null;
+}
+
+export async function getLeaderboardCounts(token: string): Promise<LeaderboardCounts> {
+  const body = await request<{
+    until: string | null;
+    built_at: string | null;
+    clients: number;
+    running_since?: string | null;
+  }>("/admin/leaderboard", { headers: bearer(token) });
+  return { until: body.until, builtAt: body.built_at, clients: body.clients, runningSince: body.running_since ?? null };
+}
+
+/** Recount the leaderboard from scratch in the background. */
+export async function rebuildLeaderboard(token: string): Promise<void> {
+  await request<unknown>("/admin/leaderboard/rebuild", { method: "POST", headers: bearer(token) });
+}
+
 export async function getDuplicateClients(token: string): Promise<DuplicateClient[]> {
   const body = await request<{ clients: DuplicateClient[] }>("/admin/clients/duplicates", { headers: bearer(token) });
   return body.clients;
