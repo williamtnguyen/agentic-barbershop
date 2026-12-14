@@ -145,8 +145,20 @@
   --o3: #e07f98;
   --o4: #b23a5f;
 }
-/* Animated on the band itself, not on <html>, so only the band restyles each frame. */
-:root[data-palette="rotate"] .ombre {
+/* Animated on a layer of its own over the band. The colors are inherited, so animating them
+   on the band itself restyled everything inside it, the whole app, every frame, which made
+   phones stutter. On this layer a frame restyles one box. */
+:root[data-palette="rotate"] .ombre::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  /* The band's gradient, written out again: a var() holding it would carry the band's
+     colors, already worked out, rather than this layer's moving ones. */
+  background-image:
+    linear-gradient(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.14)),
+    linear-gradient(115deg, var(--o4), var(--o3) 38%, var(--o2) 72%, var(--o1));
   animation: ombre-cycle 24s ease-in-out infinite;
 }
 
@@ -174,6 +186,8 @@
 
 @utility ombre {
   /* A light scrim keeps white text readable on the palettes' lighter ends. */
+  position: relative;
+  isolation: isolate;
   background-image:
     linear-gradient(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.14)),
     linear-gradient(115deg, var(--o4), var(--o3) 38%, var(--o2) 72%, var(--o1));
@@ -276,7 +290,7 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
-  :root[data-palette="rotate"] .ombre {
+  :root[data-palette="rotate"] .ombre::before {
     animation: none;
   }
 }
