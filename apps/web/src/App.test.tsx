@@ -240,7 +240,7 @@ describe("Chat tab composer and new chat", () => {
     mockApi();
     window.history.replaceState(null, "", "/");
     const { unmount } = render(<App />);
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Book", "Chat", "Consultation"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Book", "Consultation", "Visits", "Chat"]);
     expect(screen.getByRole("tab", { name: "Book" })).toHaveAttribute("aria-selected", "true");
     unmount();
 
@@ -344,5 +344,57 @@ describe("Chat tab composer and new chat", () => {
     await type("When are you open?");
     await userEvent.click(await screen.findByRole("button", { name: "See open times" }));
     expect(screen.getByRole("tab", { name: "Book" })).toHaveAttribute("aria-selected", "true");
+  });
+});
+
+describe("Visits tab", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  it("books a past visit again on the Book tab, with its service and note", async () => {
+    localStorage.setItem(
+      "visits-session",
+      JSON.stringify({ token: "tok", phone: "(408) 555-0123", expiresAt: 9_999_999_999 }),
+    );
+    const services = [
+      { id: "SV_FULL", name: "Full Service", minutes: 80, price: "$40.00" },
+      { id: "SV_CLIPPER", name: "Clipper Cut", minutes: 55, price: "$30.00" },
+    ];
+    const visits = {
+      first_name: "Sam",
+      client_since: null,
+      visits_this_year: 1,
+      upcoming: [],
+      past: [
+        {
+          reference: "AB12CD",
+          service_id: "SV_CLIPPER",
+          service: "Clipper Cut",
+          date: "2026-11-12",
+          note: "low fade",
+          paid: null,
+        },
+      ],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const path = new URL(url, "http://test").pathname;
+        const body = path.endsWith("/services") ? services : path.endsWith("/visits") ? visits : [];
+        return new Response(JSON.stringify(body), { status: 200 });
+      }),
+    );
+    window.history.replaceState(null, "", "/visits");
+    render(<App />);
+    expect(screen.getByRole("tab", { name: "Visits" })).toHaveAttribute("aria-selected", "true");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Book this again" }));
+    expect(screen.getByRole("tab", { name: "Book" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Clipper Cut, like your Nov 12 visit")).toBeInTheDocument();
+    expect(await screen.findByRole("radio", { name: /Clipper Cut/ })).toHaveAttribute("aria-checked", "true");
+    // The note field shows once a time is picked; the banner says the note is filled in.
+    expect(screen.getByText("The cut details are in your note for the barber.")).toBeInTheDocument();
   });
 });

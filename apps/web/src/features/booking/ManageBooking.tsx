@@ -19,13 +19,24 @@ import { SlotPicker } from "./SlotPicker";
 
 type Step = "find" | "view" | "cancel" | "move" | "done";
 
-/** Change or cancel a booking with the phone number and booking reference. */
-export function ManageBooking({ onDone }: { onDone: () => void }) {
-  const [step, setStep] = useState<Step>("find");
-  const [phone, setPhone] = useState("");
+/**
+ * Change or cancel a booking with the phone number and booking reference. `found` skips the
+ * finding (Visits already knows both); `backLabel` names where the back link goes.
+ */
+export function ManageBooking({
+  onDone,
+  found = null,
+  backLabel = "Book an appointment",
+}: {
+  onDone: () => void;
+  found?: { phone: string; booking: ManagedBooking } | null;
+  backLabel?: string;
+}) {
+  const [step, setStep] = useState<Step>(found ? "view" : "find");
+  const [phone, setPhone] = useState(found?.phone ?? "");
   const [reference, setReference] = useState("");
   const [phoneTouched, setPhoneTouched] = useState(false);
-  const [booking, setBooking] = useState<ManagedBooking | null>(null);
+  const [booking, setBooking] = useState<ManagedBooking | null>(found?.booking ?? null);
   const [time, setTime] = useState<TimeSlot | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +73,7 @@ export function ManageBooking({ onDone }: { onDone: () => void }) {
       className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
     >
       <ArrowLeft className="size-4" aria-hidden />
-      Book an appointment
+      {backLabel}
     </button>
   );
 

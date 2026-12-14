@@ -1,11 +1,11 @@
-/** The app's pages are plain paths: / (Book), /chat, /consult and /admin. CloudFront serves
+/** The app's pages are plain paths: / (Book), /chat, /consult, /visits and /admin. CloudFront serves
  * the app for any path without a file extension (infra/lib/shop-stack.ts), and Vite does
  * the same locally. Links from before, like /#admin and /#chat, still open their page. */
 
-export type Tab = "book" | "chat" | "consult";
+export type Tab = "book" | "chat" | "consult" | "visits";
 export type Page = Tab | "admin";
 
-const PAGES: readonly Page[] = ["chat", "consult", "admin"];
+const PAGES: readonly Page[] = ["chat", "consult", "visits", "admin"];
 
 type Where = Pick<Location, "pathname" | "hash">;
 
@@ -20,10 +20,11 @@ export function pathOf(page: Page): string {
   return page === "book" ? "/" : `/${page}`;
 }
 
-/** Turn an old hash link into its path, keeping any query, without adding a history entry. */
+/** Turn an old hash link into its path, keeping any query, without adding a history entry.
+ * A Visits sign-in link (/visits#signin=…) is left for the Visits tab to read. */
 export function tidyUrl() {
   const { hash, search } = window.location;
-  if (!hash) return;
+  if (!hash || hash.startsWith("#signin=")) return;
   window.history.replaceState(null, "", pathOf(pageOf()) + search);
 }
 

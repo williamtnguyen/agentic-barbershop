@@ -92,12 +92,19 @@ function SoonestOpening({
   );
 }
 
-/** A style picked in the consult: shown at the top, its spec goes into the barber's note. */
+/**
+ * A style picked in the consult, or a past visit booked again: shown at the top, its spec
+ * goes into the barber's note.
+ */
 export interface ChosenStyle {
   style: string;
   note: string;
   /** Changes with every pick, so picking the same style again still refills the note. */
   id: number;
+  /** Picks this service too (booking a past visit again). */
+  serviceId?: string | null;
+  /** The banner's label; "Your style" when not set. */
+  heading?: string;
 }
 
 export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
@@ -161,6 +168,14 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
     setForm((f) => ({ ...f, note: chosen.note }));
     setStyle(chosen.style);
   }, [chosen]);
+
+  // Booking a past visit again picks its service, once the services are in.
+  useEffect(() => {
+    const again = chosen?.serviceId && services?.find((s) => s.id === chosen.serviceId);
+    if (!again) return;
+    setService(again);
+    setTime(null);
+  }, [chosen, services]);
 
   const showDetails = () => detailsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
   useEffect(() => {
@@ -338,9 +353,13 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
         <div className="rise-in flex items-start gap-3 rounded-[20px] border px-4 py-3">
           <Scissors className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
           <div className="min-w-0">
-            <p className="font-mono text-[10.5px] tracking-[0.08em] text-muted-foreground uppercase">Your style</p>
+            <p className="font-mono text-[10.5px] tracking-[0.08em] text-muted-foreground uppercase">
+              {chosen?.heading ?? "Your style"}
+            </p>
             <p className="mt-0.5 text-sm">{style}</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">The cut details are in your note for the barber.</p>
+            {form.note && (
+              <p className="mt-0.5 text-xs text-muted-foreground">The cut details are in your note for the barber.</p>
+            )}
           </div>
         </div>
       )}

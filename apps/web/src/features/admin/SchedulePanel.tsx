@@ -9,6 +9,7 @@ import { ApiError, getSchedule, type BookingPayment, type ScheduleDay, type Sche
 import { formatDay, messageOf, Notice } from "@/features/booking/shared";
 
 import { PaymentControl } from "./PaymentControl";
+import { VisitsLinkButton } from "./VisitsLinkButton";
 
 function today() {
   const now = new Date();
@@ -42,7 +43,17 @@ interface Payments {
   onChange: (bookingId: string, payment: BookingPayment | null) => void;
 }
 
-function Row({ booking, payments }: { booking: ScheduledBooking; payments: Payments | null }) {
+function Row({
+  booking,
+  payments,
+  token,
+  onSignedOut,
+}: {
+  booking: ScheduledBooking;
+  payments: Payments | null;
+  token: string;
+  onSignedOut: () => void;
+}) {
   return (
     <li className="grid grid-cols-[5.5rem_1fr] gap-3 py-3">
       <div className="text-sm leading-tight font-medium tabular-nums">
@@ -67,6 +78,7 @@ function Row({ booking, payments }: { booking: ScheduledBooking; payments: Payme
             {displayPhone(booking.phone)}
           </a>
         )}
+        {booking.phone && <VisitsLinkButton token={token} phone={booking.phone} onSignedOut={onSignedOut} />}
         {booking.note && (
           <p className="flex items-start gap-1.5 text-sm">
             <StickyNote className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
@@ -277,7 +289,13 @@ export function SchedulePanel({ token, onSignedOut }: { token: string; onSignedO
             ))}
           </div>
         ) : view === "day" ? (
-          <DayList bookings={days[0]?.bookings ?? []} quiet={!!error} payments={payments} />
+          <DayList
+            bookings={days[0]?.bookings ?? []}
+            quiet={!!error}
+            payments={payments}
+            token={token}
+            onSignedOut={onSignedOut}
+          />
         ) : view === "week" ? (
           <WeekList days={days} onOpen={open} tracked={tracked} />
         ) : (
@@ -292,10 +310,14 @@ function DayList({
   bookings,
   quiet,
   payments,
+  token,
+  onSignedOut,
 }: {
   bookings: ScheduledBooking[];
   quiet: boolean;
   payments: Payments | null;
+  token: string;
+  onSignedOut: () => void;
 }) {
   if (bookings.length === 0) {
     return quiet ? null : <p className="py-10 text-center text-sm text-muted-foreground">No bookings this day.</p>;
@@ -309,7 +331,7 @@ function DayList({
       </p>
       <ol className="divide-y">
         {bookings.map((b) => (
-          <Row key={b.reference} booking={b} payments={payments} />
+          <Row key={b.reference} booking={b} payments={payments} token={token} onSignedOut={onSignedOut} />
         ))}
       </ol>
     </>

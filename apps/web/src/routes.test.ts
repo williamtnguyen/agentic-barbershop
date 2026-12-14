@@ -11,6 +11,7 @@ describe("routes", () => {
     expect(pageOf(at("/"))).toBe("book");
     expect(pageOf(at("/chat"))).toBe("chat");
     expect(pageOf(at("/consult/"))).toBe("consult");
+    expect(pageOf(at("/visits"))).toBe("visits");
     expect(pageOf(at("/admin"))).toBe("admin");
     expect(pageOf(at("/nope"))).toBe("book");
   });
@@ -27,6 +28,12 @@ describe("routes", () => {
     expect(window.location.pathname).toBe("/admin");
     expect(window.location.search).toBe("?ref=ig");
     expect(window.location.hash).toBe("");
+  });
+
+  it("leaves a Visits sign-in link for the Visits tab to read", () => {
+    window.history.replaceState(null, "", "/visits#signin=abc");
+    tidyUrl();
+    expect(window.location.hash).toBe("#signin=abc");
   });
 
   it("writes Book as the bare site", () => {
