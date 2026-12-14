@@ -312,6 +312,31 @@ describe("ConsultPanel", () => {
       expect(screen.getByRole("button", { name: "Straight" })).toHaveAttribute("aria-pressed", "true");
     });
 
+    it("starts each step at its top, going forward or back", async () => {
+      const user = userEvent.setup();
+      const { container } = render(
+        <div style={{ overflowY: "auto" }}>
+          <ConsultPanel />
+        </div>,
+      );
+      const scroller = container.firstChild as HTMLDivElement;
+      Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 2000 });
+      Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 600 });
+      const scrollTo = vi.fn();
+      scroller.scrollTo = scrollTo as unknown as typeof scroller.scrollTo;
+      await user.click(screen.getByRole("button", { name: "Start camera" }));
+      await act(async () => captured(CAPTURE));
+      await screen.findByRole("heading", { name: "oval" });
+      expect(scrollTo).toHaveBeenLastCalledWith({ top: 0 }); // onto Your face
+
+      scrollTo.mockClear();
+      await user.click(screen.getByRole("button", { name: "See styles for you" }));
+      expect(scrollTo).toHaveBeenCalledWith({ top: 0 });
+      scrollTo.mockClear();
+      await user.click(stepButton("Your face")!);
+      expect(scrollTo).toHaveBeenCalledWith({ top: 0 });
+    });
+
     it("goes back a step with the browser's back button", async () => {
       const user = await scanned();
       await user.click(screen.getByRole("button", { name: "See styles for you" }));
