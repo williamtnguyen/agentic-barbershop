@@ -43,10 +43,10 @@ export interface FrameState {
 
 /**
  * The shortest a scan takes, counted from the start of the client's current steady
- * stretch. The face is usually measured within a second; the rest of the time adds
- * hairline samples and lets the progress bar fill at a pace that reads as a real scan.
+ * stretch. The face is usually measured within a second; the rest is a short beat so the
+ * progress bar reads as a scan (the result shows the photo, so it needn't be long).
  */
-export const MIN_SCAN_MS = 3000;
+export const MIN_SCAN_MS = 1500;
 
 export interface ScanOptions {
   minScanMs?: number;

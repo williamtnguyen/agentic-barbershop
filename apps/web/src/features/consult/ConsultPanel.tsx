@@ -432,7 +432,9 @@ export function ConsultPanel({
 
       <div
         className={cn(
-          "relative mx-auto aspect-[3/4] w-full max-w-sm overflow-hidden rounded-2xl bg-black",
+          // Square: the whole width of the camera, without the room above the head a tall
+          // frame shows. The result's picture (scanArt.ts) shows the same square.
+          "relative mx-auto aspect-square w-full max-w-sm overflow-hidden rounded-2xl bg-black",
           !showCamera && "hidden",
         )}
       >
