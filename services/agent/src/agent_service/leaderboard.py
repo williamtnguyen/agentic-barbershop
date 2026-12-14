@@ -16,7 +16,8 @@ phone number. Reading all of that from Square on every visit would be slow, so i
 The same counts give the shop's own numbers (`shop_pulse`): cuts since the first visit and
 cuts each week, saved as a count per day with no names, so hidden clients count too.
 
-Each count is kept in memory for an hour. Who's hidden is read fresh every time.
+Each count is kept in memory for an hour, or a minute while the shop's numbers wait on a
+saved file that has them. Who's hidden is read fresh every time.
 """
 
 import threading
@@ -40,6 +41,9 @@ READABLE = (1, 2)
 LIVE_MONTHS = 2  # whole months before this one that are still read live
 NO_HISTORY = timedelta(days=3 * 365)  # how far back to go if Square doesn't say when it opened
 KEPT_FOR = timedelta(hours=1)
+# Kept only this long while the saved counts have no cuts per day yet (before the first run,
+# or while a recount rebuilds an older file), so Shop stats shows soon after they're saved.
+KEPT_WAITING = timedelta(minutes=1)
 SHOWN = 10
 WEEKS = 52  # weeks of cuts in the shop's numbers, this one included
 
@@ -339,11 +343,13 @@ _lock = threading.Lock()
 
 
 def _counted(backend: BookingBackend, store: Store, at: datetime) -> Counted:
-    """The counts, counted at most once an hour."""
+    """The counts, counted at most once an hour (once a minute while waiting for the
+    shop's numbers)."""
     key = (id(backend), id(store))
     with _lock:
         held = _kept.get(key)
-        if held and timedelta(0) <= at - held[0] < KEPT_FOR:
+        kept_for = KEPT_FOR if held and held[1].days is not None else KEPT_WAITING
+        if held and timedelta(0) <= at - held[0] < kept_for:
             return held[1]
     counted = _count(backend, store, at)
     with _lock:
