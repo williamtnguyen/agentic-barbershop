@@ -152,6 +152,15 @@ export function settled(video: HTMLVideoElement): Promise<void> {
   });
 }
 
+/** The nearest ancestor that scrolls (the tab's panel), or the page. */
+function scrollerOf(el: HTMLElement | null): Element | null {
+  for (let node = el?.parentElement; node; node = node.parentElement) {
+    const { overflowY } = getComputedStyle(node);
+    if ((overflowY === "auto" || overflowY === "scroll") && node.scrollHeight > node.clientHeight) return node;
+  }
+  return document.scrollingElement;
+}
+
 export function ConsultPanel({
   remembered = null,
   onResult = () => {},
@@ -224,13 +233,16 @@ export function ConsultPanel({
   const viewNow = useRef(view);
   viewNow.current = view;
 
-  // A new step takes focus, so a screen reader announces it and the page shows its top.
+  // A new step, forward or back, starts at its top rather than where the last one was
+  // scrolled to, and takes focus so a screen reader announces it.
+  const root = useRef<HTMLDivElement>(null);
   const viewTop = useRef<HTMLElement>(null);
   const shown = useRef(view);
   useEffect(() => {
     if (shown.current === view) return;
     shown.current = view;
-    viewTop.current?.focus();
+    scrollerOf(root.current)?.scrollTo?.({ top: 0 });
+    viewTop.current?.focus({ preventScroll: true });
   }, [view]);
 
   /** Move to a step, back or forward, keeping the browser history in step with it. */
@@ -409,7 +421,7 @@ export function ConsultPanel({
   const settledStep = step === "intro" || step === "result" || step === "error";
 
   return (
-    <div className="space-y-5 px-4 py-5">
+    <div ref={root} className="space-y-5 px-4 py-5">
       <ConsultSteps view={view} reached={reached} locked={!settledStep} onGo={go} />
 
       {(step === "intro" || (step === "result" && view === "scan")) && (
