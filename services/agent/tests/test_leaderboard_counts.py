@@ -253,6 +253,23 @@ def test_an_older_file_keeps_the_boards_up_while_it_is_rebuilt(shop):
     assert shop_pulse(shop, store, on(2026, 11, 18)).total == 7
 
 
+def test_the_shop_numbers_show_a_minute_after_a_recount_not_an_hour(shop):
+    store = Saved()
+    freeze(shop, store, on(2026, 11, 18))
+    rebuilt = store.load()  # what the recount will save
+    old = {k: v for k, v in rebuilt.items() if k != "days"} | {"version": 1}
+    store.save(old)
+    leaderboard.forget()
+    noon = at(2026, 11, 18)
+    assert shop_pulse(shop, store, lambda: noon) is None  # counted, and kept a minute
+    store.save(rebuilt)  # the recount, in the job's own Lambda: the API's memory is untouched
+    assert shop_pulse(shop, store, lambda: noon + timedelta(seconds=30)) is None
+    assert shop_pulse(shop, store, lambda: noon + timedelta(minutes=2)).total == 7
+    # Once it has them, they're kept the usual hour.
+    store.save(old)
+    assert shop_pulse(shop, store, lambda: noon + timedelta(minutes=30)).total == 7
+
+
 def test_the_board_shows_the_shop_numbers_hidden_clients_included(shop, clock):
     store = Saved()
     freeze(shop, store, clock)
