@@ -96,6 +96,7 @@ export function privacyPage(env: Record<string, string | undefined>) {
   <li><strong>Style consultation:</strong> face measurements are worked out on your own device from the camera; the video never leaves it. At the end, one photo is sent to an AI model to read your hair type and length. We don't store or log that photo.</li>
   <li><strong>Payments:</strong> handled by Square. We never see your full card number.</li>
   <li><strong>Visits:</strong> signing in to see your visits keeps a sign-in on your device for 30 days, until you sign out. Your visits are read from Square each time; we don't keep a copy.</li>
+  <li><strong>Leaderboard:</strong> the Visits page ranks our clients by visits, how long they've been coming and their streak, showing first name and last initial. To be left off, sign in to Visits and turn off "Show me on the leaderboard", or ask us.</li>
 </ul>
 
 <h2>How we use it</h2>

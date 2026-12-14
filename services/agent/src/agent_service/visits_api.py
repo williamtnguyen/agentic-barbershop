@@ -9,8 +9,20 @@ from pydantic import BaseModel, Field, field_validator
 
 from agent_service.booking import service_for
 from agent_service.booking_api import SQUARE_DOWN, Backend, Human, Now, Unpaid, VerificationKey
+from agent_service.leaderboard import (
+    BOARDS,
+    SHOWN,
+    Board,
+    client_stats,
+    counts,
+    display_name,
+    ranked,
+    sort_key,
+    value_label,
+)
 from agent_service.payments import payments_for
 from agent_service.square.client import SquareError, normalize_phone
+from agent_service.square.profiles import main_profile
 from agent_service.visits import SESSION_TTL, History, history, issue_session, session_phone
 
 logger = logging.getLogger(__name__)
@@ -149,4 +161,115 @@ def your_visits(
         return _visits(backend, history(backend, phone, now), now, unpaid)
     except SquareError as error:
         logger.exception("reading visits failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error
+
+
+# --- Leaderboard --------------------------------------------------------------------
+
+
+class LeaderboardEntry(BaseModel):
+    rank: int
+    name: str  # first name and last initial
+    value: str  # "31 visits", "since Mar 2024", "8 months"
+    you: bool = False
+
+
+class LeaderboardBoard(BaseModel):
+    board: Board
+    entries: list[LeaderboardEntry]
+    # The signed-in client's place, on the board or (if they've hidden) where they'd be.
+    your_rank: int | None = None
+    your_value: str | None = None
+
+
+class Leaderboard(BaseModel):
+    boards: list[LeaderboardBoard]
+    signed_in: bool
+    # Signed in: whether they're shown (they've visits and haven't hidden), and as what.
+    on_board: bool = False
+    shown_as: str | None = None
+
+
+class LeaderboardChoice(BaseModel):
+    on: bool
+
+
+def _phone_of(customer) -> str | None:
+    try:
+        return normalize_phone(customer.phone_number) if customer.phone_number else None
+    except ValueError:
+        return None
+
+
+def _leaderboard(backend: Backend, now: Now, phone: str | None) -> Leaderboard:
+    stats = client_stats(backend, now)
+    hidden = {p for c in backend.hidden_from_leaderboard() if (p := _phone_of(c))}
+    shown = [p for p in stats if p not in hidden]
+    you = stats.get(phone) if phone else None
+    boards = []
+    for board in BOARDS:
+        rows = ranked([(p, stats[p]) for p in shown], board)
+        entry = LeaderboardBoard(
+            board=board,
+            entries=[
+                LeaderboardEntry(
+                    rank=rank, name=s.name, value=value_label(s, board), you=p == phone
+                )
+                for rank, p, s in rows[:SHOWN]
+            ],
+        )
+        if you and counts(you, board):
+            mine = next((rank for rank, p, _ in rows if p == phone), None)
+            better = sum(1 for _, _, s in rows if sort_key(s, board) > sort_key(you, board))
+            entry.your_rank = mine or better + 1
+            entry.your_value = value_label(you, board)
+        boards.append(entry)
+    shown_as = None
+    if you:
+        shown_as = you.name
+    elif phone:
+        main = main_profile(backend, backend.find_customers_by_phone(phone))
+        shown_as = display_name(main) if main else None
+    return Leaderboard(
+        boards=boards,
+        signed_in=phone is not None,
+        on_board=you is not None and phone not in hidden,
+        shown_as=shown_as,
+    )
+
+
+@router.get("/leaderboard")
+def leaderboard(
+    backend: Backend,
+    key: VerificationKey,
+    now: Now,
+    session: Annotated[str | None, Header(alias=SESSION_HEADER)] = None,
+) -> Leaderboard:
+    """The shop leaderboard, open to all; signed in, it adds the client's own spot."""
+    phone = session_phone(key, session, now())
+    try:
+        return _leaderboard(backend, now, phone)
+    except SquareError as error:
+        logger.exception("reading the leaderboard failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error
+
+
+@router.put("/leaderboard")
+def choose_leaderboard(
+    body: LeaderboardChoice,
+    backend: Backend,
+    key: VerificationKey,
+    now: Now,
+    session: Annotated[str | None, Header(alias=SESSION_HEADER)] = None,
+) -> Leaderboard:
+    """Show or hide the client on the leaderboard, on every profile with their number."""
+    phone = session_phone(key, session, now())
+    if phone is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, SIGNED_OUT)
+    try:
+        for profile in backend.find_customers_by_phone(phone):
+            backend.set_hidden_from_leaderboard(profile.id, not body.on)
+        return _leaderboard(backend, now, phone)
+    except SquareError as error:
+        logger.exception("changing the leaderboard choice failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error

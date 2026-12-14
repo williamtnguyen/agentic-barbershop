@@ -450,6 +450,73 @@ export async function getVisits(token: string): Promise<Visits> {
   return toVisits(await request<VisitsBody>("/visits", { headers: { "X-Visits-Session": token } }));
 }
 
+export type LeaderboardId = "visits" | "tenure" | "streak";
+
+export interface LeaderboardEntry {
+  rank: number;
+  name: string;
+  value: string;
+  you: boolean;
+}
+
+export interface LeaderboardBoard {
+  board: LeaderboardId;
+  entries: LeaderboardEntry[];
+  /** Signed in: their place, on the board or (if they haven't joined) where they'd be. */
+  yourRank: number | null;
+  yourValue: string | null;
+}
+
+export interface Leaderboard {
+  boards: LeaderboardBoard[];
+  signedIn: boolean;
+  onBoard: boolean;
+  /** The name the board shows them as: "Marcus T.". */
+  shownAs: string | null;
+}
+
+interface LeaderboardBody {
+  boards: {
+    board: LeaderboardId;
+    entries: LeaderboardEntry[];
+    your_rank: number | null;
+    your_value: string | null;
+  }[];
+  signed_in: boolean;
+  on_board: boolean;
+  shown_as: string | null;
+}
+
+function toLeaderboard(body: LeaderboardBody): Leaderboard {
+  return {
+    boards: body.boards.map((b) => ({
+      board: b.board,
+      entries: b.entries,
+      yourRank: b.your_rank,
+      yourValue: b.your_value,
+    })),
+    signedIn: body.signed_in,
+    onBoard: body.on_board,
+    shownAs: body.shown_as,
+  };
+}
+
+/** The shop leaderboard; with a Visits sign-in it adds the client's own spot. */
+export async function getLeaderboard(token: string | null): Promise<Leaderboard> {
+  const headers: Record<string, string> = token ? { "X-Visits-Session": token } : {};
+  return toLeaderboard(await request<LeaderboardBody>("/visits/leaderboard", { headers }));
+}
+
+/** Join or leave the leaderboard. */
+export async function chooseLeaderboard(token: string, on: boolean): Promise<Leaderboard> {
+  const body = await request<LeaderboardBody>("/visits/leaderboard", {
+    method: "PUT",
+    headers: { "content-type": "application/json", "X-Visits-Session": token },
+    body: JSON.stringify({ on }),
+  });
+  return toLeaderboard(body);
+}
+
 // --- Admin (owner) --------------------------------------------------------------
 
 export interface AdminSession {

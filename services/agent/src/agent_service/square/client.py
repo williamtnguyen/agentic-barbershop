@@ -26,11 +26,18 @@ MAX_SEARCH_WINDOW = timedelta(days=31)
 SMS_CONSENT_KEY = "sms_consent"
 # The day a client is waiting on for an opening (YYYY-MM-DD), searchable by value.
 WAITLIST_KEY = "waitlist_day"
+# "hidden" when the client asked not to be on the site's leaderboard, searchable by value.
+LEADERBOARD_KEY = "leaderboard"
+LEADERBOARD_HIDDEN = "hidden"
 _FIELDS = {
     SMS_CONSENT_KEY: ("Text consent", "When and where the client agreed to appointment texts."),
     WAITLIST_KEY: (
         "Waitlist day",
         "The day the client asked to be texted about if a spot opens (YYYY-MM-DD).",
+    ),
+    LEADERBOARD_KEY: (
+        "Leaderboard",
+        "hidden: the client asked to be left off the site's leaderboard.",
     ),
 }
 _WEEKDAYS = {"MON": 0, "TUE": 1, "WED": 2, "THU": 3, "FRI": 4, "SAT": 5, "SUN": 6}
@@ -566,12 +573,8 @@ class SquareGateway:
         """Put the client on the waitlist for `day`, or take them off (None)."""
         if day is not None:
             self._set_field(customer_id, WAITLIST_KEY, day.isoformat())
-            return
-        try:
-            self._client.customers.custom_attributes.delete(customer_id, WAITLIST_KEY)
-        except ApiError as error:
-            if error.status_code != 404:  # not on it: nothing to take off
-                raise _square_error(error) from error
+        else:
+            self._clear_field(customer_id, WAITLIST_KEY)
 
     def waitlist_day(self, customer_id: str) -> date | None:
         value = self._get_field(customer_id, WAITLIST_KEY)
@@ -582,12 +585,31 @@ class SquareGateway:
 
     def customers_waiting_on(self, day: date) -> list[Customer]:
         """Clients on the waitlist for `day` (Square searches profiles by the field's value)."""
+        return self._customers_with(WAITLIST_KEY, day.isoformat())
+
+    def set_hidden_from_leaderboard(self, customer_id: str, hidden: bool) -> None:
+        if hidden:
+            self._set_field(customer_id, LEADERBOARD_KEY, LEADERBOARD_HIDDEN)
+        else:
+            self._clear_field(customer_id, LEADERBOARD_KEY)
+
+    def hidden_from_leaderboard(self) -> list[Customer]:
+        """Profiles whose client asked to be left off the leaderboard."""
+        return self._customers_with(LEADERBOARD_KEY, LEADERBOARD_HIDDEN)
+
+    def _clear_field(self, customer_id: str, key: str) -> None:
+        try:
+            self._client.customers.custom_attributes.delete(customer_id, key)
+        except ApiError as error:
+            if error.status_code != 404:  # not set: nothing to clear
+                raise _square_error(error) from error
+
+    def _customers_with(self, key: str, value: str) -> list[Customer]:
+        """Profiles whose custom field `key` is exactly `value`."""
         query = {
             "filter": {
                 "custom_attribute": {
-                    "filters": [
-                        {"key": WAITLIST_KEY, "filter": {"text": {"exact": day.isoformat()}}}
-                    ]
+                    "filters": [{"key": key, "filter": {"text": {"exact": value}}}]
                 }
             }
         }
@@ -603,7 +625,7 @@ class SquareGateway:
                 if not cursor:
                     return found
         except ApiError as error:
-            if error.status_code == 404:  # the field doesn't exist yet: nobody's waiting
+            if error.status_code == 404:  # the field doesn't exist yet: nobody has it
                 return []
             raise _square_error(error) from error
 

@@ -20,6 +20,7 @@ import {
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
+import { LeaderboardView } from "./LeaderboardView";
 import { loadVisitsSession, saveVisitsSession, takeLinkSession } from "./session";
 
 function monthYear(day: string) {
@@ -125,22 +126,102 @@ function PaidTag({ paid }: { paid: boolean | null }) {
   );
 }
 
+type Sub = "mine" | "board";
+const SUBS: { id: Sub; label: string }[] = [
+  { id: "board", label: "Leaderboard" },
+  { id: "mine", label: "Your visits" },
+];
+
 /**
- * The Visits tab: sign in with phone number and a booking reference (kept on this device for
- * 30 days), then the client's next appointments and past year of cuts, read from Square.
+ * The Visits tab, in two parts: the Leaderboard, which it opens on, and Your visits (sign in
+ * with phone number and a booking reference or a link from the shop, kept on this device for
+ * 30 days). Opening a sign-in link goes straight to Your visits.
  */
 export function VisitsPanel({ onBook, onBookAgain }: { onBook: () => void; onBookAgain: (visit: PastVisit) => void }) {
-  const [session, setSession] = useState<VisitsSession | null>(() => takeLinkSession() ?? loadVisitsSession());
-  const [visits, setVisits] = useState<Visits | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [managing, setManaging] = useState<UpcomingVisit | null>(null);
+  const [opened] = useState(() => {
+    const link = takeLinkSession();
+    return { session: link ?? loadVisitsSession(), fromLink: link !== null };
+  });
+  const [session, setSession] = useState<VisitsSession | null>(opened.session);
+  const [sub, setSub] = useState<Sub>(opened.fromLink ? "mine" : "board");
+  const [managing, setManaging] = useState(false);
 
+  const signIn = useCallback((next: VisitsSession) => {
+    saveVisitsSession(next);
+    setSession(next);
+  }, []);
   const signOut = useCallback(() => {
     saveVisitsSession(null);
     setSession(null);
+  }, []);
+
+  return (
+    <div>
+      {!managing && (
+        <div role="tablist" aria-label="Visits" className="mx-4 mt-4 grid grid-cols-2 rounded-full bg-muted p-[3px]">
+          {SUBS.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              role="tab"
+              aria-selected={sub === s.id}
+              onClick={() => setSub(s.id)}
+              className={cn(
+                "h-9 rounded-full text-sm transition-colors pointer-coarse:h-11",
+                sub === s.id ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {sub === "board" ? (
+        <div className="px-4 py-5">
+          <LeaderboardView session={session} onSignIn={() => setSub("mine")} onSignedOut={signOut} />
+        </div>
+      ) : (
+        <YourVisits
+          session={session}
+          onSignedIn={signIn}
+          onSignOut={signOut}
+          onManaging={setManaging}
+          onBook={onBook}
+          onBookAgain={onBookAgain}
+        />
+      )}
+    </div>
+  );
+}
+
+function YourVisits({
+  session,
+  onSignedIn,
+  onSignOut,
+  onManaging,
+  onBook,
+  onBookAgain,
+}: {
+  session: VisitsSession | null;
+  onSignedIn: (session: VisitsSession) => void;
+  onSignOut: () => void;
+  onManaging: (managing: boolean) => void;
+  onBook: () => void;
+  onBookAgain: (visit: PastVisit) => void;
+}) {
+  const [visits, setVisits] = useState<Visits | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [managing, setManagingVisit] = useState<UpcomingVisit | null>(null);
+  const setManaging = (visit: UpcomingVisit | null) => {
+    setManagingVisit(visit);
+    onManaging(visit !== null);
+  };
+
+  const signOut = useCallback(() => {
+    onSignOut();
     setVisits(null);
     setError(null);
-  }, []);
+  }, [onSignOut]);
 
   const load = useCallback(
     (token: string) => {
@@ -163,8 +244,7 @@ export function VisitsPanel({ onBook, onBookAgain }: { onBook: () => void; onBoo
     return (
       <SignIn
         onSignedIn={(next, found) => {
-          saveVisitsSession(next);
-          setSession(next);
+          onSignedIn(next);
           setVisits(found);
         }}
       />

@@ -75,6 +75,7 @@ class FakeSquareGateway:
         self.other_profiles: list[Customer] = []
         self.consents: dict[str, str] = {}  # customer ID -> when and where they agreed to texts
         self.waitlist: dict[str, date] = {}  # customer ID -> the day they're waiting on
+        self.hidden: set[str] = set()  # customer IDs that asked to be left off the leaderboard
         self.payments: list[Payment] = []
 
     # --- services and availability -----------------------------------------
@@ -267,6 +268,15 @@ class FakeSquareGateway:
     def customers_waiting_on(self, day: date) -> list[Customer]:
         by_id = {c.id: c for c in self.list_customers()}
         return [by_id[cid] for cid, d in self.waitlist.items() if d == day and cid in by_id]
+
+    def set_hidden_from_leaderboard(self, customer_id: str, hidden: bool) -> None:
+        if hidden:
+            self.hidden.add(customer_id)
+        else:
+            self.hidden.discard(customer_id)
+
+    def hidden_from_leaderboard(self) -> list[Customer]:
+        return [c for c in self.list_customers() if c.id in self.hidden]
 
     def open_weekdays(self) -> set[int]:
         return {weekday for weekday, periods in self.hours.items() if periods}
