@@ -53,6 +53,7 @@ const NEEDS_HUMAN = new Set([
   "/bookings",
   "/bookings/code",
   "/waitlist",
+  "/visits/session",
 ]);
 
 /** `headers` plus the bot check's pass, for a post to a protected path. */
@@ -355,6 +356,100 @@ export function rescheduleBooking(phone: string, reference: string, start: strin
   return manage("/bookings/reschedule", { phone, reference, start });
 }
 
+// --- Visits (signed in with phone number + a booking reference) ------------------
+
+export interface UpcomingVisit {
+  reference: string;
+  serviceId: string | null;
+  service: string;
+  /** Shop-local, YYYY-MM-DDTHH:MM. */
+  start: string;
+  when: string;
+}
+
+export interface PastVisit {
+  reference: string;
+  serviceId: string | null;
+  service: string;
+  date: string;
+  note: string | null;
+  /** Null when it isn't known (before payments were tracked, or Square can't say). */
+  paid: boolean | null;
+}
+
+export interface Visits {
+  firstName: string | null;
+  clientSince: string | null;
+  visitsThisYear: number;
+  upcoming: UpcomingVisit[];
+  past: PastVisit[];
+}
+
+/** A Visits sign-in, kept on the device: the token, and the number it's for. */
+export interface VisitsSession {
+  token: string;
+  phone: string;
+  expiresAt: number;
+}
+
+interface VisitsBody {
+  first_name: string | null;
+  client_since: string | null;
+  visits_this_year: number;
+  upcoming: { reference: string; service_id: string | null; service: string; start: string; when: string }[];
+  past: {
+    reference: string;
+    service_id: string | null;
+    service: string;
+    date: string;
+    note: string | null;
+    paid: boolean | null;
+  }[];
+}
+
+function toVisits(body: VisitsBody): Visits {
+  return {
+    firstName: body.first_name,
+    clientSince: body.client_since,
+    visitsThisYear: body.visits_this_year,
+    upcoming: body.upcoming.map((v) => ({
+      reference: v.reference,
+      serviceId: v.service_id,
+      service: v.service,
+      start: v.start,
+      when: v.when,
+    })),
+    past: body.past.map((v) => ({
+      reference: v.reference,
+      serviceId: v.service_id,
+      service: v.service,
+      date: v.date,
+      note: v.note,
+      paid: v.paid,
+    })),
+  };
+}
+
+export async function signInToVisits(
+  phone: string,
+  reference: string,
+): Promise<{ session: VisitsSession; visits: Visits }> {
+  const body = await request<{ token: string; expires_in: number; visits: VisitsBody }>("/visits/session", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ phone, reference }),
+  });
+  return {
+    session: { token: body.token, phone, expiresAt: Date.now() / 1000 + body.expires_in },
+    visits: toVisits(body.visits),
+  };
+}
+
+/** The signed-in client's visits. A 401 means the sign-in ended (status kept on the error). */
+export async function getVisits(token: string): Promise<Visits> {
+  return toVisits(await request<VisitsBody>("/visits", { headers: { "X-Visits-Session": token } }));
+}
+
 // --- Admin (owner) --------------------------------------------------------------
 
 export interface AdminSession {
@@ -431,6 +526,16 @@ export interface ClientProfile {
 export interface DuplicateClient {
   phone: string;
   profiles: ClientProfile[];
+}
+
+/** A sign-in link's token for a client's Visits, for the owner to send them. */
+export async function makeVisitsLink(token: string, phone: string): Promise<string> {
+  const body = await request<{ token: string }>("/admin/visits-link", {
+    method: "POST",
+    headers: { "content-type": "application/json", ...bearer(token) },
+    body: JSON.stringify({ phone }),
+  });
+  return `${window.location.origin}/visits#signin=${encodeURIComponent(body.token)}`;
 }
 
 export async function getDuplicateClients(token: string): Promise<DuplicateClient[]> {

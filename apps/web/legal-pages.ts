@@ -95,6 +95,7 @@ export function privacyPage(env: Record<string, string | undefined>) {
   <li><strong>Chat messages:</strong> what you write to the chat, used to answer you. We don't save chat transcripts.</li>
   <li><strong>Style consultation:</strong> face measurements are worked out on your own device from the camera; the video never leaves it. At the end, one photo is sent to an AI model to read your hair type and length. We don't store or log that photo.</li>
   <li><strong>Payments:</strong> handled by Square. We never see your full card number.</li>
+  <li><strong>Visits:</strong> signing in to see your visits keeps a sign-in on your device for 30 days, until you sign out. Your visits are read from Square each time; we don't keep a copy.</li>
 </ul>
 
 <h2>How we use it</h2>

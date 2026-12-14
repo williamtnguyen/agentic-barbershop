@@ -15,8 +15,9 @@ import { type ConsultResult, ConsultPanel } from "@/features/consult/ConsultPane
 import { preloadFaceTracking } from "@/features/consult/faceTracking";
 import type { StylePick } from "@/features/consult/StylePicks";
 import { useChat } from "@/features/chat/useChat";
+import { VisitsPanel } from "@/features/visits/VisitsPanel";
 import { ShopCard } from "@/features/shop/ShopCard";
-import { getSuggestions } from "@/lib/api";
+import { getSuggestions, type PastVisit } from "@/lib/api";
 import { pageOf, showTab, type Tab } from "@/routes";
 
 function initialTab(): Tab {
@@ -51,6 +52,19 @@ export function App() {
 
   function bookStyle(pick: StylePick) {
     setChosen({ ...pick, id: Date.now() });
+    changeTab("book");
+  }
+
+  function bookAgain(visit: PastVisit) {
+    const [y, m, d] = visit.date.split("-").map(Number);
+    const day = new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    setChosen({
+      style: `${visit.service}, like your ${day} visit`,
+      note: visit.note ?? "",
+      id: Date.now(),
+      serviceId: visit.serviceId,
+      heading: "Booking again",
+    });
     changeTab("book");
   }
 
@@ -92,11 +106,12 @@ export function App() {
               <TabsList>
                 <TabIndicator active={tab} />
                 <TabsTrigger value="book">Book</TabsTrigger>
-                <TabsTrigger value="chat">Chat</TabsTrigger>
                 {/* Start loading face tracking as soon as the client reaches for the tab. */}
                 <TabsTrigger value="consult" onPointerDown={preloadFaceTracking} onFocus={preloadFaceTracking}>
                   Consultation
                 </TabsTrigger>
+                <TabsTrigger value="visits">Visits</TabsTrigger>
+                <TabsTrigger value="chat">Chat</TabsTrigger>
               </TabsList>
             }
           >
@@ -113,6 +128,10 @@ export function App() {
             {/* Not kept mounted: leaving the tab unmounts it, which turns the camera off. */}
             <TabsContent value="consult" className="min-h-0 overflow-y-auto overscroll-contain">
               <ConsultPanel remembered={consult} onResult={setConsult} onBook={bookStyle} />
+            </TabsContent>
+            {/* Not kept mounted: opening the tab reads the visits from Square again. */}
+            <TabsContent value="visits" className="min-h-0 overflow-y-auto overscroll-contain">
+              <VisitsPanel onBook={() => changeTab("book")} onBookAgain={bookAgain} />
             </TabsContent>
           </PullSheet>
         </Tabs>

@@ -128,6 +128,11 @@ Each line is roughly one small PR.
 - [ ] Rebooking nudges; texts for moves made in the Square app
 - [ ] Running-late check-ins: confirm timing with the barber mid-cut, warn the next client
 
+**Visits**
+- [x] Visits tab: sign in with phone number and the reference of a cut from the past year, or a sign-in link the owner copies from the admin schedule (30 days on the device); next appointments with change or cancel, the past year of cuts with your notes and paid or not, Book this again
+- [ ] Leaderboard: most visits, longest client and streak, opt-in, first name and initial
+- [ ] Texted code to sign in, once texting is on
+
 **Admin and door access**
 - [x] Admin page (`/admin`): owner sign-in, day schedule, booking assistant that books, moves and cancels for clients
 - [ ] Approvals and takeover from the admin page

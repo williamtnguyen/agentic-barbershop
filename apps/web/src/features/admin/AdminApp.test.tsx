@@ -116,6 +116,24 @@ describe("AdminApp", () => {
     expect(screen.getByText(/merge them in Square/)).toHaveTextContent("A merge can't be undone.");
   });
 
+  it("copies a Visits sign-in link for a client to DM them", async () => {
+    const fetchMock = mockApi({
+      "/admin/session": session,
+      "/admin/schedule": () => ({ body: { days: [{ date: "2026-11-19", bookings: [SAM] }] } }),
+      "/admin/clients/duplicates": () => ({ body: { clients: [] } }),
+      "/admin/visits-link": () => ({ body: { token: "+14085550123.99.sig", expires_in: 2_592_000 } }),
+    });
+    render(<AdminApp />);
+    const user = await signIn();
+    await user.click(await screen.findByRole("button", { name: "Copy Visits link" }));
+
+    expect(await screen.findByRole("button", { name: "Link copied: DM it to them" })).toBeInTheDocument();
+    // user-event stands in for the clipboard.
+    expect(await navigator.clipboard.readText()).toBe(`${window.location.origin}/visits#signin=%2B14085550123.99.sig`);
+    const [, init] = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/admin/visits-link"))!;
+    expect(JSON.parse(String(init?.body))).toEqual({ phone: "+14085550123" });
+  });
+
   it("shows nothing about profiles when every client has one", async () => {
     mockApi({
       "/admin/session": session,

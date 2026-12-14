@@ -17,13 +17,14 @@ from pydantic import BaseModel, Field, field_validator
 
 from agent_service.agents.cards import Card, latest_per_type
 from agent_service.booking import service_for, shop_bookings
-from agent_service.booking_api import SQUARE_DOWN, Backend, Now
+from agent_service.booking_api import SQUARE_DOWN, Backend, Now, VerificationKey
 from agent_service.chat_session import ChatTurn, run_chat
 from agent_service.payments import METHODS, PaymentError, mark_paid, mark_unpaid, payments_for
-from agent_service.square.client import SquareError
+from agent_service.square.client import SquareError, normalize_phone
 from agent_service.square.models import Customer, Payment
 from agent_service.square.profiles import duplicate_groups, main_profile
 from agent_service.usage import record_model_call
+from agent_service.visits import SESSION_TTL, issue_session
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin")
@@ -282,6 +283,30 @@ def duplicate_clients(backend: Backend) -> DuplicateClients:
         logger.exception("listing duplicate clients failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error
     return DuplicateClients(clients=clients)
+
+
+class VisitsLinkRequest(BaseModel):
+    phone: str
+
+    @field_validator("phone")
+    @classmethod
+    def _valid_phone(cls, value: str) -> str:
+        return normalize_phone(value)
+
+
+class VisitsLink(BaseModel):
+    # The page adds it to the site's /visits link; opening that signs the client in.
+    token: str
+    expires_in: int
+
+
+@router.post("/visits-link", dependencies=[Admin])
+def visits_link(body: VisitsLinkRequest, key: VerificationKey, now: Now) -> VisitsLink:
+    """A sign-in for a client's Visits, for the owner to send them (they have no reference)."""
+    return VisitsLink(
+        token=issue_session(key, body.phone, now()),
+        expires_in=int(SESSION_TTL.total_seconds()),
+    )
 
 
 class AdminChat(BaseModel):

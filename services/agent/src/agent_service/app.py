@@ -27,6 +27,7 @@ from agent_service.square_webhook import router as square_webhook_router
 from agent_service.square_webhook import webhook_url
 from agent_service.usage import CHAT_PAUSED, record_model_call
 from agent_service.verification import verification_key
+from agent_service.visits_api import router as visits_router
 from agent_service.wiring import build_backend, build_model
 
 logger = logging.getLogger(__name__)
@@ -193,6 +194,7 @@ def create_app(
     app.include_router(admin_router)
     app.include_router(consult_router)
     app.include_router(square_webhook_router)
+    app.include_router(visits_router)
 
     def get_square_webhook() -> tuple[str, str]:
         if square_webhook is not None:
