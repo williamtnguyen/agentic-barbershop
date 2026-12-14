@@ -1,0 +1,286 @@
+"""The leaderboard's saved counts: settled months saved once, recent months read live."""
+
+import io
+import json
+from datetime import date, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from agent_service import leaderboard
+from agent_service.app import create_app
+from agent_service.aws_lambda import leaderboard_handler
+from agent_service.leaderboard import client_stats, freeze, saved_summary, settled_before
+from agent_service.leaderboard_store import MemoryStore, S3Store
+
+from .conftest import LA
+from .test_visits import visit
+
+SAM, DEVON = "(408) 555-0123", "(408) 555-0144"
+SAM_E164 = "+14085550123"
+
+
+@pytest.fixture(autouse=True)
+def fresh_counts():
+    leaderboard.forget()
+    yield
+    leaderboard.forget()
+
+
+def at(y, m, d, hour=12):
+    return datetime(y, m, d, hour, tzinfo=LA)
+
+
+def on(y, m, d):
+    """A clock stopped at noon on that day."""
+    return lambda: at(y, m, d)
+
+
+class Saved(MemoryStore):
+    """Saved counts that nothing fills in on reading, like S3 when deployed; counts saves."""
+
+    inline = False
+
+    def __init__(self):
+        super().__init__()
+        self.saves = 0
+
+    def save(self, data):
+        self.saves += 1
+        super().save(data)
+
+
+@pytest.fixture
+def shop(fake_square):
+    """Opened Jan 2024. Sam: a cut every few months; Devon: two."""
+    fake_square.opened = date(2024, 1, 15)
+    sam = fake_square.create_customer(SAM, "Sam", "Ortiz")
+    devon = fake_square.create_customer(DEVON, "Devon", "Kim")
+    for start in (
+        at(2024, 1, 21),
+        at(2025, 6, 1),
+        at(2026, 9, 6),
+        at(2026, 10, 4),
+        at(2026, 11, 15),
+    ):
+        visit(fake_square, start, sam.id)
+    visit(fake_square, at(2024, 3, 3, 13), devon.id)
+    visit(fake_square, at(2026, 11, 8, 13), devon.id)
+    return fake_square
+
+
+def test_settled_months_end_where_the_live_ones_start():
+    assert settled_before(date(2026, 12, 13)) == date(2026, 10, 1)
+    assert settled_before(date(2026, 1, 31)) == date(2025, 11, 1)  # across the new year
+
+
+def test_the_first_build_counts_everything_since_the_shop_opened(shop):
+    store = Saved()
+    summary = freeze(shop, store, on(2026, 11, 18))
+    assert summary == {"until": "2026-09-01", "months_added": 32, "clients": 2}
+    assert store.saves > 2  # saved as it went, so a stopped build carries on
+    data = store.load()
+    sam = next(k for k, v in data["people"].items() if v["phone"] == SAM_E164)
+    assert data["clients"][sam] == {
+        "visits": 2,
+        "first": "2024-01-21",
+        "months": ["2024-01", "2025-06"],
+    }
+    assert data["people"][sam] == {"phone": SAM_E164, "name": "Sam O."}
+
+    stats = client_stats(shop, store, on(2026, 11, 18))
+    assert stats[SAM_E164].visits == 5  # 2 saved + 3 live (Sep, Oct, Nov)
+    assert stats[SAM_E164].first == date(2024, 1, 21)
+    assert stats[SAM_E164].streak == 3
+
+
+def test_each_day_only_newly_settled_months_are_added_and_nothing_counts_twice(shop):
+    store = Saved()
+    freeze(shop, store, on(2026, 11, 18))
+    assert freeze(shop, store, on(2026, 11, 30))["months_added"] == 0
+    # December: September has settled. Sam's Sep 6 cut moves from live to saved.
+    assert freeze(shop, store, on(2026, 12, 2)) == {
+        "until": "2026-10-01",
+        "months_added": 1,
+        "clients": 2,
+    }
+    stats = client_stats(shop, store, on(2026, 12, 2))
+    assert stats[SAM_E164].visits == 5
+    assert stats[SAM_E164].streak == 3  # Sep (saved) + Oct, Nov (live); Dec not in yet
+
+
+def test_a_cut_on_the_line_counts_once(shop):
+    sam = shop.find_customer_by_phone(SAM)
+    visit(shop, datetime(2026, 9, 1, 0, 0, tzinfo=LA), sam.id)  # midnight, the line itself
+    store = Saved()
+    freeze(shop, store, on(2026, 11, 18))
+    assert client_stats(shop, store, on(2026, 11, 18))[SAM_E164].visits == 6
+
+
+def test_settled_bookings_edited_later_count_until_a_rebuild(shop):
+    store = Saved()
+    freeze(shop, store, on(2026, 11, 18))
+    old = next(b for b in shop.bookings if b.start_at == at(2025, 6, 1))
+    shop.cancel_booking(old)
+    leaderboard.forget()
+    assert client_stats(shop, store, on(2026, 11, 18))[SAM_E164].visits == 5
+
+    saves = store.saves
+    freeze(shop, store, on(2026, 11, 18), rebuild=True)
+    # Two saves: "running" on the old counts (so they stay up meanwhile), then the new ones.
+    assert store.saves == saves + 2
+    assert client_stats(shop, store, on(2026, 11, 18))[SAM_E164].visits == 4
+
+
+def test_a_running_count_is_marked_until_done_or_stale(shop):
+    store = Saved()
+    seen = []
+    save = store.save
+    store.save = lambda data: (seen.append(dict(data)), save(data))[1]
+    freeze(shop, store, on(2026, 11, 18))
+    assert seen[0]["running_since"] == "2026-11-18T20:00:00+00:00"
+    assert all("running_since" in d for d in seen[:-1])  # the first build's partial saves too
+    assert "running_since" not in seen[-1]
+    assert saved_summary(store, on(2026, 11, 18))["running_since"] is None
+
+    store.save({**store.load(), "running_since": "2026-11-18T20:00:00+00:00"})
+    assert saved_summary(store, lambda: at(2026, 11, 18, 12) + timedelta(minutes=5))[
+        "running_since"
+    ]
+    stale = saved_summary(store, lambda: at(2026, 11, 18, 12) + timedelta(minutes=20))
+    assert stale["running_since"] is None  # a run that stopped without finishing
+
+    saves = len(seen)
+    freeze(shop, store, on(2026, 11, 20))  # nothing has settled since: no marking, one save
+    assert len(seen) == saves + 1
+
+
+def test_without_saved_counts_the_board_shows_the_live_months(shop):
+    stats = client_stats(shop, Saved(), on(2026, 11, 18))
+    assert stats[SAM_E164].visits == 3
+    assert stats[SAM_E164].first == date(2026, 9, 6)
+
+
+def test_a_new_file_version_is_rebuilt(shop):
+    store = Saved()
+    store.save({"version": 0, "until": "2026-09-01", "clients": {}, "people": {}})
+    assert freeze(shop, store, on(2026, 11, 18))["months_added"] == 32
+
+
+def test_new_clients_and_number_changes_are_picked_up(shop):
+    store = Saved()
+    freeze(shop, store, on(2026, 11, 18))
+    newcomer = shop.create_customer("(408) 555-0177", "Ana", "Ruiz")
+    visit(shop, at(2026, 11, 15, 14), newcomer.id)
+    stats = client_stats(shop, store, on(2026, 11, 18))
+    assert stats["+14085550177"].name == "Ana R."
+
+    sam = shop.find_customer_by_phone(SAM)
+    shop.customers.pop(SAM_E164)
+    moved = sam.model_copy(update={"phone_number": "+14085550188"})
+    shop.customers["+14085550188"] = moved
+    freeze(shop, store, on(2026, 11, 19))  # the daily run refreshes numbers and names
+    leaderboard.forget()
+    stats = client_stats(shop, store, on(2026, 11, 19))
+    assert stats["+14085550188"].visits == 5
+    assert SAM_E164 not in stats
+
+
+def test_the_board_reads_the_saved_counts(shop, clock):
+    store = Saved()
+    freeze(shop, store, clock)
+    client = TestClient(create_app(backend=shop, clock=clock, leaderboard_store=store))
+    body = client.get("/visits/leaderboard").json()
+    visits = next(b for b in body["boards"] if b["board"] == "visits")["entries"]
+    assert [(e["name"], e["value"]) for e in visits] == [
+        ("Sam O.", "5 visits"),
+        ("Devon K.", "2 visits"),
+    ]
+    tenure = next(b for b in body["boards"] if b["board"] == "tenure")["entries"]
+    assert tenure[0]["value"] == "since Jan 2024"
+
+
+def test_the_owner_sees_what_is_saved_and_can_rebuild(shop, clock):
+    store = Saved()
+    rebuilds = []
+    client = TestClient(
+        create_app(
+            backend=shop,
+            clock=clock,
+            admin_password="correct horse battery",
+            leaderboard_store=store,
+            leaderboard_rebuild=lambda: rebuilds.append(True),
+        )
+    )
+    assert client.get("/admin/leaderboard").status_code == 401
+    token = client.post("/admin/session", json={"password": "correct horse battery"}).json()[
+        "token"
+    ]
+    owner = {"Authorization": f"Bearer {token}"}
+    assert client.get("/admin/leaderboard", headers=owner).json() == {
+        "until": None,
+        "built_at": None,
+        "clients": 0,
+        "running_since": None,
+    }
+    freeze(shop, store, clock)
+    saved = client.get("/admin/leaderboard", headers=owner).json()
+    assert (saved["until"], saved["clients"]) == ("2026-09-01", 2)
+    assert saved["built_at"] == "2026-11-18T20:00:00+00:00"
+    assert client.post("/admin/leaderboard/rebuild", headers=owner).status_code == 202
+    assert rebuilds == [True]
+
+    # While one is running, another is refused.
+    store.save({**store.load(), "running_since": "2026-11-18T19:59:00+00:00"})
+    assert client.get("/admin/leaderboard", headers=owner).json()["running_since"]
+    refused = client.post("/admin/leaderboard/rebuild", headers=owner)
+    assert refused.status_code == 409
+    assert "already running" in refused.json()["detail"]
+    assert rebuilds == [True]
+
+
+def test_the_daily_job_saves_and_rebuilds_on_request(shop):
+    store = Saved()
+    assert leaderboard_handler({}, backend=shop, store=store)["clients"] == 2
+    assert leaderboard_handler({}, backend=shop, store=store)["months_added"] == 0
+    assert leaderboard_handler({"rebuild": True}, backend=shop, store=store)["months_added"] > 0
+
+
+class NoSuchKey(Exception):
+    pass
+
+
+def s3(body=None):
+    client = MagicMock()
+    client.exceptions = SimpleNamespace(NoSuchKey=NoSuchKey)
+    if body is None:
+        client.get_object.side_effect = NoSuchKey()
+    else:
+        client.get_object.return_value = {"Body": io.BytesIO(body)}
+    return client
+
+
+def test_s3_store_reads_writes_and_treats_a_bad_file_as_none():
+    assert S3Store("bucket", client=s3()).load() is None
+    assert S3Store("bucket", client=s3(b"not json")).load() is None
+    assert S3Store("bucket", client=s3(b'{"version": 1}')).load() == {"version": 1}
+    client = s3()
+    S3Store("bucket", client=client).save({"version": 1})
+    kwargs = client.put_object.call_args.kwargs
+    assert (kwargs["Bucket"], kwargs["Key"], json.loads(kwargs["Body"])) == (
+        "bucket",
+        "leaderboard/counts.json",
+        {"version": 1},
+    )
+
+
+def test_square_says_when_the_location_opened():
+    from agent_service.square import SquareGateway
+
+    client = MagicMock()
+    client.locations.get.return_value = SimpleNamespace(
+        location=SimpleNamespace(created_at="2023-04-02T18:00:00Z")
+    )
+    assert SquareGateway(client, "L1", LA).location_opened() == date(2023, 4, 2)

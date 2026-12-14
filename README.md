@@ -24,7 +24,8 @@ flowchart LR
   square[("Square<br/>bookings, clients, services")]:::data
   params[("Parameter Store<br/>settings, secrets")]:::aws
   sms["End User Messaging SMS"]:::aws
-  workers["Texts + Reminders<br/>Lambda, SNS, EventBridge"]:::service
+  workers["Texts, reminders, leaderboard<br/>Lambda, SNS, EventBridge"]:::service
+  saved[("Saved counts<br/>private S3")]:::aws
   gha["GitHub Actions<br/>CI, approve, CDK deploy"]:::aws
 
   memory[("Client memory")]:::data
@@ -47,6 +48,8 @@ flowchart LR
   phone -->|replies| workers
   workers --> sms
   workers <--> square
+  workers --> saved
+  api --> saved
   gha -.->|OIDC, no keys| api
   frontdesk -.-> memory
   api -.-> lock
@@ -130,7 +133,7 @@ Each line is roughly one small PR.
 
 **Visits**
 - [x] Visits tab: sign in with phone number and the reference of a cut from the past year, or a sign-in link the owner copies from the admin schedule (30 days on the device); next appointments with change or cancel, the past year of cuts with your notes and paid or not, Book this again
-- [x] Leaderboard: most visits, longest client and months in a row, over three years of bookings; every client as first name and last initial unless they hide themselves; signed in, your own spot
+- [x] Leaderboard: most visits, longest client and months in a row since the shop opened; settled months counted once a day and saved, recent ones read live; every client as first name and last initial unless they hide themselves; signed in, your own spot
 - [ ] Texted code to sign in, once texting is on
 
 **Admin and door access**

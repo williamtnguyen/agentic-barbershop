@@ -241,6 +241,7 @@ Every chat turn, reply suggestion and photo read is a paid model call. The app c
 | `Shop-prod-ModelCallsPerDay` | 1,000 in a day | Same |
 | `Shop-prod-ApiCrashes` | 5 crashes or timeouts in 5 minutes | Emails you |
 | `Shop-prod-RemindersFailed` | A failed reminders run | Emails you |
+| `Shop-prod-LeaderboardFailed` | A failed daily leaderboard run | Emails you |
 | `Shop-prod-ReplyForwardingFailed` | A client's text not forwarded | Emails you |
 
 Real use is a small fraction of those limits, so a tripped usage alarm almost always means
@@ -258,3 +259,14 @@ aws ssm delete-parameter --profile beta --region us-west-2 --name /agentic-barbe
 Then run the reload loop from [infra/README.md](../infra/README.md). To pause AI by hand,
 put that parameter with the value `true` and reload. The limits are `MODEL_CALL_LIMITS` in
 `infra/lib/shop-stack.ts`.
+
+### Saved data and the leaderboard job
+
+The stack makes one private, encrypted S3 bucket (`Data`, kept if the stack is deleted) for
+small files the app keeps for itself. Today that's the leaderboard's counts for months that
+have settled (`leaderboard/counts.json`). A function runs daily at about 3 AM Pacific and
+adds each month as it settles: the first run counts every booking since the Square location
+was made (a minute or so), and later runs usually have nothing to do. The API only reads the
+file. Square stays the record: delete the file, or press **Recount from Square** on the admin
+page, and it's rebuilt. Until the first run, the leaderboard shows the last couple of months.
+Nothing to set up; the stack wires the bucket and the function into the app.

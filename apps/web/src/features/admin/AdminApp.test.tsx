@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -132,6 +132,63 @@ describe("AdminApp", () => {
     expect(await navigator.clipboard.readText()).toBe(`${window.location.origin}/visits#signin=%2B14085550123.99.sig`);
     const [, init] = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/admin/visits-link"))!;
     expect(JSON.parse(String(init?.body))).toEqual({ phone: "+14085550123" });
+  });
+
+  it("shows what the leaderboard has saved, recounts it, and says when it's done", async () => {
+    let rebuilt = false;
+    const fetchMock = mockApi({
+      "/admin/session": session,
+      "/admin/schedule": () => ({ body: { days: [{ date: "2026-11-19", bookings: [] }] } }),
+      "/admin/clients/duplicates": () => ({ body: { clients: [] } }),
+      "/admin/leaderboard": () => ({
+        body: rebuilt
+          ? { until: "2026-10-01", built_at: "2026-11-19T17:00:05+00:00", clients: 45 }
+          : { until: "2026-10-01", built_at: "2026-11-19T11:17:02+00:00", clients: 42 },
+      }),
+      "/admin/leaderboard/rebuild": () => ({ status: 202, body: { started: true } }),
+    });
+    render(<AdminApp />);
+    const user = await signIn();
+
+    const card = await screen.findByRole("region", { name: "Leaderboard counts" });
+    expect(card).toHaveTextContent("Counts saved through Sep 2026 for 42 clients; newer months are read live.");
+    expect(card).toHaveTextContent(/Last updated Nov 19, \d+:17 [AP]M/);
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], shouldAdvanceTime: true });
+    await user.click(within(card).getByRole("button", { name: "Recount from Square" }));
+    expect(await within(card).findByText(/Recounting from Square… 0s/)).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Recount from Square" })).toBeNull();
+    const [, init] = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/admin/leaderboard/rebuild"))!;
+    expect(init?.method).toBe("POST");
+
+    await act(async () => vi.advanceTimersByTimeAsync(3000)); // still the old counts
+    expect(within(card).getByRole("status")).toHaveTextContent("Recounting from Square… 3s");
+    rebuilt = true;
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    expect(within(card).getByRole("status")).toHaveTextContent("Done. The leaderboard shows the new counts.");
+    expect(card).toHaveTextContent("for 45 clients");
+  });
+
+  it("picks up a recount that's already running after a reload, and doesn't start another", async () => {
+    vi.setSystemTime(new Date("2026-11-19T17:00:20Z"));
+    const fetchMock = mockApi({
+      "/admin/session": session,
+      "/admin/schedule": () => ({ body: { days: [{ date: "2026-11-19", bookings: [] }] } }),
+      "/admin/clients/duplicates": () => ({ body: { clients: [] } }),
+      "/admin/leaderboard": () => ({
+        body: {
+          until: "2026-10-01",
+          built_at: "2026-11-19T11:17:02Z",
+          clients: 42,
+          running_since: "2026-11-19T17:00:00Z",
+        },
+      }),
+    });
+    render(<AdminApp />);
+    await signIn();
+    const card = await screen.findByRole("region", { name: "Leaderboard counts" });
+    expect(await within(card).findByText(/Recounting from Square… 20s/)).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Recount from Square" })).toBeNull();
+    expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("/rebuild"))).toBe(false);
   });
 
   it("shows nothing about profiles when every client has one", async () => {

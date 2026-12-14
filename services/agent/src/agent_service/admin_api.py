@@ -19,12 +19,14 @@ from agent_service.agents.cards import Card, latest_per_type
 from agent_service.booking import service_for, shop_bookings
 from agent_service.booking_api import SQUARE_DOWN, Backend, Now, VerificationKey
 from agent_service.chat_session import ChatTurn, run_chat
+from agent_service.leaderboard import saved_summary
 from agent_service.payments import METHODS, PaymentError, mark_paid, mark_unpaid, payments_for
 from agent_service.square.client import SquareError, normalize_phone
 from agent_service.square.models import Customer, Payment
 from agent_service.square.profiles import duplicate_groups, main_profile
 from agent_service.usage import record_model_call
 from agent_service.visits import SESSION_TTL, issue_session
+from agent_service.visits_api import LeaderboardStore
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin")
@@ -307,6 +309,34 @@ def visits_link(body: VisitsLinkRequest, key: VerificationKey, now: Now) -> Visi
         token=issue_session(key, body.phone, now()),
         expires_in=int(SESSION_TTL.total_seconds()),
     )
+
+
+class LeaderboardCounts(BaseModel):
+    # Settled months are counted up to (not including) this day; None before the first build.
+    until: date | None
+    built_at: str | None  # when the saved counts were last brought up to date (UTC)
+    clients: int
+    running_since: str | None = None  # when the count that's running now started (UTC)
+
+
+ALREADY_RECOUNTING = "A recount is already running. It's usually done within a minute."
+
+
+@router.get("/leaderboard", dependencies=[Admin])
+def leaderboard_counts(store: LeaderboardStore, now: Now) -> LeaderboardCounts:
+    """What the leaderboard has saved (leaderboard.py), for the admin page."""
+    return LeaderboardCounts(**saved_summary(store, now))
+
+
+@router.post("/leaderboard/rebuild", dependencies=[Admin], status_code=status.HTTP_202_ACCEPTED)
+def rebuild_leaderboard(request: Request, store: LeaderboardStore, now: Now) -> dict[str, bool]:
+    """Recount the leaderboard from scratch in the background (usually under a minute),
+    such as after fixing old bookings in Square. The board keeps its old counts until it's
+    done. Refused while a count is already running."""
+    if saved_summary(store, now)["running_since"]:
+        raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_RECOUNTING)
+    request.app.state.start_leaderboard_rebuild()
+    return {"started": True}
 
 
 class AdminChat(BaseModel):

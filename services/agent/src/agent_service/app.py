@@ -1,6 +1,8 @@
 """HTTP entry point for the agent service."""
 
 import logging
+import threading
+from collections.abc import Callable
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse
@@ -20,6 +22,8 @@ from agent_service.chat_session import AgentFactory, ChatState, ChatTurn, run_ch
 from agent_service.consult_api import router as consult_router
 from agent_service.human import FAILED as HUMAN_FAILED
 from agent_service.human import PASS_TTL, Verifier, issue_pass, siteverify
+from agent_service.leaderboard import freeze
+from agent_service.leaderboard_store import MemoryStore, S3Store, Store
 from agent_service.payments import UnpaidPolicy
 from agent_service.settings import get_settings
 from agent_service.square.backend import BookingBackend
@@ -96,6 +100,8 @@ def create_app(
     ai_paused: bool | None = None,
     turnstile_secret: str | None = None,
     turnstile_verify: Verifier = siteverify,
+    leaderboard_store: Store | None = None,
+    leaderboard_rebuild: Callable[[], None] | None = None,
 ) -> FastAPI:
     """Build the app. Anything not passed in is built from settings on first use.
 
@@ -146,6 +152,39 @@ def create_app(
 
     app.state.verification_key = verification_key_bytes
     app.state.get_verification_key = get_verification_key
+
+    def get_leaderboard_store() -> Store:
+        """The leaderboard's saved counts: S3 when deployed (DATA_BUCKET), else memory."""
+        if app.state.leaderboard_store is None:
+            bucket = get_settings().data_bucket
+            app.state.leaderboard_store = S3Store(bucket) if bucket else MemoryStore()
+        return app.state.leaderboard_store
+
+    app.state.leaderboard_store = leaderboard_store
+    app.state.get_leaderboard_store = get_leaderboard_store
+
+    def start_leaderboard_rebuild() -> None:
+        """Recount the leaderboard from scratch, in the background: deployed, the
+        leaderboard job function does it; locally, a thread."""
+        if leaderboard_rebuild is not None:
+            leaderboard_rebuild()
+            return
+        job = get_settings().leaderboard_job_function
+        if job:
+            import boto3
+
+            boto3.client("lambda").invoke(
+                FunctionName=job, InvocationType="Event", Payload=b'{"rebuild": true}'
+            )
+            return
+        threading.Thread(
+            target=freeze,
+            args=(get_backend(), get_leaderboard_store(), clock),
+            kwargs={"rebuild": True},
+            daemon=True,
+        ).start()
+
+    app.state.start_leaderboard_rebuild = start_leaderboard_rebuild
 
     def get_consult_model() -> Model:
         if app.state.consult_model is None:

@@ -629,6 +629,15 @@ class SquareGateway:
                 return []
             raise _square_error(error) from error
 
+    def location_opened(self) -> date | None:
+        """When the shop's Square location was created: the earliest any booking can be."""
+        try:
+            location = self._client.locations.get(self.location_id).location
+        except ApiError as error:
+            raise _square_error(error) from error
+        created = getattr(location, "created_at", None) if location else None
+        return from_square_time(created).date() if created else None
+
     def open_weekdays(self) -> set[int]:
         """Weekdays the shop opens (Monday is 0), from the location's business hours. All
         days if none are set."""
