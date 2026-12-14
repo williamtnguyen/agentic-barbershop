@@ -90,6 +90,17 @@
   }
 }
 
+/* The one color past the ombre band (below): the charts in Shop stats take the palette's
+   deep middle, lifted toward white on dark so the lighter shades still show. */
+:root {
+  --chart: var(--o3);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --chart: color-mix(in oklab, var(--o3) 65%, white);
+  }
+}
+
 /* --- Ombre band ------------------------------------------------------------------ */
 
 /* The brand's one splash of color: a grainy gradient behind the name. Its palette comes
