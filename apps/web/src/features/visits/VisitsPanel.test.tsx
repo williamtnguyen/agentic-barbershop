@@ -2,7 +2,14 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { VisitsPanel } from "./VisitsPanel";
+import { VisitsPanel as Panel } from "./VisitsPanel";
+
+/** The Visits tab, on Your visits (it opens on the leaderboard). */
+async function openYourVisits(props: Parameters<typeof Panel>[0]) {
+  const result = render(<Panel {...props} />);
+  await userEvent.click(screen.getByRole("tab", { name: "Your visits" }));
+  return result;
+}
 
 const VISITS = {
   first_name: "Sam",
@@ -54,7 +61,7 @@ describe("VisitsPanel", () => {
     const fetchMock = mockApi({
       "/visits/session": () => ({ body: { token: "tok", expires_in: 2_592_000, visits: VISITS } }),
     });
-    render(<VisitsPanel onBook={() => {}} onBookAgain={() => {}} />);
+    await openYourVisits({ onBook: () => {}, onBookAgain: () => {} });
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("Mobile number"), "(408) 555-0123");
     await user.type(screen.getByLabelText("Booking reference"), "ab12cd");
@@ -68,7 +75,7 @@ describe("VisitsPanel", () => {
     expect(within(past).getAllByRole("listitem")[0]).toHaveTextContent("“low fade”");
     expect(within(past).getAllByRole("listitem")[1]).toHaveTextContent("Full ServicePaid");
 
-    const [, init] = fetchMock.mock.calls[0];
+    const [, init] = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/visits/session"))!;
     expect(JSON.parse(String(init?.body))).toEqual({ phone: "(408) 555-0123", reference: "ab12cd" });
     expect(JSON.parse(localStorage.getItem("visits-session")!)).toMatchObject({
       token: "tok",
@@ -80,7 +87,7 @@ describe("VisitsPanel", () => {
     mockApi({
       "/visits/session": () => ({ status: 401, body: { detail: "No booking from the past year matches that." } }),
     });
-    render(<VisitsPanel onBook={() => {}} onBookAgain={() => {}} />);
+    await openYourVisits({ onBook: () => {}, onBookAgain: () => {} });
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("Mobile number"), "4085550123");
     await user.type(screen.getByLabelText("Booking reference"), "ZZZZZZ");
@@ -91,13 +98,17 @@ describe("VisitsPanel", () => {
   it("reads the visits again with a saved sign-in, and asks to sign in once it ends", async () => {
     localStorage.setItem("visits-session", JSON.stringify(SESSION));
     const fetchMock = mockApi({ "/visits": () => ({ body: VISITS }) });
-    const { unmount } = render(<VisitsPanel onBook={() => {}} onBookAgain={() => {}} />);
+    const { unmount } = await openYourVisits({ onBook: () => {}, onBookAgain: () => {} });
     expect(await screen.findByRole("heading", { name: "Hi Sam" })).toBeInTheDocument();
-    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("X-Visits-Session")).toBe(SESSION.token);
+    expect(
+      new Headers(fetchMock.mock.calls.find(([url]) => String(url).endsWith("/visits"))![1]?.headers).get(
+        "X-Visits-Session",
+      ),
+    ).toBe(SESSION.token);
     unmount();
 
     mockApi({ "/visits": () => ({ status: 401, body: { detail: "You're signed out." } }) });
-    render(<VisitsPanel onBook={() => {}} onBookAgain={() => {}} />);
+    await openYourVisits({ onBook: () => {}, onBookAgain: () => {} });
     expect(await screen.findByRole("heading", { name: "See your visits" })).toBeInTheDocument();
     expect(localStorage.getItem("visits-session")).toBeNull();
   });
@@ -110,7 +121,7 @@ describe("VisitsPanel", () => {
         body: { ...VISITS.upcoming[0], status: "cancelled" },
       }),
     });
-    render(<VisitsPanel onBook={() => {}} onBookAgain={() => {}} />);
+    await openYourVisits({ onBook: () => {}, onBookAgain: () => {} });
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Change or cancel" }));
     expect(screen.getByRole("button", { name: "Change time" })).toBeInTheDocument();
@@ -126,9 +137,13 @@ describe("VisitsPanel", () => {
     const token = "+14085550123.9999999999.sig";
     window.history.replaceState(null, "", `/visits#signin=${encodeURIComponent(token)}`);
     const fetchMock = mockApi({ "/visits": () => ({ body: VISITS }) });
-    render(<VisitsPanel onBook={() => {}} onBookAgain={() => {}} />);
+    render(<Panel onBook={() => {}} onBookAgain={() => {}} />);
     expect(await screen.findByRole("heading", { name: "Hi Sam" })).toBeInTheDocument();
-    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("X-Visits-Session")).toBe(token);
+    expect(
+      new Headers(fetchMock.mock.calls.find(([url]) => String(url).endsWith("/visits"))![1]?.headers).get(
+        "X-Visits-Session",
+      ),
+    ).toBe(token);
     expect(window.location.hash).toBe("");
     expect(window.location.pathname).toBe("/visits");
     expect(JSON.parse(localStorage.getItem("visits-session")!)).toMatchObject({ token, phone: "+14085550123" });
@@ -139,7 +154,7 @@ describe("VisitsPanel", () => {
     mockApi({ "/visits": () => ({ body: { ...VISITS, upcoming: [] } }) });
     const onBook = vi.fn();
     const onBookAgain = vi.fn();
-    render(<VisitsPanel onBook={onBook} onBookAgain={onBookAgain} />);
+    await openYourVisits({ onBook, onBookAgain });
     const user = userEvent.setup();
     await user.click((await screen.findAllByRole("button", { name: "Book this again" }))[0]);
     expect(onBookAgain).toHaveBeenCalledWith(expect.objectContaining({ reference: "AB12CD", note: "low fade" }));
