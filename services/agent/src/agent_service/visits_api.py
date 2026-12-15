@@ -16,6 +16,8 @@ from agent_service.leaderboard import (
     client_stats,
     counts,
     display_name,
+    hidden_phones,
+    note_hidden,
     ranked,
     shop_pulse,
     sort_key,
@@ -216,16 +218,9 @@ class LeaderboardChoice(BaseModel):
     on: bool
 
 
-def _phone_of(customer) -> str | None:
-    try:
-        return normalize_phone(customer.phone_number) if customer.phone_number else None
-    except ValueError:
-        return None
-
-
 def _leaderboard(backend: Backend, store: Store, now: Now, phone: str | None) -> Leaderboard:
     stats = client_stats(backend, store, now)
-    hidden = {p for c in backend.hidden_from_leaderboard() if (p := _phone_of(c))}
+    hidden = hidden_phones(backend, store, now)
     shown = [p for p in stats if p not in hidden]
     you = stats.get(phone) if phone else None
     boards = []
@@ -299,6 +294,7 @@ def choose_leaderboard(
     try:
         for profile in backend.find_customers_by_phone(phone):
             backend.set_hidden_from_leaderboard(profile.id, not body.on)
+        note_hidden(store, phone, not body.on)
         return _leaderboard(backend, store, now, phone)
     except SquareError as error:
         logger.exception("changing the leaderboard choice failed")

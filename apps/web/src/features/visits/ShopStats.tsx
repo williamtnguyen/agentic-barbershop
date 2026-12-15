@@ -105,32 +105,46 @@ function RecentWeeks({ weeks }: { weeks: ShopNumbers["weeks"] }) {
 }
 
 function PastYear({ weeks }: { weeks: ShopNumbers["weeks"] }) {
+  // The last 12 months, a row each (in two columns of six), with a square per week. A week
+  // belongs to the month of the Sunday it starts on.
+  const byMonth = new Map<string, ShopNumbers["weeks"]>();
+  for (const w of weeks) byMonth.set(w.start.slice(0, 7), [...(byMonth.get(w.start.slice(0, 7)) ?? []), w]);
+  const months = [...byMonth.entries()].slice(-12);
+  const shown = months.flatMap(([, ws]) => ws);
   const W = 300;
-  const perRow = Math.ceil(weeks.length / 2);
-  const pitch = W / perRow;
-  const most = Math.max(0, ...weeks.map((w) => w.cuts));
+  const ROW = 20;
+  const rows = Math.ceil(months.length / 2);
   return (
     <figure>
       <svg
-        viewBox={`0 0 ${W} 50`}
+        viewBox={`0 0 ${W} ${rows * ROW}`}
         className="w-full"
         role="img"
-        aria-label={`Past year: ${weeks.filter((w) => w.cuts > 0).length} of ${weeks.length} weeks with cuts, busiest ${cutsLabel(most)}`}
+        aria-label={`Past 12 months: ${shown.filter((w) => w.cuts > 0).length} of ${shown.length} weeks with cuts`}
       >
-        {weeks.map((w, i) => {
-          const shade = w.cuts === 0 ? "fill-muted" : SHADES[Math.min(w.cuts, SHADES.length) - 1];
+        {months.map(([month, ws], m) => {
+          const x = m < rows ? 0 : W / 2 + 6;
+          const y = (m % rows) * ROW;
+          const name = day(`${month}-01`).toLocaleDateString("en-US", { month: "short" });
           return (
-            <rect
-              key={w.start}
-              x={(i % perRow) * pitch + 1}
-              y={Math.floor(i / perRow) * 26}
-              width={pitch - 2}
-              height={22}
-              rx={2.5}
-              className={shade}
-            >
-              <title>{`Week of ${shortDate(w.start)}: ${cutsLabel(w.cuts)}`}</title>
-            </rect>
+            <g key={month}>
+              <text x={x} y={y + 12} className="fill-muted-foreground text-[10px]">
+                {name}
+              </text>
+              {ws.map((w, k) => (
+                <rect
+                  key={w.start}
+                  x={x + 30 + k * 23}
+                  y={y + 1}
+                  width={19}
+                  height={15}
+                  rx={2.5}
+                  className={w.cuts === 0 ? "fill-muted" : SHADES[Math.min(w.cuts, SHADES.length) - 1]}
+                >
+                  <title>{`Week of ${shortDate(w.start)}: ${cutsLabel(w.cuts)}`}</title>
+                </rect>
+              ))}
+            </g>
           );
         })}
       </svg>

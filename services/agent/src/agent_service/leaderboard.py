@@ -5,19 +5,23 @@ Visits; that choice is a field on their Square profile ("Leaderboard": hidden), 
 stays the record. A signed-in client also sees their own spot.
 
 Counts come from every booking since the shop's Square location was made, one client per
-phone number. Reading all of that from Square on every visit would be slow, so it's split:
+phone number. Reading all of that from Square on every visit would be slow, so a daily job
+(`freeze`) saves a snapshot (leaderboard_store.py) and the page reads only that:
 
 - Settled months (before the start of the month two months back; on Dec 13 that's
-  everything before Oct 1) are counted once and saved (leaderboard_store.py). A daily job
-  (`freeze`) adds each month as it settles. A booking that old doesn't change the board,
-  even if it's edited later; the admin page can rebuild the counts from scratch.
-- Recent months are read from Square on each count: three requests at most.
+  everything before Oct 1) are counted once and kept. Each run adds the months that
+  settled since. A booking that old doesn't change the board, even if it's edited later.
+- Recent months are counted again on every run, up to the run, so the board is as of the
+  last run: once a day.
+- Who's hidden is saved too. Hiding or showing yourself changes the snapshot at once.
+
+The admin page can rebuild it all from Square at any time. Until a run has saved the recent
+months (right after a release that adds them), they're read from Square on each count.
 
 The same counts give the shop's own numbers (`shop_pulse`): cuts since the first visit and
 cuts each week, saved as a count per day with no names, so hidden clients count too.
 
-Each count is kept in memory for an hour, or a minute while the shop's numbers wait on a
-saved file that has them. Who's hidden is read fresh every time.
+Each count is kept in memory for a minute: reading the snapshot is one small file.
 """
 
 import threading
@@ -38,12 +42,9 @@ from agent_service.square.models import Booking, Customer
 # while the daily job rebuilds it, so the board doesn't empty after a deploy.
 VERSION = 2
 READABLE = (1, 2)
-LIVE_MONTHS = 2  # whole months before this one that are still read live
+LIVE_MONTHS = 2  # whole months before this one that are counted again on every run
 NO_HISTORY = timedelta(days=3 * 365)  # how far back to go if Square doesn't say when it opened
-KEPT_FOR = timedelta(hours=1)
-# Kept only this long while the saved counts have no cuts per day yet (before the first run,
-# or while a recount rebuilds an older file), so Shop stats shows soon after they're saved.
-KEPT_WAITING = timedelta(minutes=1)
+KEPT_FOR = timedelta(minutes=1)
 SHOWN = 10
 WEEKS = 52  # weeks of cuts in the shop's numbers, this one included
 
@@ -70,6 +71,7 @@ class ShopPulse:
 class Counted:
     clients: dict[str, ClientStats]  # by phone number
     days: dict[str, int] | None  # cuts per shop-local day; None until the saved counts have them
+    hidden: set[str] | None  # phone numbers hidden from the board; None if not saved yet
 
 
 def streak_months(months: set[tuple[int, int]], today: date) -> int:
@@ -235,12 +237,40 @@ def freeze(
         if first_build and not rebuild:
             store.save(data)  # a long first build can resume from here
 
-    data["people"] = _people(backend, sorted(data["clients"]))
+    # The months since: counted again each run, up to now, so the page reads only this file.
+    upto = now()
+    recent_clients: dict[str, dict] = {}
+    recent_days: dict[str, int] = {}
+    start = date.fromisoformat(data["until"])
+    for bookings in _read(backend, _windows(start, upto, backend)):
+        _tally(recent_clients, recent_days, bookings, upto, backend.tz)
+    data["recent"] = {"at": _stamp(upto), "clients": recent_clients, "days": recent_days}
+
+    data["people"] = _people(backend, sorted(set(data["clients"]) | set(recent_clients)))
+    data["hidden"] = _hidden(backend)  # read last, so a choice made meanwhile is kept
     data.pop("running_since", None)
     data["built_at"] = _stamp(now())
     store.save(data)
     forget()
     return {"until": data["until"], "months_added": added, "clients": len(data["clients"])}
+
+
+def _hidden(backend: BookingBackend) -> list[str]:
+    return sorted({p for c in backend.hidden_from_leaderboard() if (p := _phone(c))})
+
+
+def note_hidden(store: Store, phone: str, hidden: bool) -> None:
+    """Put a client's choice to hide or show themselves into the snapshot, so it shows now
+    rather than after the next run. (Square has it already; the run reads it from there.)"""
+    data = _usable(store.load())
+    if data is None or "hidden" not in data:
+        return  # nothing saved to change: it's read from Square until a run saves it
+    phones = set(data["hidden"])
+    phones = phones | {phone} if hidden else phones - {phone}
+    if phones != set(data["hidden"]):
+        data["hidden"] = sorted(phones)
+        store.save(data)
+    forget()
 
 
 def _stamp(moment: datetime) -> str:
@@ -282,20 +312,23 @@ def _count(backend: BookingBackend, store: Store, at: datetime) -> Counted:
     today = at.astimezone(backend.tz).date()
     line = settled_before(today)
     data = _usable(store.load())
-    if store.inline and (_current(data) is None or date.fromisoformat(data["until"]) < line):
+    if store.inline and _stale(data, today, line, backend):
         freeze(backend, store, lambda: at)  # nothing else keeps them up to date here
         data = _usable(store.load())
 
     clients: dict[str, dict] = {k: dict(v) for k, v in (data or {}).get("clients", {}).items()}
     people: dict[str, dict] = dict((data or {}).get("people", {}))
-    # The live months, from the settled line. If the daily job is behind, the months
-    # between what's saved and the line are missing until it catches up: better a short
-    # gap than a slow page.
-    live: dict[str, dict] = {}
-    live_days: dict[str, int] = {}
-    windows = _windows(line, at, backend)
-    for bookings in _read(backend, windows):
-        _tally(live, live_days, bookings, at, backend.tz)
+    recent = (data or {}).get("recent")
+    hidden = set(data["hidden"]) if data and "hidden" in data else None
+    if recent:
+        live, live_days = recent["clients"], recent["days"]
+    else:
+        # Not saved yet: read the months since the settled line from Square. If the daily
+        # job is behind, the months between what's saved and the line are missing until it
+        # catches up: better a short gap than a slow page.
+        live, live_days = {}, {}
+        for bookings in _read(backend, _windows(line, at, backend)):
+            _tally(live, live_days, bookings, at, backend.tz)
     # The shop's numbers need every day since the first cut, so only once they're saved.
     days = None
     if data and "days" in data:
@@ -335,7 +368,15 @@ def _count(backend: BookingBackend, store: Store, at: datetime) -> Counted:
             first=date.fromisoformat(min(clients[c]["first"] for c in ids)),
             streak=streak_months(months, today),  # type: ignore[arg-type]
         )
-    return Counted(clients=stats, days=days)
+    return Counted(clients=stats, days=days, hidden=hidden)
+
+
+def _stale(data: dict | None, today: date, line: date, backend: BookingBackend) -> bool:
+    """Whether a run is due: no current snapshot, months to add, or not run yet today."""
+    if _current(data) is None or date.fromisoformat(data["until"]) < line or "recent" not in data:
+        return True
+    ran = datetime.fromisoformat(data["recent"]["at"]).astimezone(backend.tz).date()
+    return ran < today
 
 
 _kept: dict[tuple[int, int], tuple[datetime, Counted]] = {}
@@ -343,13 +384,11 @@ _lock = threading.Lock()
 
 
 def _counted(backend: BookingBackend, store: Store, at: datetime) -> Counted:
-    """The counts, counted at most once an hour (once a minute while waiting for the
-    shop's numbers)."""
+    """The counts, read at most once a minute."""
     key = (id(backend), id(store))
     with _lock:
         held = _kept.get(key)
-        kept_for = KEPT_FOR if held and held[1].days is not None else KEPT_WAITING
-        if held and timedelta(0) <= at - held[0] < kept_for:
+        if held and timedelta(0) <= at - held[0] < KEPT_FOR:
             return held[1]
     counted = _count(backend, store, at)
     with _lock:
@@ -362,6 +401,12 @@ def client_stats(
 ) -> dict[str, ClientStats]:
     """Every client's stats by phone number."""
     return _counted(backend, store, now()).clients
+
+
+def hidden_phones(backend: BookingBackend, store: Store, now: Clock = utc_now) -> set[str]:
+    """Phone numbers hidden from the board: from the snapshot, or Square if not saved yet."""
+    hidden = _counted(backend, store, now()).hidden
+    return hidden if hidden is not None else set(_hidden(backend))
 
 
 def week_start(day: date) -> date:
