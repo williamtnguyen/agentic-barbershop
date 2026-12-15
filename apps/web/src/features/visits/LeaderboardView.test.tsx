@@ -142,8 +142,23 @@ describe("LeaderboardView", () => {
     expect(recent.querySelectorAll("circle")).toHaveLength(weeks.slice(-12).reduce((n, w) => n + w.cuts, 0));
     expect(recent).toHaveAccessibleName(/oldest first: 4, 5, 6, 7, 8, 4, 5, 6, 7, 8, 0, 5$/);
     expect(recent.querySelector("line")).not.toBeNull(); // a week with no cuts
-    expect(year.querySelectorAll("rect")).toHaveLength(52);
-    expect(year).toHaveAccessibleName("Past year: 51 of 52 weeks with cuts, busiest 8 cuts");
+    // The last 12 months, Jan to Dec 2026: last December's two weeks fall outside.
+    expect(year.querySelectorAll("rect")).toHaveLength(50);
+    expect(year).toHaveAccessibleName("Past 12 months: 49 of 50 weeks with cuts");
+    expect([...year.querySelectorAll("text")].map((t) => t.textContent)).toEqual([
+      "Jan",
+      "Feb",
+      "Mar",
+      "Apr",
+      "May",
+      "Jun",
+      "Jul",
+      "Aug",
+      "Sep",
+      "Oct",
+      "Nov",
+      "Dec",
+    ]);
     expect(within(year).getByText("Week of Dec 6: 0 cuts")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Shop leaderboard" })).toBeInTheDocument();
   });

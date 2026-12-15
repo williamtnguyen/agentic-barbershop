@@ -21,6 +21,8 @@ from agent_service.leaderboard import (
     week_start,
 )
 from agent_service.leaderboard_store import MemoryStore, S3Store
+from agent_service.visits import issue_session
+from agent_service.visits_api import SESSION_HEADER
 
 from .conftest import LA
 from .test_visits import visit
@@ -181,7 +183,9 @@ def test_new_clients_and_number_changes_are_picked_up(shop):
     freeze(shop, store, on(2026, 11, 18))
     newcomer = shop.create_customer("(408) 555-0177", "Ana", "Ruiz")
     visit(shop, at(2026, 11, 15, 14), newcomer.id)
-    stats = client_stats(shop, store, on(2026, 11, 18))
+    assert "+14085550177" not in client_stats(shop, store, on(2026, 11, 18))  # as of the run
+    freeze(shop, store, on(2026, 11, 19))  # the next run counts the recent months again
+    stats = client_stats(shop, store, on(2026, 11, 19))
     assert stats["+14085550177"].name == "Ana R."
 
     sam = shop.find_customer_by_phone(SAM)
@@ -253,21 +257,68 @@ def test_an_older_file_keeps_the_boards_up_while_it_is_rebuilt(shop):
     assert shop_pulse(shop, store, on(2026, 11, 18)).total == 7
 
 
-def test_the_shop_numbers_show_a_minute_after_a_recount_not_an_hour(shop):
+def test_counts_are_read_again_after_a_minute(shop):
     store = Saved()
     freeze(shop, store, on(2026, 11, 18))
-    rebuilt = store.load()  # what the recount will save
-    old = {k: v for k, v in rebuilt.items() if k != "days"} | {"version": 1}
+    rebuilt = store.load()  # what a recount will save
+    old = {k: v for k, v in rebuilt.items() if k not in ("days", "recent")} | {"version": 1}
     store.save(old)
     leaderboard.forget()
     noon = at(2026, 11, 18)
-    assert shop_pulse(shop, store, lambda: noon) is None  # counted, and kept a minute
+    assert shop_pulse(shop, store, lambda: noon) is None
     store.save(rebuilt)  # the recount, in the job's own Lambda: the API's memory is untouched
     assert shop_pulse(shop, store, lambda: noon + timedelta(seconds=30)) is None
     assert shop_pulse(shop, store, lambda: noon + timedelta(minutes=2)).total == 7
-    # Once it has them, they're kept the usual hour.
-    store.save(old)
-    assert shop_pulse(shop, store, lambda: noon + timedelta(minutes=30)).total == 7
+
+
+def test_the_page_reads_only_the_snapshot(shop, monkeypatch):
+    store = Saved()
+    freeze(shop, store, on(2026, 11, 18))
+    assert store.load()["recent"]["at"] == "2026-11-18T20:00:00+00:00"
+
+    def no_square(*args):
+        raise AssertionError("read Square")
+
+    monkeypatch.setattr(shop, "list_bookings", no_square)
+    monkeypatch.setattr(shop, "hidden_from_leaderboard", no_square)
+    monkeypatch.setattr(shop, "get_customers", no_square)
+    leaderboard.forget()
+    assert client_stats(shop, store, on(2026, 11, 18))[SAM_E164].visits == 5
+    assert shop_pulse(shop, store, on(2026, 11, 18)).total == 7
+    assert leaderboard.hidden_phones(shop, store, on(2026, 11, 18)) == set()
+
+
+def test_a_snapshot_without_recent_months_reads_them_from_square(shop):
+    store = Saved()
+    freeze(shop, store, on(2026, 11, 18))
+    store.save({k: v for k, v in store.load().items() if k not in ("recent", "hidden")})
+    leaderboard.forget()
+    assert client_stats(shop, store, on(2026, 11, 18))[SAM_E164].visits == 5
+    assert shop_pulse(shop, store, on(2026, 11, 18)).total == 7
+
+
+def test_hiding_changes_the_snapshot_at_once(shop, clock):
+    store = Saved()
+    freeze(shop, store, clock)
+    sam = shop.find_customer_by_phone(SAM)
+    key = b"k" * 32
+    client = TestClient(
+        create_app(backend=shop, clock=clock, leaderboard_store=store, verification_key_bytes=key)
+    )
+    headers = {SESSION_HEADER: issue_session(key, SAM_E164, clock())}
+
+    def names():
+        body = client.get("/visits/leaderboard").json()
+        return [e["name"] for e in body["boards"][0]["entries"]]
+
+    assert "Sam O." in names()
+    assert client.put("/visits/leaderboard", json={"on": False}, headers=headers).status_code == 200
+    assert store.load()["hidden"] == [SAM_E164]
+    assert [c.id for c in shop.hidden_from_leaderboard()] == [sam.id]  # and in Square
+    assert "Sam O." not in names()
+    client.put("/visits/leaderboard", json={"on": True}, headers=headers)
+    assert store.load()["hidden"] == []
+    assert "Sam O." in names()
 
 
 def test_the_board_shows_the_shop_numbers_hidden_clients_included(shop, clock):

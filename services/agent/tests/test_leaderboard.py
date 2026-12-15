@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -119,12 +119,21 @@ def test_showing_or_hiding_needs_a_sign_in(client):
     assert client.put("/visits/leaderboard", json={"on": True}).status_code == 401
 
 
-def test_counts_are_kept_for_an_hour(client, shop, clock):
+def test_the_board_is_as_of_the_days_run(client, shop, clock):
     client.get("/visits/leaderboard")
     visit(shop, at(2026, 11, 15, 13), shop.find_customer_by_phone(DEVON).id)
-    assert entries(client.get("/visits/leaderboard").json(), "visits")[1][2] == "2 visits"
     leaderboard.forget()
-    assert entries(client.get("/visits/leaderboard").json(), "visits")[1][2] == "3 visits"
+    assert entries(client.get("/visits/leaderboard").json(), "visits")[1][2] == "2 visits"
+    store = client.app.state.get_leaderboard_store()
+    next_day = TestClient(
+        create_app(
+            backend=shop,
+            clock=lambda: clock() + timedelta(days=1),
+            verification_key_bytes=KEY,
+            leaderboard_store=store,
+        )
+    )
+    assert entries(next_day.get("/visits/leaderboard").json(), "visits")[1][2] == "3 visits"
 
 
 def test_streaks_count_back_from_this_month_or_last():
