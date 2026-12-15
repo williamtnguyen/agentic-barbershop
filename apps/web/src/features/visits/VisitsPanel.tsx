@@ -21,6 +21,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { LeaderboardView } from "./LeaderboardView";
+import { ShopStatsView } from "./ShopStatsView";
 import { loadVisitsSession, saveVisitsSession, takeLinkSession } from "./session";
 
 function monthYear(day: string) {
@@ -126,16 +127,18 @@ function PaidTag({ paid }: { paid: boolean | null }) {
   );
 }
 
-type Sub = "mine" | "board";
+type Sub = "stats" | "board" | "mine";
 const SUBS: { id: Sub; label: string }[] = [
-  { id: "board", label: "Shop stats" },
+  { id: "stats", label: "Shop stats" },
+  { id: "board", label: "Leaderboard" },
   { id: "mine", label: "Your visits" },
 ];
 
 /**
- * The Visits tab, in two parts: Shop stats (the shop's numbers and leaderboard), which it opens on, and Your visits (sign in
- * with phone number and a booking reference or a link from the shop, kept on this device for
- * 30 days). Opening a sign-in link goes straight to Your visits.
+ * The Visits tab, in three parts: Shop stats (the shop's own numbers), which it opens on, the
+ * Leaderboard, and Your visits (sign in with phone number and a booking reference or a link
+ * from the shop, kept on this device for 30 days). Opening a sign-in link goes straight to
+ * Your visits.
  */
 export function VisitsPanel({ onBook, onBookAgain }: { onBook: () => void; onBookAgain: (visit: PastVisit) => void }) {
   const [opened] = useState(() => {
@@ -143,7 +146,7 @@ export function VisitsPanel({ onBook, onBookAgain }: { onBook: () => void; onBoo
     return { session: link ?? loadVisitsSession(), fromLink: link !== null };
   });
   const [session, setSession] = useState<VisitsSession | null>(opened.session);
-  const [sub, setSub] = useState<Sub>(opened.fromLink ? "mine" : "board");
+  const [sub, setSub] = useState<Sub>(opened.fromLink ? "mine" : "stats");
   const [managing, setManaging] = useState(false);
 
   const signIn = useCallback((next: VisitsSession) => {
@@ -158,7 +161,7 @@ export function VisitsPanel({ onBook, onBookAgain }: { onBook: () => void; onBoo
   return (
     <div>
       {!managing && (
-        <div role="tablist" aria-label="Visits" className="mx-4 mt-4 grid grid-cols-2 rounded-full bg-muted p-[3px]">
+        <div role="tablist" aria-label="Visits" className="mx-4 mt-4 grid grid-cols-3 rounded-full bg-muted p-[3px]">
           {SUBS.map((s) => (
             <button
               key={s.id}
@@ -176,7 +179,11 @@ export function VisitsPanel({ onBook, onBookAgain }: { onBook: () => void; onBoo
           ))}
         </div>
       )}
-      {sub === "board" ? (
+      {sub === "stats" ? (
+        <div className="px-4 py-5">
+          <ShopStatsView />
+        </div>
+      ) : sub === "board" ? (
         <div className="px-4 py-5">
           <LeaderboardView session={session} onSignIn={() => setSub("mine")} onSignedOut={signOut} />
         </div>

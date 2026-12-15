@@ -457,6 +457,12 @@ export interface LeaderboardEntry {
   name: string;
   value: string;
   you: boolean;
+  /** The numbers behind the label, for the charts. */
+  visits: number;
+  /** Months in a row. */
+  streak: number;
+  /** The month of their first visit, "2023-02-01". */
+  since: string;
 }
 
 export interface LeaderboardBoard {

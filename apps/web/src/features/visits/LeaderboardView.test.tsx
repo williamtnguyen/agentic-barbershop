@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LeaderboardView } from "./LeaderboardView";
+import { ShopStatsView } from "./ShopStatsView";
 import { VisitsPanel } from "./VisitsPanel";
 
 const board = (id: string, entries: unknown[], yourRank: number | null = null, yourValue: string | null = null) => ({
@@ -18,10 +19,12 @@ const PUBLIC = {
   shown_as: null,
   boards: [
     board("visits", [
-      { rank: 1, name: "Devon K.", value: "31 visits", you: false },
-      { rank: 2, name: "Sam O.", value: "27 visits", you: false },
+      { rank: 1, name: "Devon K.", value: "31 visits", you: false, visits: 31, streak: 2, since: "2024-05-01" },
+      { rank: 2, name: "Sam O.", value: "27 visits", you: false, visits: 27, streak: 0, since: "2023-02-01" },
     ]),
-    board("tenure", [{ rank: 1, name: "Sam O.", value: "since Feb 2023", you: false }]),
+    board("tenure", [
+      { rank: 1, name: "Sam O.", value: "since Feb 2023", you: false, visits: 27, streak: 0, since: "2023-02-01" },
+    ]),
     board("streak", []),
   ],
 };
@@ -39,7 +42,10 @@ const JOINED = {
   boards: [
     board(
       "visits",
-      [...PUBLIC.boards[0].entries, { rank: 3, name: "Marcus T.", value: "14 visits", you: true }],
+      [
+        ...PUBLIC.boards[0].entries,
+        { rank: 3, name: "Marcus T.", value: "14 visits", you: true, visits: 14, streak: 1, since: "2025-01-01" },
+      ],
       3,
       "14 visits",
     ),
@@ -75,7 +81,7 @@ describe("LeaderboardView", () => {
       within(list)
         .getAllByRole("listitem")
         .map((li) => li.textContent),
-    ).toEqual(["1Devon K.31 visits", "2Sam O.27 visits"]);
+    ).toEqual(["DKDevon K.31 visits#1", "SOSam O.27 visits#2"]); // the podium: initials, name, visits, place
     expect(new Headers(fetchMock.mock.calls[0][1]?.headers).has("X-Visits-Session")).toBe(false);
 
     await user.click(screen.getByRole("radio", { name: "Longest client" }));
@@ -100,7 +106,7 @@ describe("LeaderboardView", () => {
     await user.click(toggle);
     expect(await screen.findByRole("switch", { name: /Show me/ })).toBeChecked();
     const mine = within(screen.getByRole("list", { name: "Most visits" })).getAllByRole("listitem")[2];
-    expect(mine).toHaveTextContent("3You14 visits");
+    expect(mine).toHaveTextContent("You14 visits#3");
     expect(screen.queryByText(/You'd be/)).toBeNull();
 
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT")!;
@@ -115,16 +121,56 @@ describe("LeaderboardView", () => {
     expect(screen.queryByRole("switch")).toBeNull();
   });
 
-  it("is what the Visits tab opens on", async () => {
+  it("opens the Visits tab on Shop stats, with the Leaderboard and Your visits beside it", async () => {
     mockApi(() => PUBLIC);
     render(<VisitsPanel onBook={() => {}} onBookAgain={() => {}} />);
     const user = userEvent.setup();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Shop stats", "Your visits"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Shop stats", "Leaderboard", "Your visits"]);
     expect(screen.getByRole("tab", { name: "Shop stats" })).toHaveAttribute("aria-selected", "true");
-    expect(await screen.findByRole("heading", { name: "Shop leaderboard" })).toBeInTheDocument();
+    expect(await screen.findByText("Shop stats show up after the next daily update.")).toBeInTheDocument();
 
+    await user.click(screen.getByRole("tab", { name: "Leaderboard" }));
+    expect(await screen.findByRole("heading", { name: "Shop leaderboard" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     expect(screen.getByRole("heading", { name: "See your visits" })).toBeInTheDocument();
+  });
+
+  it("draws each board: bars past the podium, a line from each first visit, a pip per month", async () => {
+    const entry = (rank: number, name: string, visits: number, streak: number, since: string) => ({
+      rank,
+      name,
+      value: `${visits} visits`,
+      you: false,
+      visits,
+      streak,
+      since,
+    });
+    const people = [
+      entry(1, "Ana R.", 40, 14, "2021-03-01"),
+      entry(2, "Bo L.", 30, 6, "2022-01-01"),
+      entry(3, "Cy M.", 20, 3, "2023-06-01"),
+      entry(4, "Di N.", 10, 1, "2025-01-01"),
+    ];
+    mockApi(() => ({
+      ...PUBLIC,
+      boards: [board("visits", people), board("tenure", people), board("streak", people)],
+    }));
+    render(<LeaderboardView session={null} onSignIn={() => {}} onSignedOut={() => {}} />);
+    const user = userEvent.setup();
+
+    const visits = within(await screen.findByRole("list", { name: "Most visits" })).getAllByRole("listitem");
+    expect(visits[3].querySelector<HTMLElement>("[style]")!.style.width).toBe("25%"); // 10 of the top 40
+
+    await user.click(screen.getByRole("radio", { name: "Longest client" }));
+    const longest = within(screen.getByRole("list", { name: "Longest client" })).getAllByRole("listitem");
+    expect(longest[0].querySelector<HTMLElement>("[style]")!.style.left).toMatch(/^(1[0-9]|[2-9])(\.\d+)?%$/);
+    expect(screen.getByText("2021")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("radio", { name: "Streak" }));
+    const streaks = within(screen.getByRole("list", { name: "Streak" })).getAllByRole("listitem");
+    const filled = (li: HTMLElement) =>
+      [...li.querySelectorAll("[aria-hidden] > span")].filter((p) => !p.className.includes("bg-muted")).length;
+    expect(streaks.map(filled)).toEqual([12, 6, 3, 1]); // 14 months shows as all 12
   });
 
   it("leads with the shop's numbers: cuts in all, a dot per cut, a square per week", async () => {
@@ -133,7 +179,7 @@ describe("LeaderboardView", () => {
       cuts: i === 50 ? 0 : (i % 5) + 4,
     }));
     mockApi(() => ({ ...PUBLIC, shop: { total: 612, since: "2024-01-21", weeks } }));
-    render(<LeaderboardView session={null} onSignIn={() => {}} onSignedOut={() => {}} />);
+    render(<ShopStatsView />);
 
     const stats = await screen.findByRole("region", { name: "Shop stats" });
     expect(within(stats).getByText("612")).toBeInTheDocument();
@@ -160,7 +206,6 @@ describe("LeaderboardView", () => {
       "Dec",
     ]);
     expect(within(year).getByText("Week of Dec 6: 0 cuts")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Shop leaderboard" })).toBeInTheDocument();
   });
 
   it("shades a week by its cuts, not by the busiest week, and fits the dots to the busiest", async () => {
@@ -169,17 +214,17 @@ describe("LeaderboardView", () => {
       cuts: i % 3,
     }));
     mockApi(() => ({ ...PUBLIC, shop: { total: 52, since: "2026-01-04", weeks } }));
-    render(<LeaderboardView session={null} onSignIn={() => {}} onSignedOut={() => {}} />);
+    render(<ShopStatsView />);
     const [recent, year] = within(await screen.findByRole("region", { name: "Shop stats" })).getAllByRole("img");
     const twos = [...year.querySelectorAll("rect")].filter((r) => r.textContent?.endsWith(": 2 cuts"));
     expect(twos[0].getAttribute("class")).toContain("55%"); // the second shade, though 2 is the most
     expect(recent.getAttribute("viewBox")).toBe("0 0 300 74"); // room for 4 dots, not 8
   });
 
-  it("shows just the boards until the shop's numbers are saved", async () => {
+  it("says when Shop stats will show, until the shop's numbers are saved", async () => {
     mockApi(() => ({ ...PUBLIC, shop: null }));
-    render(<LeaderboardView session={null} onSignIn={() => {}} onSignedOut={() => {}} />);
-    expect(await screen.findByRole("heading", { name: "Shop leaderboard" })).toBeInTheDocument();
+    render(<ShopStatsView />);
+    expect(await screen.findByText("Shop stats show up after the next daily update.")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Shop stats" })).toBeNull();
   });
 });

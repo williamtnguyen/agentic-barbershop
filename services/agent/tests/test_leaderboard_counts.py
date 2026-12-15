@@ -211,6 +211,9 @@ def test_the_board_reads_the_saved_counts(shop, clock):
     ]
     tenure = next(b for b in body["boards"] if b["board"] == "tenure")["entries"]
     assert tenure[0]["value"] == "since Jan 2024"
+    # The numbers behind the labels, for the charts; the first visit only to the month.
+    sam = next(b for b in body["boards"] if b["board"] == "visits")["entries"][0]
+    assert (sam["visits"], sam["streak"], sam["since"]) == (5, 3, "2024-01-01")
 
 
 def test_the_shop_numbers_count_every_cut_week_by_week(shop):

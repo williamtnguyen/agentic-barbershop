@@ -13,7 +13,7 @@ import {
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-import { ShopStats } from "./ShopStats";
+import { BoardList } from "./BoardList";
 
 const BOARDS: { id: LeaderboardId; label: string }[] = [
   { id: "visits", label: "Most visits" },
@@ -22,9 +22,9 @@ const BOARDS: { id: LeaderboardId; label: string }[] = [
 ];
 
 /**
- * Shop stats: the shop's own numbers (ShopStats), then the leaderboard. Both are open to
- * everyone. The leaderboard shows every client as first name and last initial
- * unless they've hidden themselves. Signed in, the client sees their spot and can hide.
+ * The shop leaderboard, open to everyone: every client as first name and last initial unless
+ * they've hidden themselves, each board drawn as a chart (BoardList). Signed in, the client
+ * sees their spot and can hide.
  */
 export function LeaderboardView({
   session,
@@ -80,7 +80,7 @@ export function LeaderboardView({
         {error}
       </Notice>
     ) : (
-      <Loading>Getting the shop stats…</Loading>
+      <Loading>Getting the leaderboard…</Loading>
     );
   }
 
@@ -92,11 +92,10 @@ export function LeaderboardView({
 
   return (
     <div className="space-y-5">
-      {data.shop && <ShopStats shop={data.shop} />}
       <div>
         <h2 className="text-xl font-semibold tracking-tight">Shop leaderboard</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Our regulars, by first name and last initial. Counts update every hour.
+          Our regulars, by first name and last initial. Updated daily.
         </p>
       </div>
 
@@ -125,25 +124,7 @@ export function LeaderboardView({
           No one's on it yet.
         </p>
       ) : (
-        <ol aria-label={BOARDS.find((b) => b.id === board)?.label} className="space-y-0.5">
-          {entries.map((e) => (
-            <li
-              key={`${e.rank}-${e.name}`}
-              className={cn(
-                "grid grid-cols-[1.75rem_1fr_auto] items-center gap-2 rounded-xl px-2.5 py-2.5",
-                e.you && "bg-muted",
-              )}
-            >
-              <span
-                className={cn("text-sm font-semibold tabular-nums", e.rank > 3 && "font-normal text-muted-foreground")}
-              >
-                {e.rank}
-              </span>
-              <span className={cn("truncate", e.you && "font-semibold")}>{e.you ? "You" : e.name}</span>
-              <span className="text-sm text-muted-foreground tabular-nums">{e.value}</span>
-            </li>
-          ))}
-        </ol>
+        <BoardList board={board} label={BOARDS.find((b) => b.id === board)!.label} entries={entries} />
       )}
 
       {data.signedIn && shown?.yourRank && !youListed && (
