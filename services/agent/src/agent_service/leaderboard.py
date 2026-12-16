@@ -67,8 +67,8 @@ class ClientStats:
 @dataclass(frozen=True)
 class RankRace:
     months: list[str]  # "2026-01", oldest first, this month last
-    # The top clients by visits now, each with their rank on the visits board at the end of
-    # each month (None before their first visit), by phone number.
+    # The biggest climbers, biggest climb first, each with their rank on the visits board at
+    # the end of each month (None before their first visit), by phone number.
     people: list[tuple[str, list[int | None]]]
 
 
@@ -474,14 +474,19 @@ def hidden_phones(backend: BookingBackend, store: Store, now: Clock = utc_now) -
 
 RACE_PEOPLE = 5
 RACE_MONTHS = 12
+RACE_WITHIN = 25  # climbers who are now this high on the visits board, or higher
 
 
 def rank_race(
     stats: dict[str, ClientStats], today: date, people: int = RACE_PEOPLE
 ) -> RankRace | None:
-    """How the top `people` on the visits board got there: their rank at the end of each of
-    the last RACE_MONTHS months (this one so far), among the clients in `stats` (pass only
-    those shown). None until the saved counts have visits per month."""
+    """The biggest climbers on the visits board: the `people` (now within RACE_WITHIN) who
+    rose the most places over the last RACE_MONTHS months, with their rank at the end of
+    each month (this one so far), among the clients in `stats` (pass only those shown).
+    Someone new climbs from where they first came in. At the top, where a small shop's
+    regulars keep their places, the ranks barely move; further down they do.
+
+    None until the saved counts have visits per month, or if nobody climbed."""
     if not stats or any(s.by_month is None for s in stats.values()):
         return None
     y, m = today.year, today.month
@@ -508,7 +513,15 @@ def rank_race(
             place[phone] = place[prev] if tied and prev else i + 1
         for phone in stats:
             ranks[phone].append(place.get(phone))
-    top = sorted((p for p in stats if ranks[p][-1]), key=lambda p: ranks[p][-1])[:people]
+
+    def climb(phone: str) -> int:
+        seen = [r for r in ranks[phone] if r is not None]
+        return seen[0] - seen[-1]
+
+    climbers = [p for p in stats if (now := ranks[p][-1]) and now <= RACE_WITHIN and climb(p) > 0]
+    top = sorted(climbers, key=lambda p: (-climb(p), ranks[p][-1]))[:people]
+    if not top:
+        return None
     return RankRace(months=months, people=[(p, ranks[p]) for p in top])
 
 
