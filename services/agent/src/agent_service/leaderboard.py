@@ -38,10 +38,10 @@ from agent_service.square.client import normalize_phone
 from agent_service.square.models import Booking, Customer
 
 # The saved file's layout. Change it, or what counts as a visit, and bump this: a file with
-# another version is rebuilt. Version 1 had no counts per day; its boards are still read
-# while the daily job rebuilds it, so the board doesn't empty after a deploy.
-VERSION = 2
-READABLE = (1, 2)
+# another version is rebuilt. Older versions are still read while the rebuild runs, so the
+# board doesn't empty after a deploy: version 1 had no counts per day, version 2 no minutes.
+VERSION = 3
+READABLE = (1, 2, 3)
 LIVE_MONTHS = 2  # whole months before this one that are counted again on every run
 NO_HISTORY = timedelta(days=3 * 365)  # how far back to go if Square doesn't say when it opened
 KEPT_FOR = timedelta(minutes=1)
@@ -65,6 +65,9 @@ class ShopPulse:
     total: int  # cuts since the first one
     since: date | None  # the first cut
     weeks: list[tuple[date, int]]  # (Sunday the week starts on, cuts), oldest first
+    years: list[tuple[int, int]]  # (year, cuts), every year since the first cut
+    months: list[int]  # cuts in each calendar month, Jan to Dec, all years together
+    minutes: int | None  # booked minutes in all; None until the saved counts have them
 
 
 @dataclass(frozen=True)
@@ -72,6 +75,7 @@ class Counted:
     clients: dict[str, ClientStats]  # by phone number
     days: dict[str, int] | None  # cuts per shop-local day; None until the saved counts have them
     hidden: set[str] | None  # phone numbers hidden from the board; None if not saved yet
+    minutes: int | None = None  # booked minutes in all; None until the saved counts have them
 
 
 def streak_months(months: set[tuple[int, int]], today: date) -> int:
@@ -137,12 +141,14 @@ def _read(backend: BookingBackend, windows: list[tuple[datetime, datetime]]) -> 
 
 def _tally(
     clients: dict[str, dict], days: dict[str, int], bookings: list[Booking], before: datetime, tz
-) -> None:
+) -> int:
     """Add the visits among `bookings` (kept, and started before `before`) to `clients`, and
-    to the shop's cuts per day in `days`."""
+    to the shop's cuts per day in `days`. Returns their booked minutes."""
+    minutes = 0
     for booking in bookings:
         if not (booking.is_active and booking.customer_id and booking.start_at < before):
             continue
+        minutes += booking.duration_minutes or 0
         day = booking.start_at.astimezone(tz).date()
         days[day.isoformat()] = days.get(day.isoformat(), 0) + 1
         entry = clients.setdefault(
@@ -153,6 +159,7 @@ def _tally(
         month = day.strftime("%Y-%m")
         if month not in entry["months"]:
             entry["months"].append(month)
+    return minutes
 
 
 def _people(backend: BookingBackend, ids: list[str]) -> dict[str, dict]:
@@ -220,6 +227,7 @@ def freeze(
             "until": month_start(opened).isoformat(),
             "clients": {},
             "days": {},
+            "minutes": 0,
             "people": {},
         }
         if not rebuild:
@@ -231,7 +239,7 @@ def freeze(
     for i in range(0, len(windows), 6):
         batch = windows[i : i + 6]
         for (_, stop), bookings in zip(batch, _read(backend, batch), strict=True):
-            _tally(data["clients"], data["days"], bookings, stop, backend.tz)
+            data["minutes"] += _tally(data["clients"], data["days"], bookings, stop, backend.tz)
             data["until"] = stop.astimezone(backend.tz).date().isoformat()
             added += 1
         if first_build and not rebuild:
@@ -241,10 +249,16 @@ def freeze(
     upto = now()
     recent_clients: dict[str, dict] = {}
     recent_days: dict[str, int] = {}
+    recent_minutes = 0
     start = date.fromisoformat(data["until"])
     for bookings in _read(backend, _windows(start, upto, backend)):
-        _tally(recent_clients, recent_days, bookings, upto, backend.tz)
-    data["recent"] = {"at": _stamp(upto), "clients": recent_clients, "days": recent_days}
+        recent_minutes += _tally(recent_clients, recent_days, bookings, upto, backend.tz)
+    data["recent"] = {
+        "at": _stamp(upto),
+        "clients": recent_clients,
+        "days": recent_days,
+        "minutes": recent_minutes,
+    }
 
     data["people"] = _people(backend, sorted(set(data["clients"]) | set(recent_clients)))
     data["hidden"] = _hidden(backend)  # read last, so a choice made meanwhile is kept
@@ -279,6 +293,27 @@ def _stamp(moment: datetime) -> str:
 
 # A run that said it started longer ago than this has stopped (the job's limit is 10 minutes).
 RUNNING_FOR = timedelta(minutes=15)
+
+
+_asked_at: dict[int, datetime] = {}
+
+
+def needs_rebuild(store: Store, now: Clock = utc_now) -> bool:
+    """Whether the saved counts are missing or in an older layout, so the page should start
+    a rebuild rather than wait for the daily run (after a release that changes the layout).
+    Asked at most once every RUNNING_FOR per store and API instance, and not while one runs."""
+    if store.inline:
+        return False  # counted on the spot here (_count)
+    at = now()
+    with _lock:
+        asked = _asked_at.get(id(store))
+        if asked and timedelta(0) <= at - asked < RUNNING_FOR:
+            return False
+    if _current(store.load()) is not None or saved_summary(store, now)["running_since"]:
+        return False
+    with _lock:
+        _asked_at[id(store)] = at
+    return True
 
 
 def saved_summary(store: Store, now: Clock = utc_now) -> dict:
@@ -322,19 +357,21 @@ def _count(backend: BookingBackend, store: Store, at: datetime) -> Counted:
     hidden = set(data["hidden"]) if data and "hidden" in data else None
     if recent:
         live, live_days = recent["clients"], recent["days"]
+        live_minutes = recent.get("minutes", 0)
     else:
         # Not saved yet: read the months since the settled line from Square. If the daily
         # job is behind, the months between what's saved and the line are missing until it
         # catches up: better a short gap than a slow page.
-        live, live_days = {}, {}
+        live, live_days, live_minutes = {}, {}, 0
         for bookings in _read(backend, _windows(line, at, backend)):
-            _tally(live, live_days, bookings, at, backend.tz)
+            live_minutes += _tally(live, live_days, bookings, at, backend.tz)
     # The shop's numbers need every day since the first cut, so only once they're saved.
     days = None
     if data and "days" in data:
         days = dict(data["days"])
         for day, cuts in live_days.items():
             days[day] = days.get(day, 0) + cuts
+    minutes = data["minutes"] + live_minutes if data and "minutes" in data else None
     for customer_id, entry in live.items():
         saved = clients.get(customer_id)
         if saved is None:
@@ -368,7 +405,7 @@ def _count(backend: BookingBackend, store: Store, at: datetime) -> Counted:
             first=date.fromisoformat(min(clients[c]["first"] for c in ids)),
             streak=streak_months(months, today),  # type: ignore[arg-type]
         )
-    return Counted(clients=stats, days=days, hidden=hidden)
+    return Counted(clients=stats, days=days, hidden=hidden, minutes=minutes)
 
 
 def _stale(data: dict | None, today: date, line: date, backend: BookingBackend) -> bool:
@@ -415,10 +452,11 @@ def week_start(day: date) -> date:
 
 
 def shop_pulse(backend: BookingBackend, store: Store, now: Clock = utc_now) -> ShopPulse | None:
-    """The shop's numbers: cuts in all and in each of the last WEEKS weeks. None until the
-    saved counts have cuts per day (after the first daily job, or a recount)."""
+    """The shop's numbers: cuts in all, in each of the last WEEKS weeks, each year and each
+    calendar month, and booked minutes. None until the saved counts have cuts per day."""
     at = now()
-    days = _counted(backend, store, at).days
+    counted = _counted(backend, store, at)
+    days = counted.days
     if days is None:
         return None
     this_week = week_start(at.astimezone(backend.tz).date())
@@ -428,10 +466,20 @@ def shop_pulse(backend: BookingBackend, store: Store, now: Clock = utc_now) -> S
         start = week_start(date.fromisoformat(day))
         if start in weeks:
             weeks[start] += cuts
+    years: dict[int, int] = {}
+    months = [0] * 12
+    for day, cuts in days.items():
+        years[int(day[:4])] = years.get(int(day[:4]), 0) + cuts
+        months[int(day[5:7]) - 1] += cuts
+    if years:  # every year from the first, even one with no cuts
+        years = {y: years.get(y, 0) for y in range(min(years), at.astimezone(backend.tz).year + 1)}
     return ShopPulse(
         total=sum(days.values()),
         since=date.fromisoformat(min(days)) if days else None,
         weeks=sorted(weeks.items()),
+        years=sorted(years.items()),
+        months=months,
+        minutes=counted.minutes,
     )
 
 
@@ -439,6 +487,7 @@ def forget() -> None:
     """Drop the counts kept in memory, so the next read counts again."""
     with _lock:
         _kept.clear()
+        _asked_at.clear()
 
 
 def display_name(customer: Customer) -> str:

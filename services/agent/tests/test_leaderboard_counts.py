@@ -231,6 +231,71 @@ def test_the_shop_numbers_count_every_cut_week_by_week(shop):
         (date(2026, 11, 8), 1),
         (date(2026, 11, 15), 1),
     ]
+    assert pulse.years == [(2024, 2), (2025, 1), (2026, 4)]
+    assert pulse.months == [1, 0, 1, 0, 0, 1, 0, 0, 1, 1, 2, 0]  # Jan to Dec, all years
+    assert pulse.minutes == 7 * 55  # every cut a 55-minute clipper cut
+
+
+def test_years_with_no_cuts_still_show(fake_square):
+    fake_square.opened = date(2022, 1, 1)
+    ana = fake_square.create_customer("(408) 555-0177", "Ana", "Ruiz")
+    visit(fake_square, at(2022, 5, 1), ana.id)
+    visit(fake_square, at(2024, 5, 5), ana.id)
+    store = Saved()
+    freeze(fake_square, store, on(2026, 11, 18))
+    assert shop_pulse(fake_square, store, on(2026, 11, 18)).years == [
+        (2022, 1),
+        (2023, 0),
+        (2024, 1),
+        (2025, 0),
+        (2026, 0),
+    ]
+
+
+def test_a_file_from_before_minutes_shows_no_hours_and_is_rebuilt(shop):
+    store = Saved()
+    freeze(shop, store, on(2026, 11, 18))
+    old = store.load()
+    old["version"] = 2
+    old.pop("minutes")
+    old["recent"].pop("minutes")
+    store.save(old)
+    leaderboard.forget()
+    assert shop_pulse(shop, store, on(2026, 11, 18)).minutes is None
+    freeze(shop, store, on(2026, 11, 18))  # an older layout: rebuilt in full
+    assert store.load()["version"] == 3
+    leaderboard.forget()
+    assert shop_pulse(shop, store, on(2026, 11, 18)).minutes == 385
+
+
+def test_the_page_starts_a_rebuild_once_when_the_saved_counts_are_older(shop, clock):
+    store = Saved()
+    freeze(shop, store, clock)
+    rebuild = MagicMock()
+    client = TestClient(
+        create_app(backend=shop, clock=clock, leaderboard_store=store, leaderboard_rebuild=rebuild)
+    )
+    client.get("/visits/leaderboard")
+    rebuild.assert_not_called()  # current: the daily run keeps it
+
+    store.save(store.load() | {"version": 2})
+    client.get("/visits/leaderboard")
+    client.get("/visits/leaderboard")
+    rebuild.assert_called_once()  # once, not on every visit
+    body = client.get("/visits/leaderboard").json()
+    assert body["boards"][0]["entries"]  # the older counts show meanwhile
+
+
+def test_the_page_doesnt_start_a_rebuild_while_one_runs(shop, clock):
+    store = Saved()
+    freeze(shop, store, clock)
+    store.save(store.load() | {"version": 2, "running_since": clock().isoformat()})
+    rebuild = MagicMock()
+    client = TestClient(
+        create_app(backend=shop, clock=clock, leaderboard_store=store, leaderboard_rebuild=rebuild)
+    )
+    client.get("/visits/leaderboard")
+    rebuild.assert_not_called()
 
 
 def test_weeks_start_on_sunday():
@@ -333,6 +398,12 @@ def test_the_board_shows_the_shop_numbers_hidden_clients_included(shop, clock):
     body = client.get("/visits/leaderboard").json()
     assert (body["shop"]["total"], body["shop"]["since"]) == (7, "2024-01-21")
     assert body["shop"]["weeks"][-1] == {"start": "2026-11-15", "cuts": 1}
+    assert body["shop"]["years"] == [
+        {"year": 2024, "cuts": 2},
+        {"year": 2025, "cuts": 1},
+        {"year": 2026, "cuts": 4},
+    ]
+    assert body["shop"]["hours"] == 6  # 385 minutes
     assert "Sam" not in json.dumps(body["shop"])
 
 

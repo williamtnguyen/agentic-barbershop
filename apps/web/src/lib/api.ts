@@ -481,6 +481,12 @@ export interface ShopNumbers {
   since: string | null;
   /** The last 52 weeks, oldest first, each from the Sunday it starts on ("2026-12-13"). */
   weeks: { start: string; cuts: number }[];
+  /** Every year since the first cut. */
+  years: { year: number; cuts: number }[];
+  /** Cuts in each calendar month, Jan to Dec, all years together. */
+  months: number[];
+  /** Booked hours in all; null until the daily job saves them. */
+  hours: number | null;
 }
 
 export interface Leaderboard {
