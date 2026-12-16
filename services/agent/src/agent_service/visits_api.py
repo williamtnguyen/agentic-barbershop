@@ -183,6 +183,10 @@ class LeaderboardEntry(BaseModel):
     name: str  # first name and last initial
     value: str  # "31 visits", "since Mar 2024", "8 months"
     you: bool = False
+    # The same numbers, for the charts: nothing the labels don't already show.
+    visits: int
+    streak: int  # months in a row
+    since: date  # the month of their first visit
 
 
 class LeaderboardBoard(BaseModel):
@@ -230,7 +234,13 @@ def _leaderboard(backend: Backend, store: Store, now: Now, phone: str | None) ->
             board=board,
             entries=[
                 LeaderboardEntry(
-                    rank=rank, name=s.name, value=value_label(s, board), you=p == phone
+                    rank=rank,
+                    name=s.name,
+                    value=value_label(s, board),
+                    you=p == phone,
+                    visits=s.visits,
+                    streak=s.streak,
+                    since=s.first.replace(day=1),
                 )
                 for rank, p, s in rows[:SHOWN]
             ],

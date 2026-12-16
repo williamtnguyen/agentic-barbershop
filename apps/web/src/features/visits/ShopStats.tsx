@@ -34,7 +34,7 @@ export function ShopStats({ shop }: { shop: ShopNumbers }) {
   if (shop.total === 0) return null;
   const since = shop.since && day(shop.since).toLocaleDateString("en-US", { month: "short", year: "numeric" });
   return (
-    <section aria-label="Shop stats" className="space-y-5 border-b pb-6">
+    <section aria-label="Shop stats" className="space-y-5">
       <div>
         <p className="text-5xl font-semibold tracking-tight tabular-nums">{shop.total.toLocaleString("en-US")}</p>
         <p className="mt-1 text-sm text-muted-foreground">{since ? `cuts since ${since}` : "cuts"}</p>
