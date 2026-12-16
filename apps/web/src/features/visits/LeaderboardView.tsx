@@ -14,6 +14,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { BoardList } from "./BoardList";
+import { RankRace } from "./RankRace";
 
 const BOARDS: { id: LeaderboardId; label: string }[] = [
   { id: "visits", label: "Most visits" },
@@ -126,6 +127,8 @@ export function LeaderboardView({
       ) : (
         <BoardList board={board} label={BOARDS.find((b) => b.id === board)!.label} entries={entries} />
       )}
+
+      {board === "visits" && data.race && <RankRace race={data.race} />}
 
       {data.signedIn && shown?.yourRank && !youListed && (
         <p className="text-sm">

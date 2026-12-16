@@ -96,6 +96,7 @@ def test_the_first_build_counts_everything_since_the_shop_opened(shop):
         "visits": 2,
         "first": "2024-01-21",
         "months": ["2024-01", "2025-06"],
+        "per_month": {"2024-01": 1, "2025-06": 1},
     }
     assert data["people"][sam] == {"phone": SAM_E164, "name": "Sam O."}
 
@@ -263,7 +264,7 @@ def test_a_file_from_before_minutes_shows_no_hours_and_is_rebuilt(shop):
     leaderboard.forget()
     assert shop_pulse(shop, store, on(2026, 11, 18)).minutes is None
     freeze(shop, store, on(2026, 11, 18))  # an older layout: rebuilt in full
-    assert store.load()["version"] == 3
+    assert store.load()["version"] == leaderboard.VERSION
     leaderboard.forget()
     assert shop_pulse(shop, store, on(2026, 11, 18)).minutes == 385
 
@@ -296,6 +297,70 @@ def test_the_page_doesnt_start_a_rebuild_while_one_runs(shop, clock):
     )
     client.get("/visits/leaderboard")
     rebuild.assert_not_called()
+
+
+def test_the_rank_race_follows_the_top_five_month_by_month(fake_square):
+    fake_square.opened = date(2025, 10, 1)
+    ana = fake_square.create_customer("(408) 555-0101", "Ana", "Ruiz")
+    bo = fake_square.create_customer("(408) 555-0102", "Bo", "Lee")
+    for start in (at(2025, 12, 7), at(2026, 1, 4)):
+        visit(fake_square, start, ana.id)
+    for start in (at(2026, 3, 1), at(2026, 6, 7), at(2026, 9, 6)):
+        visit(fake_square, start, bo.id)  # catches Ana in June, passes her in September
+    store = Saved()
+    freeze(fake_square, store, on(2026, 11, 18))
+    race = leaderboard.rank_race(
+        client_stats(fake_square, store, on(2026, 11, 18)), date(2026, 11, 18)
+    )
+    assert race.months[0] == "2025-12" and race.months[-1] == "2026-11"  # 12, this one last
+    ranks = dict(race.people)
+    #                Dec Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov
+    assert ranks["+14085550101"] == [1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2]
+    assert ranks["+14085550102"] == [None, None, None, 2, 2, 2, 2, 2, 2, 1, 1, 1]
+    # Tied at two in June: Ana came first, so she keeps the lead until September.
+    assert [p for p, _ in race.people] == ["+14085550102", "+14085550101"]
+
+
+def test_the_rank_race_keeps_the_top_five_and_ranks_only_shown_clients(fake_square):
+    fake_square.opened = date(2026, 1, 1)
+    people = [fake_square.create_customer(f"(408) 555-01{i:02d}", f"P{i}", "X") for i in range(7)]
+    for i, person in enumerate(people):
+        for k in range(i + 1):
+            visit(fake_square, at(2026, 1 + k, 4, 9 + i), person.id)
+    store = Saved()
+    freeze(fake_square, store, on(2026, 11, 18))
+    stats = client_stats(fake_square, store, on(2026, 11, 18))
+    race = leaderboard.rank_race(stats, date(2026, 11, 18))
+    assert [ranks[-1] for _, ranks in race.people] == [1, 2, 3, 4, 5]
+    top = race.people[0][0]
+    shown = {p: s for p, s in stats.items() if p != top}  # the leader hid
+    assert leaderboard.rank_race(shown, date(2026, 11, 18)).people[0][1][-1] == 1
+
+
+def test_no_rank_race_until_the_saved_counts_have_visits_per_month(shop):
+    store = Saved()
+    freeze(shop, store, on(2026, 11, 18))
+    old = store.load()
+    for entry in [*old["clients"].values(), *old["recent"]["clients"].values()]:
+        entry.pop("per_month")
+    store.save(old | {"version": 3})
+    leaderboard.forget()
+    assert (
+        leaderboard.rank_race(client_stats(shop, store, on(2026, 11, 18)), date(2026, 11, 18))
+        is None
+    )
+
+
+def test_the_board_sends_the_rank_race(shop, clock):
+    store = Saved()
+    freeze(shop, store, clock)
+    client = TestClient(create_app(backend=shop, clock=clock, leaderboard_store=store))
+    race = client.get("/visits/leaderboard").json()["race"]
+    assert len(race["months"]) == 12
+    assert [(p["name"], p["ranks"][-1], p["you"]) for p in race["people"]] == [
+        ("Sam O.", 1, False),
+        ("Devon K.", 2, False),
+    ]
 
 
 def test_weeks_start_on_sunday():

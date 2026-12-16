@@ -27,7 +27,7 @@ Each count is kept in memory for a minute: reading the snapshot is one small fil
 import threading
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 
@@ -39,9 +39,10 @@ from agent_service.square.models import Booking, Customer
 
 # The saved file's layout. Change it, or what counts as a visit, and bump this: a file with
 # another version is rebuilt. Older versions are still read while the rebuild runs, so the
-# board doesn't empty after a deploy: version 1 had no counts per day, version 2 no minutes.
-VERSION = 3
-READABLE = (1, 2, 3)
+# board doesn't empty after a deploy: version 1 had no counts per day, version 2 no minutes,
+# version 3 no visits per month for each client.
+VERSION = 4
+READABLE = (1, 2, 3, 4)
 LIVE_MONTHS = 2  # whole months before this one that are counted again on every run
 NO_HISTORY = timedelta(days=3 * 365)  # how far back to go if Square doesn't say when it opened
 KEPT_FOR = timedelta(minutes=1)
@@ -58,6 +59,17 @@ class ClientStats:
     visits: int
     first: date  # their first visit
     streak: int  # months in a row with a cut, up to this month (or last, if not in yet)
+    # Visits in each month ("2026-03": 2), for the rank race; None until the saved counts
+    # have them.
+    by_month: dict[str, int] | None = field(default=None, compare=False)
+
+
+@dataclass(frozen=True)
+class RankRace:
+    months: list[str]  # "2026-01", oldest first, this month last
+    # The top clients by visits now, each with their rank on the visits board at the end of
+    # each month (None before their first visit), by phone number.
+    people: list[tuple[str, list[int | None]]]
 
 
 @dataclass(frozen=True)
@@ -159,6 +171,8 @@ def _tally(
         month = day.strftime("%Y-%m")
         if month not in entry["months"]:
             entry["months"].append(month)
+        per_month = entry.setdefault("per_month", {})
+        per_month[month] = per_month.get(month, 0) + 1
     return minutes
 
 
@@ -382,6 +396,11 @@ def _count(backend: BookingBackend, store: Store, at: datetime) -> Counted:
                 "first": min(saved["first"], entry["first"]),
                 "months": sorted(set(saved["months"]) | set(entry["months"])),
             }
+            if "per_month" in saved and "per_month" in entry:
+                per_month = dict(saved["per_month"])
+                for month, n in entry["per_month"].items():
+                    per_month[month] = per_month.get(month, 0) + n
+                clients[customer_id]["per_month"] = per_month
     unknown = [c for c in clients if c not in people]
     if unknown:
         people.update(_people(backend, unknown))
@@ -399,11 +418,18 @@ def _count(backend: BookingBackend, store: Store, at: datetime) -> Counted:
             continue
         main = max(named, key=lambda c: clients[c]["visits"])
         months = {tuple(int(x) for x in m.split("-")) for c in ids for m in clients[c]["months"]}
+        by_month: dict[str, int] | None = None
+        if all("per_month" in clients[c] for c in ids):
+            by_month = {}
+            for c in ids:
+                for month, n in clients[c]["per_month"].items():
+                    by_month[month] = by_month.get(month, 0) + n
         stats[phone] = ClientStats(
             name=people[main]["name"],
             visits=sum(clients[c]["visits"] for c in ids),
             first=date.fromisoformat(min(clients[c]["first"] for c in ids)),
             streak=streak_months(months, today),  # type: ignore[arg-type]
+            by_month=by_month,
         )
     return Counted(clients=stats, days=days, hidden=hidden, minutes=minutes)
 
@@ -444,6 +470,46 @@ def hidden_phones(backend: BookingBackend, store: Store, now: Clock = utc_now) -
     """Phone numbers hidden from the board: from the snapshot, or Square if not saved yet."""
     hidden = _counted(backend, store, now()).hidden
     return hidden if hidden is not None else set(_hidden(backend))
+
+
+RACE_PEOPLE = 5
+RACE_MONTHS = 12
+
+
+def rank_race(
+    stats: dict[str, ClientStats], today: date, people: int = RACE_PEOPLE
+) -> RankRace | None:
+    """How the top `people` on the visits board got there: their rank at the end of each of
+    the last RACE_MONTHS months (this one so far), among the clients in `stats` (pass only
+    those shown). None until the saved counts have visits per month."""
+    if not stats or any(s.by_month is None for s in stats.values()):
+        return None
+    y, m = today.year, today.month
+    months = []
+    for _ in range(RACE_MONTHS):
+        months.append(f"{y:04d}-{m:02d}")
+        y, m = (y, m - 1) if m > 1 else (y - 1, 12)
+    months.reverse()
+    ranks: dict[str, list[int | None]] = {phone: [] for phone in stats}
+    for month in months:
+        upto = {
+            phone: sum(n for k, n in (s.by_month or {}).items() if k <= month)
+            for phone, s in stats.items()
+        }
+        rows = sorted(
+            (p for p in stats if upto[p] > 0),
+            key=lambda p: (upto[p], -stats[p].first.toordinal()),
+            reverse=True,
+        )
+        place: dict[str, int] = {}
+        for i, phone in enumerate(rows):
+            prev = rows[i - 1] if i else None
+            tied = prev and (upto[prev], stats[prev].first) == (upto[phone], stats[phone].first)
+            place[phone] = place[prev] if tied and prev else i + 1
+        for phone in stats:
+            ranks[phone].append(place.get(phone))
+    top = sorted((p for p in stats if ranks[p][-1]), key=lambda p: ranks[p][-1])[:people]
+    return RankRace(months=months, people=[(p, ranks[p]) for p in top])
 
 
 def week_start(day: date) -> date:

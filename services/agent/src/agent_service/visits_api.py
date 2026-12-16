@@ -19,6 +19,7 @@ from agent_service.leaderboard import (
     hidden_phones,
     needs_rebuild,
     note_hidden,
+    rank_race,
     ranked,
     shop_pulse,
     sort_key,
@@ -217,10 +218,23 @@ class ShopNumbers(BaseModel):
     hours: int | None  # booked hours in all, rounded; None until saved
 
 
+class RacePerson(BaseModel):
+    name: str
+    you: bool = False
+    ranks: list[int | None]  # on the visits board at the end of each month; None before
+
+
+class RankRaceOut(BaseModel):
+    months: list[str]  # "2026-01", oldest first, this month (so far) last
+    people: list[RacePerson]  # today's top 5 by visits
+
+
 class Leaderboard(BaseModel):
     boards: list[LeaderboardBoard]
     # The shop's own numbers, no names; None until the saved counts have them.
     shop: ShopNumbers | None = None
+    # How the visits board's top 5 got there; None until the saved counts have it.
+    race: RankRaceOut | None = None
     signed_in: bool
     # Signed in: whether they're shown (they've visits and haven't hidden), and as what.
     on_board: bool = False
@@ -278,9 +292,21 @@ def _leaderboard(backend: Backend, store: Store, now: Now, phone: str | None) ->
             months=pulse.months,
             hours=round(pulse.minutes / 60) if pulse.minutes is not None else None,
         )
+    today = now().astimezone(backend.tz).date()
+    race = rank_race({p: stats[p] for p in shown}, today)
+    race_out = None
+    if race and len(race.people) > 1:
+        race_out = RankRaceOut(
+            months=race.months,
+            people=[
+                RacePerson(name=stats[p].name, you=p == phone, ranks=ranks)
+                for p, ranks in race.people
+            ],
+        )
     return Leaderboard(
         boards=boards,
         shop=shop,
+        race=race_out,
         signed_in=phone is not None,
         on_board=you is not None and phone not in hidden,
         shown_as=shown_as,
