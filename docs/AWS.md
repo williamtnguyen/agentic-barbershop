@@ -271,5 +271,7 @@ counts every booking since the Square location was made (a minute or so). The pa
 only the file, so the board and Shop stats are as of the last run; hiding or showing
 yourself changes the file at once. Square stays the record: delete the file, or press
 **Recount from Square** on the admin page, and it's rebuilt. Until the first run, the
-leaderboard shows the last couple of months, read from Square, and Shop stats waits.
+leaderboard shows the last couple of months, read from Square, and Shop stats waits. When a
+release changes what's saved, the first visit after it starts a rebuild, and the page shows
+the older counts until it's done.
 Nothing to set up; the stack wires the bucket and the function into the app.

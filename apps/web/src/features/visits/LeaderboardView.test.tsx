@@ -173,21 +173,35 @@ describe("LeaderboardView", () => {
     expect(streaks.map(filled)).toEqual([12, 6, 3, 1]); // 14 months shows as all 12
   });
 
-  it("leads with the shop's numbers: cuts in all, a dot per cut, a square per week", async () => {
+  it("leads with what only grows: cuts, hours, the next milestone, a dot for every cut", async () => {
     const weeks = Array.from({ length: 52 }, (_, i) => ({
       start: new Date(Date.UTC(2025, 11, 21) + i * 7 * 86_400_000).toISOString().slice(0, 10),
       cuts: i === 50 ? 0 : (i % 5) + 4,
     }));
-    mockApi(() => ({ ...PUBLIC, shop: { total: 612, since: "2024-01-21", weeks } }));
+    const years = [
+      { year: 2021, cuts: 38 },
+      { year: 2022, cuts: 92 },
+      { year: 2023, cuts: 0 },
+      { year: 2024, cuts: 134 },
+    ];
+    const months = [48, 41, 50, 47, 52, 58, 55, 61, 49, 53, 57, 71];
+    mockApi(() => ({ ...PUBLIC, shop: { total: 622, since: "2021-03-07", weeks, years, months, hours: 466 } }));
     render(<ShopStatsView />);
 
     const stats = await screen.findByRole("region", { name: "Shop stats" });
-    expect(within(stats).getByText("612")).toBeInTheDocument();
-    expect(within(stats).getByText("cuts since Jan 2024")).toBeInTheDocument();
-    const [recent, year] = within(stats).getAllByRole("img");
-    expect(recent.querySelectorAll("circle")).toHaveLength(weeks.slice(-12).reduce((n, w) => n + w.cuts, 0));
-    expect(recent).toHaveAccessibleName(/oldest first: 4, 5, 6, 7, 8, 4, 5, 6, 7, 8, 0, 5$/);
-    expect(recent.querySelector("line")).not.toBeNull(); // a week with no cuts
+    expect(within(stats).getByText("622")).toBeInTheDocument();
+    expect(within(stats).getByText("cuts since March 2021")).toBeInTheDocument();
+    expect(within(stats).getByText("About 466 hours in the chair")).toBeInTheDocument();
+    expect(within(stats).getByText("Next up: cut #700")).toBeInTheDocument();
+    expect(within(stats).getByText("78 to go")).toBeInTheDocument();
+    expect(within(stats).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "622");
+
+    const [wall, year, busiest] = within(stats).getAllByRole("img");
+    expect(within(stats).getByRole("heading", { name: "Every cut since 2021" })).toBeInTheDocument();
+    expect(wall.querySelectorAll("circle")).toHaveLength(38 + 92 + 134); // a year with none keeps its row
+    expect(wall).toHaveAccessibleName("Cuts each year: 2021, 38; 2022, 92; 2023, 0; 2024, 134");
+    expect(within(stats).getByText("One dot per cut")).toBeInTheDocument();
+
     // The last 12 months, Jan to Dec 2026: last December's two weeks fall outside.
     expect(year.querySelectorAll("rect")).toHaveLength(50);
     expect(year).toHaveAccessibleName("Past 12 months: 49 of 50 weeks with cuts");
@@ -206,19 +220,35 @@ describe("LeaderboardView", () => {
       "Dec",
     ]);
     expect(within(year).getByText("Week of Dec 6: 0 cuts")).toBeInTheDocument();
+
+    expect(busiest).toHaveAccessibleName("Busiest month: Dec");
+    expect(busiest).not.toHaveTextContent(/\d/); // shape only, no numbers
   });
 
-  it("shades a week by its cuts, not by the busiest week, and fits the dots to the busiest", async () => {
+  it("shades a week by its cuts, and lets a dot stand for more cuts in a busy shop", async () => {
     const weeks = Array.from({ length: 52 }, (_, i) => ({
       start: `2026-01-${String((i % 28) + 1).padStart(2, "0")}`,
       cuts: i % 3,
     }));
-    mockApi(() => ({ ...PUBLIC, shop: { total: 52, since: "2026-01-04", weeks } }));
+    const years = [
+      { year: 2025, cuts: 1500 },
+      { year: 2026, cuts: 1300 },
+    ];
+    mockApi(() => ({
+      ...PUBLIC,
+      shop: { total: 2800, since: "2025-01-04", weeks, years, months: Array(12).fill(0), hours: null },
+    }));
     render(<ShopStatsView />);
-    const [recent, year] = within(await screen.findByRole("region", { name: "Shop stats" })).getAllByRole("img");
+    const stats = await screen.findByRole("region", { name: "Shop stats" });
+    expect(within(stats).getByText("cuts since January 2025")).toBeInTheDocument();
+    expect(within(stats).queryByText(/hours in the chair/)).toBeNull(); // not saved yet
+    expect(within(stats).getByText("Next up: cut #3,000")).toBeInTheDocument();
+    const [wall, year] = within(stats).getAllByRole("img"); // no busiest months without cuts
+    expect(within(stats).getAllByRole("img")).toHaveLength(2);
+    expect(wall.querySelectorAll("circle")).toHaveLength(300 + 260);
+    expect(within(stats).getByText("One dot per 5 cuts")).toBeInTheDocument();
     const twos = [...year.querySelectorAll("rect")].filter((r) => r.textContent?.endsWith(": 2 cuts"));
     expect(twos[0].getAttribute("class")).toContain("55%"); // the second shade, though 2 is the most
-    expect(recent.getAttribute("viewBox")).toBe("0 0 300 74"); // room for 4 dots, not 8
   });
 
   it("says when Shop stats will show, until the shop's numbers are saved", async () => {

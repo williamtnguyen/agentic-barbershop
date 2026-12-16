@@ -17,6 +17,7 @@ from agent_service.leaderboard import (
     counts,
     display_name,
     hidden_phones,
+    needs_rebuild,
     note_hidden,
     ranked,
     shop_pulse,
@@ -202,10 +203,18 @@ class ShopWeek(BaseModel):
     cuts: int
 
 
+class ShopYear(BaseModel):
+    year: int
+    cuts: int
+
+
 class ShopNumbers(BaseModel):
     total: int  # cuts since the first one
     since: date | None
     weeks: list[ShopWeek]  # the last 52, oldest first, this week last
+    years: list[ShopYear]  # every year since the first cut
+    months: list[int]  # cuts in each calendar month, Jan to Dec, all years together
+    hours: int | None  # booked hours in all, rounded; None until saved
 
 
 class Leaderboard(BaseModel):
@@ -261,7 +270,14 @@ def _leaderboard(backend: Backend, store: Store, now: Now, phone: str | None) ->
     shop = None
     if pulse:
         weeks = [ShopWeek(start=start, cuts=cuts) for start, cuts in pulse.weeks]
-        shop = ShopNumbers(total=pulse.total, since=pulse.since, weeks=weeks)
+        shop = ShopNumbers(
+            total=pulse.total,
+            since=pulse.since,
+            weeks=weeks,
+            years=[ShopYear(year=y, cuts=c) for y, c in pulse.years],
+            months=pulse.months,
+            hours=round(pulse.minutes / 60) if pulse.minutes is not None else None,
+        )
     return Leaderboard(
         boards=boards,
         shop=shop,
@@ -273,6 +289,7 @@ def _leaderboard(backend: Backend, store: Store, now: Now, phone: str | None) ->
 
 @router.get("/leaderboard")
 def leaderboard(
+    request: Request,
     backend: Backend,
     store: LeaderboardStore,
     key: VerificationKey,
@@ -281,6 +298,10 @@ def leaderboard(
 ) -> Leaderboard:
     """The shop leaderboard, open to all; signed in, it adds the client's own spot."""
     phone = session_phone(key, session, now())
+    if needs_rebuild(store, now):
+        # A release changed what's saved: rebuild now rather than at the daily run. The board
+        # reads the older counts meanwhile.
+        request.app.state.start_leaderboard_rebuild()
     try:
         return _leaderboard(backend, store, now, phone)
     except SquareError as error:
