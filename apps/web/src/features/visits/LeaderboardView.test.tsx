@@ -121,6 +121,50 @@ describe("LeaderboardView", () => {
     expect(screen.queryByRole("switch")).toBeNull();
   });
 
+  it("draws the rank race under most visits, your line strongest, gaps where you're off the chart", async () => {
+    const months = [
+      "2025-12",
+      "2026-01",
+      "2026-02",
+      "2026-03",
+      "2026-04",
+      "2026-05",
+      "2026-06",
+      "2026-07",
+      "2026-08",
+      "2026-09",
+      "2026-10",
+      "2026-11",
+    ];
+    const race = {
+      months,
+      people: [
+        { name: "Ana R.", you: false, ranks: [1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1] },
+        { name: "Marcus T.", you: true, ranks: [null, null, 12, 9, 6, 4, 3, 3, 2, 1, 2, 2] },
+      ],
+    };
+    mockApi(() => ({ ...PUBLIC, race }));
+    render(<LeaderboardView session={null} onSignIn={() => {}} onSignedOut={() => {}} />);
+    const user = userEvent.setup();
+
+    const chart = await screen.findByRole("img", { name: /^Rank race:/ });
+    expect(chart).toHaveAccessibleName(
+      "Rank race: Ana R., #1 now, between #1 and #2 this year; you, #2 now, between #1 and #12 this year",
+    );
+    expect(within(chart).getByText("You")).toHaveClass("font-medium"); // yours is the strong line
+    const yours = [...chart.querySelectorAll("path")].filter((p) => p.getAttribute("stroke-width") === "2.5");
+    expect(yours).toHaveLength(1);
+    expect(yours[0].getAttribute("d")!.match(/[ML]/g)).toHaveLength(9); // from March's #9; #12 is off the chart
+    expect(
+      within(chart)
+        .getAllByText(/^\d+$/)
+        .map((t) => t.textContent),
+    ).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]); // down to #10: #12 is below the chart
+
+    await user.click(screen.getByRole("radio", { name: "Longest client" }));
+    expect(screen.queryByRole("img", { name: /^Rank race:/ })).toBeNull(); // only with most visits
+  });
+
   it("opens the Visits tab on Shop stats, with the Leaderboard and Your visits beside it", async () => {
     mockApi(() => PUBLIC);
     render(<VisitsPanel onBook={() => {}} onBookAgain={() => {}} />);

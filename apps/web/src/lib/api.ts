@@ -489,8 +489,18 @@ export interface ShopNumbers {
   hours: number | null;
 }
 
+/** How the visits board's top 5 got there, month by month. */
+export interface RankRace {
+  /** "2026-01", oldest first, this month (so far) last. */
+  months: string[];
+  /** Today's top by visits, each with their rank at the end of each month (null before their first visit). */
+  people: { name: string; you: boolean; ranks: (number | null)[] }[];
+}
+
 export interface Leaderboard {
   boards: LeaderboardBoard[];
+  /** Null until the daily job has saved visits per month. */
+  race: RankRace | null;
   /** Null until the daily job has saved cuts per day. */
   shop: ShopNumbers | null;
   signedIn: boolean;
@@ -507,6 +517,7 @@ interface LeaderboardBody {
     your_value: string | null;
   }[];
   shop?: ShopNumbers | null;
+  race?: RankRace | null;
   signed_in: boolean;
   on_board: boolean;
   shown_as: string | null;
@@ -521,6 +532,7 @@ function toLeaderboard(body: LeaderboardBody): Leaderboard {
       yourValue: b.your_value,
     })),
     shop: body.shop ?? null,
+    race: body.race ?? null,
     signedIn: body.signed_in,
     onBoard: body.on_board,
     shownAs: body.shown_as,
