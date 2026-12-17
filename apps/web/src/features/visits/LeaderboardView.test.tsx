@@ -121,7 +121,7 @@ describe("LeaderboardView", () => {
     expect(screen.queryByRole("switch")).toBeNull();
   });
 
-  it("draws the rank race under most visits, your line strongest, gaps where you're off the chart", async () => {
+  it("draws the biggest climbers under most visits, on a log scale, your line strongest", async () => {
     const months = [
       "2025-12",
       "2026-01",
@@ -139,30 +139,34 @@ describe("LeaderboardView", () => {
     const race = {
       months,
       people: [
-        { name: "Ana R.", you: false, ranks: [1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1] },
-        { name: "Marcus T.", you: true, ranks: [null, null, 12, 9, 6, 4, 3, 3, 2, 1, 2, 2] },
+        { name: "Ana R.", you: false, ranks: [40, 38, 33, 30, 26, 22, 19, 17, 15, 13, 12, 12] },
+        { name: "Marcus T.", you: true, ranks: [null, null, 31, 28, 24, 21, 18, 16, 15, 14, 13, 13] },
+        { name: "Bo L.", you: false, ranks: [9, 9, 9, 9, 9, 8, 8, 8, 8, 8, 8, 7] },
       ],
     };
     mockApi(() => ({ ...PUBLIC, race }));
     render(<LeaderboardView session={null} onSignIn={() => {}} onSignedOut={() => {}} />);
     const user = userEvent.setup();
 
-    const chart = await screen.findByRole("img", { name: /^Rank race:/ });
+    expect(await screen.findByRole("heading", { name: "Biggest climbers, last 12 months" })).toBeInTheDocument();
+    const chart = screen.getByRole("img", { name: /^Biggest climbers:/ });
     expect(chart).toHaveAccessibleName(
-      "Rank race: Ana R., #1 now, between #1 and #2 this year; you, #2 now, between #1 and #12 this year",
+      "Biggest climbers: Ana R., from #40 to #12; you, from #31 to #13; Bo L., from #9 to #7",
     );
     expect(within(chart).getByText("You")).toHaveClass("font-medium"); // yours is the strong line
     const yours = [...chart.querySelectorAll("path")].filter((p) => p.getAttribute("stroke-width") === "2.5");
-    expect(yours).toHaveLength(1);
-    expect(yours[0].getAttribute("d")!.match(/[ML]/g)).toHaveLength(9); // from March's #9; #12 is off the chart
+    expect(yours[0].getAttribute("d")!.match(/[ML]/g)).toHaveLength(10); // from March, when you came in
     expect(
       within(chart)
-        .getAllByText(/^\d+$/)
+        .getAllByText(/^#\d+$/)
         .map((t) => t.textContent),
-    ).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]); // down to #10: #12 is below the chart
+    ).toEqual(["#7", "#10", "#20"]);
+    // Close ranks at the end (#12, #13) still get their names a line apart.
+    const at = (name: string) => Number(within(chart).getByText(name).getAttribute("y"));
+    expect(at("You") - at("Ana R.")).toBeGreaterThanOrEqual(11);
 
     await user.click(screen.getByRole("radio", { name: "Longest client" }));
-    expect(screen.queryByRole("img", { name: /^Rank race:/ })).toBeNull(); // only with most visits
+    expect(screen.queryByRole("img", { name: /^Biggest climbers:/ })).toBeNull(); // only with most visits
   });
 
   it("opens the Visits tab on Shop stats, with the Leaderboard and Your visits beside it", async () => {

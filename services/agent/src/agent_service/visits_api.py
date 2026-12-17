@@ -226,14 +226,15 @@ class RacePerson(BaseModel):
 
 class RankRaceOut(BaseModel):
     months: list[str]  # "2026-01", oldest first, this month (so far) last
-    people: list[RacePerson]  # today's top 5 by visits
+    people: list[RacePerson]  # the 5 who climbed the most places, biggest climb first
 
 
 class Leaderboard(BaseModel):
     boards: list[LeaderboardBoard]
     # The shop's own numbers, no names; None until the saved counts have them.
     shop: ShopNumbers | None = None
-    # How the visits board's top 5 got there; None until the saved counts have it.
+    # The biggest climbers on the visits board this year; None until the saved counts have
+    # it, or if nobody climbed.
     race: RankRaceOut | None = None
     signed_in: bool
     # Signed in: whether they're shown (they've visits and haven't hidden), and as what.
@@ -295,7 +296,7 @@ def _leaderboard(backend: Backend, store: Store, now: Now, phone: str | None) ->
     today = now().astimezone(backend.tz).date()
     race = rank_race({p: stats[p] for p in shown}, today)
     race_out = None
-    if race and len(race.people) > 1:
+    if race:
         race_out = RankRaceOut(
             months=race.months,
             people=[
