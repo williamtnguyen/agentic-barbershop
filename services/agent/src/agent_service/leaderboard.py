@@ -24,6 +24,7 @@ cuts each week, saved as a count per day with no names, so hidden clients count 
 Each count is kept in memory for a minute: reading the snapshot is one small file.
 """
 
+import re
 import threading
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -425,7 +426,7 @@ def _count(backend: BookingBackend, store: Store, at: datetime) -> Counted:
                 for month, n in clients[c]["per_month"].items():
                     by_month[month] = by_month.get(month, 0) + n
         stats[phone] = ClientStats(
-            name=people[main]["name"],
+            name=capitalized(people[main]["name"]),  # saved before names were tidied
             visits=sum(clients[c]["visits"] for c in ids),
             first=date.fromisoformat(min(clients[c]["first"] for c in ids)),
             streak=streak_months(months, today),  # type: ignore[arg-type]
@@ -571,9 +572,17 @@ def forget() -> None:
 
 def display_name(customer: Customer) -> str:
     """First name and last initial: "Marcus T."."""
-    first = (customer.given_name or "").strip() or "Client"
+    first = capitalized((customer.given_name or "").strip()) or "Client"
     last = (customer.family_name or "").strip()
     return f"{first} {last[0].upper()}." if last else first
+
+
+def capitalized(name: str) -> str:
+    """A name as typed into Square, with each part starting in a capital: "haider" and
+    "HAIDER" become "Haider", "jean-luc" "Jean-Luc". Capitals inside a part stay ("DeShawn")."""
+    if len(name) > 1 and name.isupper():
+        name = name.lower()
+    return re.sub(r"(^|[\s\-'])(\w)", lambda m: m.group(1) + m.group(2).upper(), name)
 
 
 def sort_key(stats: ClientStats, board: Board) -> tuple:
