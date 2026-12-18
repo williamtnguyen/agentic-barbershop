@@ -19,6 +19,7 @@ from agent_service.booking import Clock, utc_now
 from agent_service.booking_api import Human
 from agent_service.booking_api import router as booking_router
 from agent_service.chat_session import AgentFactory, ChatState, ChatTurn, run_chat
+from agent_service.consult_api import photos_router as consult_photos_router
 from agent_service.consult_api import router as consult_router
 from agent_service.human import FAILED as HUMAN_FAILED
 from agent_service.human import PASS_TTL, Verifier, issue_pass, siteverify
@@ -29,6 +30,7 @@ from agent_service.settings import get_settings
 from agent_service.square.backend import BookingBackend
 from agent_service.square_webhook import router as square_webhook_router
 from agent_service.square_webhook import webhook_url
+from agent_service.style_photos import MemoryPhotoStore, PhotoStore, S3PhotoStore
 from agent_service.usage import CHAT_PAUSED, record_model_call
 from agent_service.verification import verification_key
 from agent_service.visits_api import router as visits_router
@@ -101,6 +103,7 @@ def create_app(
     turnstile_secret: str | None = None,
     turnstile_verify: Verifier = siteverify,
     leaderboard_store: Store | None = None,
+    photo_store: PhotoStore | None = None,
     leaderboard_rebuild: Callable[[], None] | None = None,
 ) -> FastAPI:
     """Build the app. Anything not passed in is built from settings on first use.
@@ -186,6 +189,16 @@ def create_app(
 
     app.state.start_leaderboard_rebuild = start_leaderboard_rebuild
 
+    def get_photo_store() -> PhotoStore:
+        """Style photos: the data bucket when deployed (DATA_BUCKET), else memory."""
+        if app.state.photo_store is None:
+            bucket = get_settings().data_bucket
+            app.state.photo_store = S3PhotoStore(bucket) if bucket else MemoryPhotoStore()
+        return app.state.photo_store
+
+    app.state.photo_store = photo_store
+    app.state.get_photo_store = get_photo_store
+
     def get_consult_model() -> Model:
         if app.state.consult_model is None:
             app.state.consult_model = build_model(get_settings())
@@ -232,6 +245,7 @@ def create_app(
     app.include_router(booking_router)
     app.include_router(admin_router)
     app.include_router(consult_router)
+    app.include_router(consult_photos_router)
     app.include_router(square_webhook_router)
     app.include_router(visits_router)
 

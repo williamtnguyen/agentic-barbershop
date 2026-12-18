@@ -25,7 +25,7 @@ flowchart LR
   params[("Parameter Store<br/>settings, secrets")]:::aws
   sms["End User Messaging SMS"]:::aws
   workers["Texts, reminders, leaderboard<br/>Lambda, SNS, EventBridge"]:::service
-  saved[("Saved counts<br/>private S3")]:::aws
+  saved[("Saved counts, style photos<br/>private S3")]:::aws
   gha["GitHub Actions<br/>CI, approve, CDK deploy"]:::aws
 
   memory[("Client memory")]:::data
@@ -34,6 +34,7 @@ flowchart LR
   client --> cdn
   barber --> cdn
   cdn -->|/api| api
+  cdn -->|/style-photos| saved
   api --> frontdesk
   api --> owner
   api --> consult
@@ -136,6 +137,7 @@ Each line is roughly one small PR.
 - [x] Leaderboard: most visits, longest client and months in a row since the shop opened; counted once a day into a saved snapshot the page reads; every client as first name and last initial unless they hide themselves (or the owner hides them from the admin page); signed in, your own spot
 - [x] Leaderboard as its own tab, each board drawn: a podium and bars for most visits, and the biggest climbers over the last 12 months, a line from each first visit for longest client, a pip per month for streaks
 - [x] Shop stats as the Visits tab's first part, with no names: cuts and hours in the chair since the first, the next milestone, a dot for every cut by year, a square per week for the last 12 months, and the busiest months
+- [x] Style photos: the owner adds photos of the shop's own cuts (only with the client's OK) from the admin page, and they show on the consult's picks of that cut
 - [ ] Texted code to sign in, once texting is on
 
 **Admin and door access**

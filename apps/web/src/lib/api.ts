@@ -787,6 +787,8 @@ export interface StyleRecommendation {
   barber_notes: { top: string; sides: string; beard: string | null };
   reasons: { principle: string; text: string }[];
   cautions: string[];
+  /** The shop's own photos of this cut, oldest first; empty until the owner adds some. */
+  photos: string[];
 }
 
 export async function getStyles(
@@ -798,6 +800,34 @@ export async function getStyles(
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ face, hair, preferences }),
+  });
+}
+
+/** A style in the catalog, with the shop's photos of it, for the admin page. */
+export interface StylePhotos {
+  id: string;
+  name: string;
+  photos: { id: string; url: string }[];
+}
+
+export async function getStylePhotos(token: string): Promise<StylePhotos[]> {
+  const body = await request<{ styles: StylePhotos[] }>("/admin/styles", { headers: bearer(token) });
+  return body.styles;
+}
+
+/** Add a photo of a cut (a base64 JPEG), only with the client's OK. Returns the style. */
+export function addStylePhoto(token: string, styleId: string, jpegBase64: string): Promise<StylePhotos> {
+  return request<StylePhotos>(`/admin/styles/${encodeURIComponent(styleId)}/photos`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...bearer(token) },
+    body: JSON.stringify({ photo: jpegBase64, consent: true }),
+  });
+}
+
+export function removeStylePhoto(token: string, styleId: string, photoId: string): Promise<StylePhotos> {
+  return request<StylePhotos>(`/admin/styles/${encodeURIComponent(styleId)}/photos/${encodeURIComponent(photoId)}`, {
+    method: "DELETE",
+    headers: bearer(token),
   });
 }
 

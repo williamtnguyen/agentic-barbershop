@@ -116,6 +116,8 @@ function growth(months: number | null) {
 }
 
 function StyleCard({ rec, top, onBook }: { rec: StyleRecommendation; top: boolean; onBook: () => void }) {
+  // Missing only from a server older than this page (mid-deploy, say): no photos, not a crash.
+  const photos = rec.photos ?? [];
   return (
     <article className="rise-in space-y-4 rounded-[20px] border bg-card p-4" aria-label={rec.cut}>
       <div className="flex items-center justify-between gap-3">
@@ -125,6 +127,21 @@ function StyleCard({ rec, top, onBook }: { rec: StyleRecommendation; top: boolea
           Every {rec.weeks_between_cuts} weeks
         </span>
       </div>
+      {photos.length > 0 && (
+        // The shop's own photos of the cut. None yet: no gap and no placeholder.
+        <ul aria-label={`Photos of ${rec.cut}`} className="flex snap-x gap-2 overflow-x-auto">
+          {photos.map((url, i) => (
+            <li key={url} className="shrink-0 snap-start">
+              <img
+                src={url}
+                alt={`${rec.cut} cut at the shop, photo ${i + 1}`}
+                loading="lazy"
+                className={cn("aspect-[4/5] rounded-2xl bg-muted object-cover", photos.length === 1 ? "w-40" : "w-32")}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
       <div>
         <h3 className="text-2xl leading-tight font-semibold tracking-tight">{rec.cut}</h3>
         <p className="mt-1 text-muted-foreground">{[rec.sides, rec.beard].filter(Boolean).join(" · ")}</p>

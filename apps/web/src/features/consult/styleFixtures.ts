@@ -18,6 +18,7 @@ export const FRENCH_CROP: StyleRecommendation = {
   },
   reasons: [{ principle: "P10", text: "bringing hair forward softens a higher or receding hairline" }],
   cautions: [],
+  photos: [],
 };
 
 export const POMPADOUR: StyleRecommendation = {
@@ -38,6 +39,7 @@ export const POMPADOUR: StyleRecommendation = {
   },
   reasons: [{ principle: "P4", text: "your face is on the short side, so height lengthens it" }],
   cautions: ["needs thicker hair to hold its shape (P11)"],
+  photos: [],
 };
 
 export const STYLES = [FRENCH_CROP, POMPADOUR];

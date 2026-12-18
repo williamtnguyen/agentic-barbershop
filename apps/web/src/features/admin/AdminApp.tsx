@@ -19,6 +19,7 @@ import { type AdminSession, adminSignIn, ApiError, ChatError, sendAdminChat } fr
 import { DuplicateClients } from "./DuplicateClients";
 import { BoardClients } from "./BoardClients";
 import { LeaderboardCounts } from "./LeaderboardCounts";
+import { StylePhotosPanel } from "./StylePhotosPanel";
 import { SchedulePanel } from "./SchedulePanel";
 import { loadSession, saveSession } from "./session";
 
@@ -127,17 +128,23 @@ function Signed({ session, onSignOut }: { session: AdminSession; onSignOut: (exp
         }
       />
       <Sheet>
-        <Headline>{tab === "schedule" ? "Your schedule" : "Ask the assistant"}</Headline>
+        <Headline>
+          {tab === "schedule" ? "Your schedule" : tab === "photos" ? "Your style photos" : "Ask the assistant"}
+        </Headline>
         <TabsList>
           <TabIndicator active={tab} />
           <TabsTrigger value="schedule">Schedule</TabsTrigger>
           <TabsTrigger value="assistant">Assistant</TabsTrigger>
+          <TabsTrigger value="photos">Style photos</TabsTrigger>
         </TabsList>
         <TabsContent value="schedule" className="min-h-0 overflow-y-auto overscroll-contain">
           <SchedulePanel token={session.token} onSignedOut={signedOut} />
           <DuplicateClients token={session.token} />
           <LeaderboardCounts token={session.token} onSignedOut={signedOut} />
           <BoardClients token={session.token} onSignedOut={signedOut} />
+        </TabsContent>
+        <TabsContent value="photos" className="min-h-0 overflow-y-auto overscroll-contain">
+          <StylePhotosPanel token={session.token} onSignedOut={signedOut} />
         </TabsContent>
         <TabsContent value="assistant" forceMount className="min-h-0 data-[state=inactive]:hidden">
           <ChatPanel chat={chat} draft={draft} setDraft={setDraft} inputRef={input} voice={OWNER_VOICE} />
