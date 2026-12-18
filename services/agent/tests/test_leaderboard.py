@@ -160,6 +160,16 @@ def test_names_are_first_name_and_last_initial():
     assert display_name(Customer(id="1", given_name="Marcus", family_name="tran")) == "Marcus T."
     assert display_name(Customer(id="1", given_name="Marcus")) == "Marcus"
     assert display_name(Customer(id="1")) == "Client"
+    for typed, shown in [
+        ("haider", "Haider M."),
+        ("HAIDER", "Haider M."),
+        ("jean-luc", "Jean-Luc M."),
+        ("mary ann", "Mary Ann M."),
+        ("d'angelo", "D'Angelo M."),
+        ("DeShawn", "DeShawn M."),
+        ("J", "J M."),
+    ]:
+        assert display_name(Customer(id="1", given_name=typed, family_name="m")) == shown
 
 
 def test_square_finds_who_hid_by_the_fields_value():

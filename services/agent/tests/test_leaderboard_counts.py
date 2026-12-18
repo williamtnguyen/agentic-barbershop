@@ -392,6 +392,17 @@ def test_the_board_sends_no_race_when_nobody_climbed(shop, clock):
     assert client.get("/visits/leaderboard").json()["race"] is None  # Sam led all year
 
 
+def test_names_saved_before_they_were_tidied_show_capitalized(shop):
+    store = Saved()
+    freeze(shop, store, on(2026, 11, 18))
+    saved = store.load()
+    sam = next(c for c, p in saved["people"].items() if p["phone"] == SAM_E164)
+    saved["people"][sam]["name"] = "sam O."
+    store.save(saved)
+    leaderboard.forget()
+    assert client_stats(shop, store, on(2026, 11, 18))[SAM_E164].name == "Sam O."
+
+
 def test_weeks_start_on_sunday():
     assert week_start(date(2026, 12, 13)) == date(2026, 12, 13)  # a Sunday
     assert week_start(date(2026, 12, 19)) == date(2026, 12, 13)  # the Saturday after
