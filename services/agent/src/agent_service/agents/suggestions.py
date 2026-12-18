@@ -28,6 +28,8 @@ words each.
 Make them the most useful next steps:
 - If the desk offered options (times, days, services), offer the likeliest ones word \
 for word, like "2:30 PM works".
+- If the desk asked when the client wants to come in, offer likely answers, like "This \
+week", "Next week" or "Any time works".
 - While the client is browsing or asking questions: the natural follow-ups, like \
 checking another day, asking the price, or changing a booking.
 - If the desk asked for personal details (name, phone number, email, booking \
@@ -40,8 +42,9 @@ none at all.
 Two suggestions can open another part of the app instead of sending a message:
 - action "consult": the style consultation, which reads face shape and hair and picks \
 cuts. Offer it (as "Help me pick a cut") when the client is unsure what cut to get.
-- action "book": the booking calendar. Offer it (as "See open times") when the client \
-wants to browse times rather than name one.
+- action "book": the booking calendar. Offer it (as "See the calendar") only when the \
+client asks to look through times themselves. Never offer it while the desk is asking \
+when they'd like to come in or offering times: the desk finds the times in the chat.
 Leave action empty for an ordinary reply.
 
 Return no suggestions when none would help."""
