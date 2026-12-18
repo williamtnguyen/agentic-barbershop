@@ -95,7 +95,7 @@ export function LeaderboardCounts({ token, onSignedOut }: { token: string; onSig
 
   if (!counts) return null;
   const saved = counts.until
-    ? `Counts saved through ${monthBefore(counts.until)} for ${counts.clients} clients; newer months are read live.`
+    ? `Counts saved for ${counts.clients} clients and updated every night; months through ${monthBefore(counts.until)} are kept as they are.`
     : "Counts haven't been saved yet: the board shows recent months until tonight's run.";
   const seconds = Math.max(0, Math.round((now - since) / 1000));
 

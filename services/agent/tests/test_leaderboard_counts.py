@@ -551,6 +551,51 @@ def test_the_owner_sees_what_is_saved_and_can_rebuild(shop, clock):
     assert rebuilds == [True]
 
 
+def test_the_owner_can_hide_a_client_and_show_them_again(shop, clock):
+    store = Saved()
+    freeze(shop, store, clock)
+    client = TestClient(
+        create_app(
+            backend=shop,
+            clock=clock,
+            admin_password="correct horse battery",
+            leaderboard_store=store,
+        )
+    )
+    assert client.get("/admin/leaderboard/clients").status_code == 401
+    token = client.post("/admin/session", json={"password": "correct horse battery"}).json()[
+        "token"
+    ]
+    owner = {"Authorization": f"Bearer {token}"}
+
+    def board():
+        body = client.get("/visits/leaderboard").json()
+        return [e["name"] for e in body["boards"][0]["entries"]]
+
+    listed = client.get("/admin/leaderboard/clients", headers=owner).json()["clients"]
+    assert [(c["name"], c["visits"], c["hidden"]) for c in listed] == [
+        ("Sam O.", 5, False),
+        ("Devon K.", 2, False),
+    ]
+    hid = client.put(
+        "/admin/leaderboard/hidden", json={"phone": SAM, "hidden": True}, headers=owner
+    )
+    assert hid.status_code == 200
+    assert [c["hidden"] for c in hid.json()["clients"]] == [True, False]  # still listed, to undo
+    sam = shop.find_customer_by_phone(SAM)
+    assert [c.id for c in shop.hidden_from_leaderboard()] == [sam.id]  # in Square too
+    assert board() == ["Devon K."]  # at once, not at the next run
+
+    client.put(
+        "/admin/leaderboard/hidden", json={"phone": SAM_E164, "hidden": False}, headers=owner
+    )
+    assert board() == ["Sam O.", "Devon K."]
+    bad = client.put(
+        "/admin/leaderboard/hidden", json={"phone": "12345678", "hidden": True}, headers=owner
+    )
+    assert bad.status_code == 422
+
+
 def test_the_daily_job_saves_and_rebuilds_on_request(shop):
     store = Saved()
     assert leaderboard_handler({}, backend=shop, store=store)["clients"] == 2

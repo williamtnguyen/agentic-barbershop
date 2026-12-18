@@ -151,7 +151,9 @@ describe("AdminApp", () => {
     const user = await signIn();
 
     const card = await screen.findByRole("region", { name: "Leaderboard counts" });
-    expect(card).toHaveTextContent("Counts saved through Sep 2026 for 42 clients; newer months are read live.");
+    expect(card).toHaveTextContent(
+      "Counts saved for 42 clients and updated every night; months through Sep 2026 are kept as they are.",
+    );
     expect(card).toHaveTextContent(/Last updated Nov 19, \d+:17 [AP]M/);
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], shouldAdvanceTime: true });
     await user.click(within(card).getByRole("button", { name: "Recount from Square" }));
@@ -166,6 +168,44 @@ describe("AdminApp", () => {
     await act(async () => vi.advanceTimersByTimeAsync(3000));
     expect(within(card).getByRole("status")).toHaveTextContent("Done. The leaderboard shows the new counts.");
     expect(card).toHaveTextContent("for 45 clients");
+  });
+
+  it("hides a client from the leaderboard and shows them again", async () => {
+    let hidden = false;
+    const fetchMock = mockApi({
+      "/admin/session": session,
+      "/admin/schedule": () => ({ body: { days: [{ date: "2026-11-19", bookings: [] }] } }),
+      "/admin/clients/duplicates": () => ({ body: { clients: [] } }),
+      "/admin/leaderboard": () => ({ body: { until: "2026-10-01", built_at: null, clients: 2 } }),
+      "/admin/leaderboard/clients": () => ({ body: { clients: board() } }),
+      "/admin/leaderboard/hidden": (_url, init) => {
+        hidden = JSON.parse(String(init?.body)).hidden;
+        return { body: { clients: board() } };
+      },
+    });
+    const board = () => [
+      { phone: "+14085550123", name: "Sam O.", visits: 27, hidden },
+      { phone: "+14085550188", name: "Devon K.", visits: 9, hidden: false },
+    ];
+    render(<AdminApp />);
+    const user = await signIn();
+
+    await user.click(await screen.findByText("Hide someone from the leaderboard"));
+    const list = await screen.findByRole("list", { name: "Clients on the leaderboard" });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["Sam O.27 visitsHide", "Devon K.9 visitsHide"]);
+    await user.click(within(list).getByRole("button", { name: "Hide Sam O." }));
+    expect(await within(list).findByRole("button", { name: "Show Sam O." })).toBeInTheDocument();
+    expect(within(list).getByText("Sam O.")).toHaveClass("line-through");
+    const [, init] = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/admin/leaderboard/hidden"))!;
+    expect(init?.method).toBe("PUT");
+    expect(JSON.parse(String(init?.body))).toEqual({ phone: "+14085550123", hidden: true });
+
+    await user.click(within(list).getByRole("button", { name: "Show Sam O." }));
+    expect(await within(list).findByRole("button", { name: "Hide Sam O." })).toBeInTheDocument();
   });
 
   it("picks up a recount that's already running after a reload, and doesn't start another", async () => {
