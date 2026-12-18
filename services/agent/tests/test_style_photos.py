@@ -1,0 +1,150 @@
+import base64
+import io
+import re
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from agent_service.app import create_app
+from agent_service.style_photos import (
+    INDEX_KEY,
+    MAX_PER_CUT,
+    MemoryPhotoStore,
+    PhotoError,
+    S3PhotoStore,
+    add_photo,
+    photos_by_cut,
+    remove_photo,
+)
+
+from .test_style_match import AVERAGE, FACES
+
+JPEG = b"\xff\xd8\xff\xe0" + b"photo" * 20
+NOW = datetime(2026, 12, 17, 20, tzinfo=UTC)
+PASSWORD = "correct horse battery"
+
+
+@pytest.fixture
+def store():
+    return MemoryPhotoStore()
+
+
+@pytest.fixture
+def owner(store):
+    client = TestClient(create_app(admin_password=PASSWORD, photo_store=store, clock=lambda: NOW))
+    token = client.post("/admin/session", json={"password": PASSWORD}).json()["token"]
+    client.headers["Authorization"] = f"Bearer {token}"
+    return client
+
+
+def upload(client, cut_id="french_crop", photo=JPEG, consent=True):
+    body = {"photo": base64.b64encode(photo).decode(), "consent": consent}
+    return client.post(f"/admin/styles/{cut_id}/photos", json=body)
+
+
+def test_the_owner_adds_a_photo_and_it_shows_on_the_consult_picks(owner, store):
+    styles = owner.get("/admin/styles").json()["styles"]
+    assert len(styles) > 20 and all(s["photos"] == [] for s in styles)  # every cut, none yet
+
+    added = upload(owner)
+    assert added.status_code == 201
+    crop = added.json()
+    assert (crop["id"], crop["name"], len(crop["photos"])) == ("french_crop", "French crop", 1)
+    url = crop["photos"][0]["url"]
+    assert url.startswith("/api/style-photos/french_crop/") and url.endswith(".jpg")
+    assert owner.get(url.removeprefix("/api")).content == JPEG  # served locally
+
+    picks = owner.post(
+        "/consult/styles",
+        json={"face": AVERAGE | FACES["receding"], "hair": {"texture": "straight"}},
+    ).json()
+    assert all("photos" in p for p in picks)
+    for pick in picks:
+        assert pick["photos"] == ([url] if pick["cut_id"] == "french_crop" else [])
+
+
+def test_a_photo_needs_the_clients_ok_and_must_be_a_jpeg(owner):
+    assert upload(owner, consent=False).status_code == 422
+    refused = upload(owner, photo=b"GIF89a....")
+    assert (refused.status_code, refused.json()["detail"]) == (422, "The photo must be a JPEG.")
+    assert upload(owner, cut_id="mullet_of_doom").status_code == 422
+    bad = owner.post(
+        "/admin/styles/french_crop/photos", json={"photo": "not base64!", "consent": True}
+    )
+    assert bad.status_code == 422
+
+
+def test_the_owner_removes_a_photo(owner, store):
+    first = upload(owner).json()["photos"][0]
+    second = upload(owner).json()["photos"][1]
+    left = owner.delete(f"/admin/styles/french_crop/photos/{first['id']}")
+    assert [p["id"] for p in left.json()["photos"]] == [second["id"]]
+    assert owner.get(first["url"].removeprefix("/api")).status_code == 404  # the file's gone too
+    again = owner.delete(f"/admin/styles/french_crop/photos/{first['id']}")
+    assert again.status_code == 200  # already gone is fine
+    assert owner.delete("/admin/styles/nope/photos/x").status_code == 404
+
+
+def test_style_photos_are_the_owners_alone(store):
+    client = TestClient(create_app(admin_password=PASSWORD, photo_store=store))
+    assert client.get("/admin/styles").status_code == 401
+    body = {"photo": base64.b64encode(JPEG).decode(), "consent": True}
+    assert client.post("/admin/styles/french_crop/photos", json=body).status_code == 401
+
+
+def test_a_style_holds_a_few_photos(store):
+    for _ in range(MAX_PER_CUT):
+        add_photo(store, "french_crop", JPEG, NOW)
+    with pytest.raises(PhotoError, match="Remove one first"):
+        add_photo(store, "french_crop", JPEG, NOW)
+    assert len(photos_by_cut(store)["french_crop"]) == MAX_PER_CUT
+
+
+def test_every_photo_gets_a_new_address(store):
+    a = add_photo(store, "french_crop", JPEG, NOW)[0]
+    remove_photo(store, "french_crop", a.id)
+    b = add_photo(store, "french_crop", JPEG, NOW)[0]
+    assert a.id != b.id  # so a cached picture never changes behind its address
+
+
+class NoSuchKey(Exception):
+    pass
+
+
+def s3(index=None):
+    client = MagicMock()
+    client.exceptions = SimpleNamespace(NoSuchKey=NoSuchKey)
+    if index is None:
+        client.get_object.side_effect = NoSuchKey()
+    else:
+        client.get_object.return_value = {"Body": io.BytesIO(index)}
+    return client
+
+
+def test_s3_keeps_the_pictures_public_by_path_and_the_list_private():
+    client = s3()
+    store = S3PhotoStore("bucket", client=client)
+    assert store.load_index() == {}
+    add_photo(store, "french_crop", JPEG, NOW)
+    picture, index = (c.kwargs for c in client.put_object.call_args_list)  # picture first
+    assert re.fullmatch(r"style-photos/french_crop/[\w-]+\.jpg", picture["Key"])
+    assert (picture["ContentType"], picture["CacheControl"]) == (
+        "image/jpeg",
+        "public, max-age=31536000, immutable",
+    )
+    assert index["Key"] == INDEX_KEY and not INDEX_KEY.startswith("style-photos/")
+    assert store.url(picture["Key"]) == "/" + picture["Key"]  # the site serves it by path
+
+
+def test_a_missing_photo_list_doesnt_break_the_picks(store, monkeypatch):
+    client = TestClient(create_app(photo_store=store))
+
+    def broken():
+        raise RuntimeError("S3 is down")
+
+    monkeypatch.setattr(store, "load_index", broken)
+    picks = client.post("/consult/styles", json={"face": AVERAGE | FACES["receding"]})
+    assert picks.status_code == 200 and all(p["photos"] == [] for p in picks.json())

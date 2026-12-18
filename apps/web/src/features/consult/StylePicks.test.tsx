@@ -56,6 +56,36 @@ describe("StylePicks", () => {
     expect(within(second).getByText("Heads up: needs thicker hair to hold its shape.")).toBeInTheDocument();
   });
 
+  it("shows the shop's photos of a pick, and nothing in their place when there are none", async () => {
+    const photos = ["/style-photos/french_crop/a.jpg", "/style-photos/french_crop/b.jpg"];
+    fetchMock.mockImplementation(
+      async () => new Response(JSON.stringify([{ ...FRENCH_CROP, photos }, POMPADOUR]), { status: 200 }),
+    );
+    render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} />);
+
+    const top = await screen.findByRole("article", { name: "French crop" });
+    const strip = within(top).getByRole("list", { name: "Photos of French crop" });
+    expect(
+      within(strip)
+        .getAllByRole("img")
+        .map((img) => img.getAttribute("src")),
+    ).toEqual(photos);
+    expect(within(strip).getByAltText("French crop cut at the shop, photo 1")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /Pompadour/ }));
+    const second = screen.getByRole("article", { name: "Pompadour" });
+    expect(within(second).queryByRole("list", { name: /Photos of/ })).toBeNull();
+    expect(within(second).queryByRole("img")).toBeNull();
+  });
+
+  it("shows a pick from an older server, which sends no photos, without them", async () => {
+    const { photos: _none, ...older } = FRENCH_CROP;
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify([older]), { status: 200 }));
+    render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} />);
+    const top = await screen.findByRole("article", { name: "French crop" });
+    expect(within(top).queryByRole("img")).toBeNull();
+  });
+
   it("re-ranks as the client answers, and a second tap clears the answer", async () => {
     render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} />);
     await screen.findByRole("article", { name: "French crop" });

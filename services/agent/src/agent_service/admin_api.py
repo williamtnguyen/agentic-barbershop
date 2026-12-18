@@ -5,6 +5,8 @@ token is an HMAC keyed by the password, so changing the password signs everyone 
 nothing needs storing server-side. Admin is off until a password of 12+ characters is set.
 """
 
+import base64
+import binascii
 import hashlib
 import hmac
 import logging
@@ -24,6 +26,16 @@ from agent_service.payments import METHODS, PaymentError, mark_paid, mark_unpaid
 from agent_service.square.client import SquareError, normalize_phone
 from agent_service.square.models import Customer, Payment
 from agent_service.square.profiles import duplicate_groups, main_profile
+from agent_service.style_photos import (
+    CUT_NAMES,
+    MAX_BYTES,
+    Photo,
+    PhotoError,
+    PhotoStore,
+    add_photo,
+    photos_by_cut,
+    remove_photo,
+)
 from agent_service.usage import record_model_call
 from agent_service.visits import SESSION_TTL, issue_session
 from agent_service.visits_api import LeaderboardStore
@@ -370,3 +382,62 @@ async def chat(body: AdminChat, request: Request) -> AdminReply:
         logger.exception("owner chat failed")
         raise HTTPException(502, "The assistant couldn't respond. Try again.") from error
     return AdminReply(reply=reply, cards=latest_per_type(context.cards))
+
+
+class StylePhotos(BaseModel):
+    id: str
+    name: str
+    photos: list[Photo]
+
+
+class AdminStyles(BaseModel):
+    styles: list[StylePhotos]  # every base cut in the catalog, in catalog order
+
+
+class NewStylePhoto(BaseModel):
+    # A JPEG, base64-encoded; the admin page shrinks photos to well under the limit.
+    photo: str = Field(min_length=1, max_length=MAX_BYTES * 4 // 3 + 4)
+    # Only photos the client agreed can be shown.
+    consent: Literal[True]
+
+
+def _styles(store: PhotoStore) -> AdminStyles:
+    photos = photos_by_cut(store)
+    return AdminStyles(
+        styles=[StylePhotos(id=c, name=n, photos=photos.get(c, [])) for c, n in CUT_NAMES.items()]
+    )
+
+
+def _style(store: PhotoStore, cut_id: str) -> StylePhotos:
+    return next(s for s in _styles(store).styles if s.id == cut_id)
+
+
+@router.get("/styles", dependencies=[Admin])
+def style_photos(request: Request) -> AdminStyles:
+    """Every style in the catalog with the shop's photos of it."""
+    return _styles(request.app.state.get_photo_store())
+
+
+@router.post("/styles/{cut_id}/photos", dependencies=[Admin], status_code=status.HTTP_201_CREATED)
+def add_style_photo(cut_id: str, body: NewStylePhoto, request: Request, now: Now) -> StylePhotos:
+    """Add a photo of a cut. It shows on the consult's picks of that cut at once."""
+    try:
+        jpeg = base64.b64decode(body.photo, validate=True)
+    except binascii.Error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That isn't a photo.") from None
+    store = request.app.state.get_photo_store()
+    try:
+        add_photo(store, cut_id, jpeg, now())
+    except PhotoError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    return _style(store, cut_id)
+
+
+@router.delete("/styles/{cut_id}/photos/{photo_id}", dependencies=[Admin])
+def remove_style_photo(cut_id: str, photo_id: str, request: Request) -> StylePhotos:
+    """Take a photo down, from the site and from storage."""
+    if cut_id not in CUT_NAMES:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That style isn't in the catalog.")
+    store = request.app.state.get_photo_store()
+    remove_photo(store, cut_id, photo_id)
+    return _style(store, cut_id)

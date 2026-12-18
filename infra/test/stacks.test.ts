@@ -90,9 +90,9 @@ describe("ShopStack", () => {
   });
 
   it("serves the web app for its page paths, and files as they are", () => {
-    const handler = new Function(`${APP_PAGES_CODE}; return handler;`)() as (event: {
-      request: { uri: string };
-    }) => { uri: string };
+    const handler = new Function(`${APP_PAGES_CODE}; return handler;`)() as (event: { request: { uri: string } }) => {
+      uri: string;
+    };
     const served = (uri: string) => handler({ request: { uri } }).uri;
     expect(served("/")).toBe("/index.html");
     expect(served("/admin")).toBe("/index.html");
@@ -112,7 +112,9 @@ describe("ShopStack", () => {
           FunctionAssociations: [Match.objectLike({ EventType: "viewer-request" })],
         }),
         // The API's behavior has no rewrite: its 404s stay its own.
-        CacheBehaviors: [Match.objectLike({ PathPattern: "/api/*", FunctionAssociations: Match.absent() })],
+        CacheBehaviors: Match.arrayWith([
+          Match.objectLike({ PathPattern: "/api/*", FunctionAssociations: Match.absent() }),
+        ]),
       }),
     });
   });
@@ -188,6 +190,7 @@ describe("ShopStack", () => {
   });
 
   it("saves the leaderboard's counts daily in a private bucket the API can only read", () => {
+    // (The API writes style photos to the same bucket, only under their own prefixes.)
     const template = shop("beta");
     template.hasResourceProperties("AWS::S3::Bucket", {
       BucketEncryption: Match.objectLike({}),
@@ -213,9 +216,21 @@ describe("ShopStack", () => {
     });
     const policies = Object.values(template.findResources("AWS::IAM::Policy"));
     const api = policies.find((p) => JSON.stringify(p.Properties.Roles).includes("ApiServiceRole"))!;
-    const apiActions = JSON.stringify(api.Properties.PolicyDocument.Statement.map((s: { Action: unknown }) => s.Action));
+    const apiActions = JSON.stringify(
+      api.Properties.PolicyDocument.Statement.map((s: { Action: unknown }) => s.Action),
+    );
     expect(apiActions).toContain("s3:GetObject");
-    expect(apiActions).not.toContain("s3:PutObject"); // only the daily job writes
+    // Only the daily job writes the counts: the API's writes are to the photo prefixes alone.
+    const writes = api.Properties.PolicyDocument.Statement.filter((st: { Action: unknown }) =>
+      JSON.stringify(st.Action).includes("s3:PutObject"),
+    );
+    expect(writes.length).toBeGreaterThan(0);
+    for (const st of writes) {
+      const resources = JSON.stringify(st.Resource);
+      expect(resources).toMatch(/style-photos\/\*|styles\/\*/);
+      expect(resources).not.toContain("leaderboard");
+      expect(resources).not.toMatch(/"\/\*"/); // never the whole bucket
+    }
     expect(apiActions).toContain("lambda:InvokeFunction"); // the admin page's rebuild
   });
 
@@ -236,13 +251,13 @@ describe("ShopStack", () => {
     template.hasResourceProperties("AWS::CloudFront::Distribution", {
       DistributionConfig: Match.objectLike({
         DefaultRootObject: "index.html",
-        CacheBehaviors: [
+        CacheBehaviors: Match.arrayWith([
           Match.objectLike({
             PathPattern: "/api/*",
             CachePolicyId: "4135ea2d-6df8-44a3-9df3-4b5a84be39ad", // CachingDisabled
             AllowedMethods: Match.arrayWith(["POST"]),
           }),
-        ],
+        ]),
       }),
     });
     const distribution = Object.values(template.findResources("AWS::CloudFront::Distribution"))[0];
@@ -250,12 +265,26 @@ describe("ShopStack", () => {
   });
 });
 
+describe("style photos", () => {
+  it("serves only /style-photos/* from the data bucket, cached, and lets the API write there alone", () => {
+    const template = shop("beta");
+    const config = Object.values(template.findResources("AWS::CloudFront::Distribution"))[0].Properties
+      .DistributionConfig;
+    const photos = config.CacheBehaviors.find((b: { PathPattern: string }) => b.PathPattern === "/style-photos/*");
+    expect(photos.CachePolicyId).toBe("658327ea-f89d-4fab-a63d-7e88639e58f6"); // CachingOptimized
+    expect(photos.AllowedMethods ?? ["GET", "HEAD"]).toEqual(["GET", "HEAD"]); // the default: read only
+    expect(photos.TargetOriginId).not.toBe(config.DefaultCacheBehavior.TargetOriginId);
+
+    const policies = JSON.stringify(template.findResources("AWS::IAM::Policy"));
+    expect(policies).toContain("/style-photos/*");
+    expect(policies).toContain("/styles/*");
+  });
+});
+
 describe("face-tracking engine", () => {
   it("is uploaded gzipped with a year of caching, apart from the site files", () => {
     const template = shop("beta");
-    const deployments = Object.values(template.findResources("Custom::CDKBucketDeployment")).map(
-      (r) => r.Properties,
-    );
+    const deployments = Object.values(template.findResources("Custom::CDKBucketDeployment")).map((r) => r.Properties);
     const site = deployments.find((d) => d.Exclude);
     const engine = deployments.find((d) => d.DestinationBucketKeyPrefix === "mediapipe/");
 
@@ -304,9 +333,7 @@ describe("GithubDeployStack", () => {
     });
     template.hasResourceProperties("AWS::IAM::Policy", {
       PolicyDocument: {
-        Statement: [
-          { Action: "sts:AssumeRole", Effect: "Allow", Resource: "arn:aws:iam::111111111111:role/cdk-*" },
-        ],
+        Statement: [{ Action: "sts:AssumeRole", Effect: "Allow", Resource: "arn:aws:iam::111111111111:role/cdk-*" }],
       },
     });
   });
@@ -315,9 +342,9 @@ describe("GithubDeployStack", () => {
 describe("missing bundles", () => {
   it("says which build to run", () => {
     const app = new App();
-    expect(
-      () => new ShopStack(app, "Shop-beta", { env, stage: STAGES.beta, apiBundle: "/nope/api", webDist }),
-    ).toThrow("npm run build:api");
+    expect(() => new ShopStack(app, "Shop-beta", { env, stage: STAGES.beta, apiBundle: "/nope/api", webDist })).toThrow(
+      "npm run build:api",
+    );
   });
 });
 
@@ -352,9 +379,7 @@ describe("custom domain", () => {
       DomainName: "shop.example",
       SubjectAlternativeNames: ["www.shop.example"],
       ValidationMethod: "DNS",
-      DomainValidationOptions: Match.arrayWith([
-        { DomainName: "shop.example", HostedZoneId: "Z0123456789ABC" },
-      ]),
+      DomainValidationOptions: Match.arrayWith([{ DomainName: "shop.example", HostedZoneId: "Z0123456789ABC" }]),
     });
   });
 

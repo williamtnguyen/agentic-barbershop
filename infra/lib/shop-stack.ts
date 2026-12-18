@@ -203,6 +203,9 @@ export class ShopStack extends Stack {
     });
     data.grantReadWrite(leaderboardFn);
     data.grantRead(fn);
+    // The owner's style photos (style_photos.py): the pictures, and the list of them.
+    data.grantReadWrite(fn, "style-photos/*");
+    data.grantReadWrite(fn, "styles/*");
     fn.addEnvironment("DATA_BUCKET", data.bucketName);
     fn.addEnvironment("LEADERBOARD_JOB_FUNCTION", leaderboardFn.functionName);
     leaderboardFn.grantInvoke(fn);
@@ -336,6 +339,13 @@ export class ShopStack extends Stack {
         functionAssociations: [{ function: appPages, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }],
       },
       additionalBehaviors: {
+        // The owner's style photos, straight from the data bucket and cached at the edge.
+        // Only this path reaches the bucket, so nothing else in it can be read this way.
+        "/style-photos/*": {
+          origin: origins.S3BucketOrigin.withOriginAccessControl(data),
+          viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+          cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+        },
         "/api/*": {
           origin: new origins.HttpOrigin(apiDomain),
           viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,

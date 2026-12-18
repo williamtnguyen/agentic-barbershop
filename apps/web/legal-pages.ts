@@ -97,6 +97,7 @@ export function privacyPage(env: Record<string, string | undefined>) {
   <li><strong>Payments:</strong> handled by Square. We never see your full card number.</li>
   <li><strong>Visits:</strong> signing in to see your visits keeps a sign-in on your device for 30 days, until you sign out. Your visits are read from Square each time; we don't keep a copy.</li>
   <li><strong>Leaderboard:</strong> the Visits page ranks our clients by visits, how long they've been coming and their streak, showing first name and last initial. To be left off, sign in to Visits and turn off "Show me on the leaderboard", or ask us.</li>
+  <li><strong>Photos of our cuts:</strong> with your OK, we may show a photo of your haircut as an example of that style in the consultation. The consultation photo above is never used for this. Ask us and we'll take yours down.</li>
 </ul>
 
 <h2>How we use it</h2>
