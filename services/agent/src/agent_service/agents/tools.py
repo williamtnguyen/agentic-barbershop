@@ -84,6 +84,42 @@ def _label(dt: datetime) -> str:
     return dt.strftime("%a %b %-d, %-I:%M %p")
 
 
+def _clock(dt: datetime) -> str:
+    return dt.strftime("%-I:%M %p").replace(":00 ", " ")
+
+
+def open_by_day(starts: list[datetime]) -> list[dict]:
+    """Open start times summed up day by day, as ranges ("11 AM to 1 PM"), so the desk can
+    say what's open in a line ("Sunday's open 11 to 1, then 2 to 3"). Times in a run a
+    regular step apart make one range; a gap starts the next. Each range is from the first
+    start time to the last."""
+    days: dict[date, list[datetime]] = {}
+    for start in sorted(starts):
+        days.setdefault(start.date(), []).append(start)
+    summary = []
+    for day, times in days.items():
+        gaps = [b - a for a, b in zip(times, times[1:], strict=False)]
+        step = min(gaps) if gaps else None
+        runs = [[times[0]]]
+        for previous, current in zip(times, times[1:], strict=False):
+            if current - previous == step:
+                runs[-1].append(current)
+            else:
+                runs.append([current])
+        summary.append(
+            {
+                "day": day.strftime("%A %b %-d"),
+                "date": day.isoformat(),
+                "open_times": len(times),
+                "ranges": [
+                    _clock(run[0]) if len(run) == 1 else f"{_clock(run[0])} to {_clock(run[-1])}"
+                    for run in runs
+                ],
+            }
+        )
+    return summary
+
+
 def resolve_service(services: list[Service], name: str) -> Service | str:
     """Match a service by name. Returns the service, or an error message."""
     wanted = name.strip().lower()
@@ -237,6 +273,9 @@ def build_tools(
         return {
             "service": found.name,
             "minutes": found.duration_minutes,
+            # What's open each day as ranges of start times, for a reply like "Sunday's
+            # open 11 to 1"; every day searched with something open, the truncated ones too.
+            "days": open_by_day([s.local_start(tz) for s in slots]),
             "slots": [
                 {
                     "start": s.local_start(tz).strftime("%Y-%m-%dT%H:%M"),

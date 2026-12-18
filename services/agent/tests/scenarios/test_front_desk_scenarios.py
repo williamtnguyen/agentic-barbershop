@@ -9,6 +9,7 @@ Thursday 12-7 and Saturday 10-4) and checks outcomes, not wording: what got book
 which tools were called with what, and a few must-mention words.
 """
 
+import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -47,6 +48,23 @@ def test_answers_menu_questions_without_booking(chat, fake_square):
     reply = c.say("What do you offer and how much?")
     for price in ("40", "30", "10"):
         assert price in reply, c
+    assert fake_square.bookings == [], c
+
+
+def test_asks_when_then_sums_up_what_is_open(chat, fake_square):
+    c = chat()
+    reply = c.say("Hey, I need a clipper cut")
+    assert "?" in reply, c
+    assert re.search(r"when|day|week", reply, re.IGNORECASE), c  # asks when
+    assert not re.search(r"calendar|book tab|booking page", reply, re.IGNORECASE), c
+
+    reply = c.say("This week, afternoon if possible")
+    searches = c.tool_calls("find_open_slots")
+    assert searches, f"never searched\n{c}"
+    covered = {s["start_date"] for s in searches} | {s.get("end_date") for s in searches}
+    assert covered & {"2026-11-19", "2026-11-20", "2026-11-21", "2026-11-22"}, c
+    assert re.search(r"thursday|saturday", reply, re.IGNORECASE), c  # by day
+    assert re.search(r"\d", reply), c  # with times
     assert fake_square.bookings == [], c
 
 

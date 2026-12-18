@@ -1,6 +1,8 @@
+from datetime import datetime
+
 import pytest
 
-from agent_service.agents.tools import build_tools, resolve_service
+from agent_service.agents.tools import build_tools, open_by_day, resolve_service
 from agent_service.square.fake import DEFAULT_SERVICES
 
 
@@ -25,6 +27,32 @@ def test_find_open_slots_spans_days_and_skips_closed_ones(tools):
     result = tools["find_open_slots"]("Beard Trim", "2026-11-19", "2026-11-21")
     days = {s["start"][:10] for s in result["slots"]}
     assert days == {"2026-11-19", "2026-11-21"}  # Friday is closed
+
+
+def test_find_open_slots_sums_up_each_day_as_ranges(tools):
+    result = tools["find_open_slots"]("Clipper Cut", "2026-11-19", "2026-11-21")
+    thursday, saturday = result["days"]  # Friday is closed: no entry
+    assert (thursday["day"], thursday["date"]) == ("Thursday Nov 19", "2026-11-19")
+    assert thursday["open_times"] == sum(
+        s["start"].startswith("2026-11-19") for s in result["slots"]
+    )
+    assert thursday["ranges"][0].startswith("12 PM to ")
+    assert saturday["ranges"][0].startswith("10 AM to ")
+
+
+def test_open_by_day_splits_a_day_at_its_gaps():
+    def at(h, m=0):
+        return datetime(2026, 12, 20, h, m)
+
+    starts = [at(11), at(11, 30), at(12), at(12, 30), at(14), at(14, 30), at(16, 15)]
+    [day] = open_by_day(starts)
+    assert day == {
+        "day": "Sunday Dec 20",
+        "date": "2026-12-20",
+        "open_times": 7,
+        "ranges": ["11 AM to 12:30 PM", "2 PM to 2:30 PM", "4:15 PM"],
+    }
+    assert open_by_day([]) == []
 
 
 @pytest.mark.parametrize(
