@@ -19,7 +19,13 @@ from agent_service.agents.cards import Card, latest_per_type
 from agent_service.booking import service_for, shop_bookings
 from agent_service.booking_api import SQUARE_DOWN, Backend, Now, VerificationKey
 from agent_service.chat_session import ChatTurn, run_chat
-from agent_service.leaderboard import saved_summary
+from agent_service.leaderboard import (
+    client_stats,
+    hidden_phones,
+    note_hidden,
+    saved_summary,
+    sort_key,
+)
 from agent_service.payments import METHODS, PaymentError, mark_paid, mark_unpaid, payments_for
 from agent_service.square.client import SquareError, normalize_phone
 from agent_service.square.models import Customer, Payment
@@ -337,6 +343,71 @@ def rebuild_leaderboard(request: Request, store: LeaderboardStore, now: Now) -> 
         raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_RECOUNTING)
     request.app.state.start_leaderboard_rebuild()
     return {"started": True}
+
+
+BOARD_CLIENTS = 25  # the clients the owner can hide: the top of the board and the climbers
+
+
+class BoardClient(BaseModel):
+    phone: str
+    name: str  # as the board shows it
+    visits: int
+    hidden: bool
+
+
+class BoardClients(BaseModel):
+    # The top BOARD_CLIENTS by visits, hidden or not, then anyone else hidden.
+    clients: list[BoardClient]
+
+
+class HideChoice(BaseModel):
+    phone: str = Field(min_length=7, max_length=20)
+    hidden: bool
+
+
+def _board_clients(backend, store, now) -> BoardClients:
+    stats = client_stats(backend, store, now)
+    hidden = hidden_phones(backend, store, now)
+    order = sorted(stats, key=lambda p: sort_key(stats[p], "visits"), reverse=True)
+    shown = order[:BOARD_CLIENTS] + [p for p in order[BOARD_CLIENTS:] if p in hidden]
+    return BoardClients(
+        clients=[
+            BoardClient(phone=p, name=stats[p].name, visits=stats[p].visits, hidden=p in hidden)
+            for p in shown
+        ]
+    )
+
+
+@router.get("/leaderboard/clients", dependencies=[Admin])
+def board_clients(backend: Backend, store: LeaderboardStore, now: Now) -> BoardClients:
+    """Who's at the top of the leaderboard, and who's hidden, for hiding someone by hand."""
+    try:
+        return _board_clients(backend, store, now)
+    except SquareError as error:
+        logger.exception("listing the leaderboard's clients failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error
+
+
+@router.put("/leaderboard/hidden", dependencies=[Admin])
+def hide_client(
+    body: HideChoice, backend: Backend, store: LeaderboardStore, now: Now
+) -> BoardClients:
+    """Hide a client from the leaderboard, or show them again, the same as they can
+    themselves (on every profile with their number, at once). They can change it back."""
+    try:
+        phone = normalize_phone(body.phone)
+    except ValueError as error:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "That isn't a phone number."
+        ) from error
+    try:
+        for profile in backend.find_customers_by_phone(phone):
+            backend.set_hidden_from_leaderboard(profile.id, body.hidden)
+        note_hidden(store, phone, body.hidden)
+        return _board_clients(backend, store, now)
+    except SquareError as error:
+        logger.exception("hiding a client from the leaderboard failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error
 
 
 class AdminChat(BaseModel):

@@ -133,7 +133,7 @@ Each line is roughly one small PR.
 
 **Visits**
 - [x] Visits tab: sign in with phone number and the reference of a cut from the past year, or a sign-in link the owner copies from the admin schedule (30 days on the device); next appointments with change or cancel, the past year of cuts with your notes and paid or not, Book this again
-- [x] Leaderboard: most visits, longest client and months in a row since the shop opened; counted once a day into a saved snapshot the page reads; every client as first name and last initial unless they hide themselves; signed in, your own spot
+- [x] Leaderboard: most visits, longest client and months in a row since the shop opened; counted once a day into a saved snapshot the page reads; every client as first name and last initial unless they hide themselves (or the owner hides them from the admin page); signed in, your own spot
 - [x] Leaderboard as its own tab, each board drawn: a podium and bars for most visits, and the biggest climbers over the last 12 months, a line from each first visit for longest client, a pip per month for streaks
 - [x] Shop stats as the Visits tab's first part, with no names: cuts and hours in the chair since the first, the next milestone, a dot for every cut by year, a square per week for the last 12 months, and the busiest months
 - [ ] Texted code to sign in, once texting is on

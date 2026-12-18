@@ -668,6 +668,29 @@ export async function rebuildLeaderboard(token: string): Promise<void> {
   await request<unknown>("/admin/leaderboard/rebuild", { method: "POST", headers: bearer(token) });
 }
 
+/** A client at the top of the leaderboard (or hidden from it), for hiding by hand. */
+export interface BoardClient {
+  phone: string;
+  name: string;
+  visits: number;
+  hidden: boolean;
+}
+
+export async function getBoardClients(token: string): Promise<BoardClient[]> {
+  const body = await request<{ clients: BoardClient[] }>("/admin/leaderboard/clients", { headers: bearer(token) });
+  return body.clients;
+}
+
+/** Hide a client from the leaderboard, or show them again (on every profile with their number). */
+export async function setClientHidden(token: string, phone: string, hidden: boolean): Promise<BoardClient[]> {
+  const body = await request<{ clients: BoardClient[] }>("/admin/leaderboard/hidden", {
+    method: "PUT",
+    headers: { "content-type": "application/json", ...bearer(token) },
+    body: JSON.stringify({ phone, hidden }),
+  });
+  return body.clients;
+}
+
 export async function getDuplicateClients(token: string): Promise<DuplicateClient[]> {
   const body = await request<{ clients: DuplicateClient[] }>("/admin/clients/duplicates", { headers: bearer(token) });
   return body.clients;
