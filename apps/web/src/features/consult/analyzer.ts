@@ -16,13 +16,7 @@ import { timed } from "./loadTimes";
 import type { FaceConnections } from "./overlay";
 import { checkFrame, type FrameCheck, SteadyWindow } from "./quality";
 
-// MediaPipe's engine is served from our own site (see vite.config.ts); the models load
-// from Google's storage the first time, then from the browser cache.
-const WASM_BASE = `${import.meta.env.BASE_URL}mediapipe/${__MEDIAPIPE_VERSION__}`;
-const FACE_MODEL =
-  "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
-const HAIR_MODEL =
-  "https://storage.googleapis.com/mediapipe-models/image_segmenter/hair_segmenter/float32/latest/hair_segmenter.tflite";
+import { FACE_MODEL, HAIR_MODEL, WASM_BASE } from "./assets";
 
 const HAIR_EVERY = 3; // hair segmentation is slower; run it on every third good frame
 
