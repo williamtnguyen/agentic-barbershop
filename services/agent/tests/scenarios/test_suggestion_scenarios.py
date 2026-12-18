@@ -36,3 +36,14 @@ def test_an_unsure_client_is_offered_the_consult(model):
     ]
     suggestions = suggest_replies(model, turns)
     assert any(s.action == "consult" for s in suggestions), suggestions
+
+
+def test_when_the_desk_asks_when_it_suggests_answers_not_the_calendar(model):
+    turns = [
+        Turn(who="client", text="I need a haircut"),
+        Turn(who="desk", text="Sure! When works for you, this week or next?"),
+    ]
+    suggestions = suggest_replies(model, turns)
+    assert suggestions, suggestions
+    assert not any(s.action == "book" for s in suggestions), suggestions
+    assert any(re.search(r"week|sunday|saturday|any", s.text, re.IGNORECASE) for s in suggestions)
