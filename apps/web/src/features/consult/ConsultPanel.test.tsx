@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Analyzer, Capture, FrameState } from "./analyzer";
 import { ConsultPanel, settled } from "./ConsultPanel";
+import { FACE_MODEL, FACE_TRACKING_FILES } from "./assets";
 import { resetFaceTracking } from "./faceTracking";
 import { HOLD_STILL } from "./quality";
 import { HAIR_READ, STYLES } from "./styleFixtures";
@@ -70,6 +71,8 @@ vi.mock("./analyzer", () => ({
 describe("ConsultPanel", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
   const stopTrack = vi.fn();
+  /** Requests to the API, leaving out face tracking's files downloading in the background. */
+  const apiCalls = () => fetchMock.mock.calls.filter(([input]) => !FACE_TRACKING_FILES.includes(String(input)));
 
   beforeEach(() => {
     resetFaceTracking();
@@ -109,7 +112,7 @@ describe("ConsultPanel", () => {
     expect(await screen.findByRole("heading", { name: "oval" })).toBeInTheDocument();
     expect(screen.getByText("slight recession")).toBeInTheDocument();
     expect(stopTrack).toHaveBeenCalled();
-    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    const body = JSON.parse(String(apiCalls()[0][1]?.body));
     await userEvent.setup().click(screen.getByRole("button", { name: "See styles for you" }));
     expect(await screen.findByRole("heading", { name: "French crop" })).toBeInTheDocument();
     expect(body).toEqual({
@@ -152,17 +155,24 @@ describe("ConsultPanel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Camera access is off");
   });
 
-  it("starts loading face tracking as soon as the tab opens", async () => {
+  it("downloads face tracking when the tab opens, and sets it up only on Start camera", async () => {
     render(<ConsultPanel />);
+    // Downloading doesn't hold the page; setting up does, so opening the tab only downloads.
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith(FACE_MODEL, { priority: "low" }));
+    expect(fetchMock.mock.calls.map(([input]) => input)).toEqual(FACE_TRACKING_FILES);
+    expect(tracking.create).not.toHaveBeenCalled();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Start camera" }));
     await vi.waitFor(() => expect(tracking.create).toHaveBeenCalledTimes(1));
-    await userEvent.setup().click(screen.getByRole("button", { name: "Start camera" }));
-    expect(tracking.create).toHaveBeenCalledTimes(1); // reused, not loaded again
+    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalled(); // alongside the camera
   });
 
-  it("doesn't preload when the browser asks to save data", async () => {
+  it("doesn't download ahead when the browser asks to save data", async () => {
     Object.defineProperty(navigator, "connection", { configurable: true, value: { saveData: true } });
     render(<ConsultPanel />);
     await new Promise((r) => setTimeout(r, 0));
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(tracking.create).not.toHaveBeenCalled();
   });
 
@@ -180,7 +190,7 @@ describe("ConsultPanel", () => {
   });
 
   it("says so when face tracking can't load, and lets the client retry", async () => {
-    tracking.create.mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("offline"));
+    tracking.create.mockRejectedValueOnce(new Error("offline")); // set up on Start camera, so one try fails
     render(<ConsultPanel />);
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Start camera" }));

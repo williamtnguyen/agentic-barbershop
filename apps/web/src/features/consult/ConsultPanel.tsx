@@ -202,7 +202,7 @@ export function ConsultPanel({
     stream.current = null;
   }, []);
 
-  // Opening the tab starts loading face tracking; leaving it turns the camera off.
+  // Opening the tab starts downloading face tracking; leaving it turns the camera off.
   useEffect(() => {
     preloadFaceTracking();
     return stopCamera;
@@ -290,6 +290,12 @@ export function ConsultPanel({
     setNudge("");
     setProgress(0);
 
+    // Set up face tracking now, while the camera asks for permission and starts: it holds
+    // the page for a moment on a phone, which is hidden here but would freeze the tab's
+    // animations if it ran on opening (faceTracking.ts).
+    const tracking = loadFaceTracking();
+    tracking.catch(() => {}); // handled below; the camera may fail first
+
     // 1. The camera first, so the client sees themselves straight away.
     let media: MediaStream;
     try {
@@ -325,10 +331,10 @@ export function ConsultPanel({
     setWaited(null);
     const liveAt = performance.now();
 
-    // 2. Face tracking, usually already loaded since the tab opened.
+    // 2. Face tracking, set up since Start camera was tapped.
     let loaded;
     try {
-      loaded = await withTimeout(loadFaceTracking(), LOAD_TIMEOUT_MS);
+      loaded = await withTimeout(tracking, LOAD_TIMEOUT_MS);
     } catch {
       stopCamera();
       setError(TRACKING_FAILED);
