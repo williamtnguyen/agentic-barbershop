@@ -22,10 +22,14 @@ from agent_service.booking import service_for, shop_bookings
 from agent_service.booking_api import SQUARE_DOWN, Backend, Now, VerificationKey
 from agent_service.chat_session import ChatTurn, run_chat
 from agent_service.leaderboard import (
+    MAX_ADDED,
+    NOTE_LENGTH,
+    added_by_hand,
     client_stats,
     hidden_phones,
     note_hidden,
     saved_summary,
+    set_added,
     sort_key,
 )
 from agent_service.payments import METHODS, PaymentError, mark_paid, mark_unpaid, payments_for
@@ -419,6 +423,76 @@ def hide_client(
         return _board_clients(backend, store, now)
     except SquareError as error:
         logger.exception("hiding a client from the leaderboard failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error
+
+
+class AddedClient(BaseModel):
+    phone: str
+    name: str | None  # as the board shows it; None if they no longer have a booked visit
+    booked: int  # visits Square has
+    added: int  # cuts added by hand
+    note: str
+
+
+class AddedCuts(BaseModel):
+    clients: list[AddedClient]  # most added first
+
+
+class AddCuts(BaseModel):
+    phone: str = Field(min_length=7, max_length=20)
+    cuts: int = Field(ge=0, le=MAX_ADDED)  # replaces what was added before; 0 takes them off
+    note: str = Field(default="", max_length=NOTE_LENGTH)
+
+
+def _added_cuts(backend, store, now) -> AddedCuts:
+    stats = client_stats(backend, store, now)
+    rows = []
+    for phone, entry in added_by_hand(store).items():
+        client = stats.get(phone)
+        rows.append(
+            AddedClient(
+                phone=phone,
+                name=client.name if client else None,
+                booked=client.visits - client.added if client else 0,
+                added=entry["cuts"],
+                note=entry["note"],
+            )
+        )
+    rows.sort(key=lambda r: (-r.added, r.name or "", r.phone))
+    return AddedCuts(clients=rows)
+
+
+@router.get("/leaderboard/added", dependencies=[Admin])
+def added_cuts(backend: Backend, store: LeaderboardStore, now: Now) -> AddedCuts:
+    """Cuts added by hand for clients, for cuts booked outside the app."""
+    try:
+        return _added_cuts(backend, store, now)
+    except SquareError as error:
+        logger.exception("listing the added cuts failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error
+
+
+@router.put("/leaderboard/added", dependencies=[Admin])
+def add_cuts(body: AddCuts, backend: Backend, store: LeaderboardStore, now: Now) -> AddedCuts:
+    """Add cuts by hand for a client, by the number they book with (replacing what was added
+    before; 0 takes them off). They count on the boards and in the shop's numbers, spread
+    over the months since the client's first booked visit (leaderboard.py)."""
+    try:
+        phone = normalize_phone(body.phone)
+    except ValueError as error:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "That isn't a phone number."
+        ) from error
+    try:
+        if body.cuts and phone not in client_stats(backend, store, now):
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND,
+                "No client with that number has a booked visit yet. Add cuts after their first.",
+            )
+        set_added(store, phone, body.cuts, body.note, now())
+        return _added_cuts(backend, store, now)
+    except SquareError as error:
+        logger.exception("adding cuts failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error
 
 

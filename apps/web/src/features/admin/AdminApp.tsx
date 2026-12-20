@@ -17,6 +17,7 @@ import { useChat } from "@/features/chat/useChat";
 import { type AdminSession, adminSignIn, ApiError, ChatError, sendAdminChat } from "@/lib/api";
 
 import { DuplicateClients } from "./DuplicateClients";
+import { AddedCuts } from "./AddedCuts";
 import { BoardClients } from "./BoardClients";
 import { LeaderboardCounts } from "./LeaderboardCounts";
 import { StylePhotosPanel } from "./StylePhotosPanel";
@@ -142,6 +143,7 @@ function Signed({ session, onSignOut }: { session: AdminSession; onSignOut: (exp
           <DuplicateClients token={session.token} />
           <LeaderboardCounts token={session.token} onSignedOut={signedOut} />
           <BoardClients token={session.token} onSignedOut={signedOut} />
+          <AddedCuts token={session.token} onSignedOut={signedOut} />
         </TabsContent>
         <TabsContent value="photos" className="min-h-0 overflow-y-auto overscroll-contain">
           <StylePhotosPanel token={session.token} onSignedOut={signedOut} />

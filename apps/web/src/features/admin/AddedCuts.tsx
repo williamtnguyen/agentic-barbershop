@@ -1,0 +1,173 @@
+import { History } from "lucide-react";
+import { type FormEvent, useState } from "react";
+
+import { Spinner } from "@/components/spinner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { messageOf, validPhone } from "@/features/booking/shared";
+import { type AddedClient, ApiError, getAddedCuts, setAddedCuts } from "@/lib/api";
+
+import { displayPhone } from "./SchedulePanel";
+
+/**
+ * Cuts booked outside the app (by text or in person), added by hand per client so they count on the
+ * leaderboard and in the shop's numbers. The server spreads them over the months since the
+ * client's first booked visit, in step with how busy the shop was. Loads when opened.
+ */
+export function AddedCuts({ token, onSignedOut }: { token: string; onSignedOut: () => void }) {
+  const [clients, setClients] = useState<AddedClient[] | null>(null);
+  const [phone, setPhone] = useState("");
+  const [cuts, setCuts] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState<string | null>(null); // the phone being saved, or "form"
+  const [error, setError] = useState<string | null>(null);
+
+  function failed(err: unknown) {
+    if (err instanceof ApiError && err.status === 401) onSignedOut();
+    setError(messageOf(err));
+  }
+
+  function load() {
+    if (clients) return;
+    getAddedCuts(token).then(setClients).catch(failed);
+  }
+
+  async function save(target: string, count: number, text: string, key: string) {
+    setBusy(key);
+    setError(null);
+    try {
+      setClients(await setAddedCuts(token, target, count, text));
+      return true;
+    } catch (err) {
+      failed(err);
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const count = Number(cuts);
+    if (!validPhone(phone) || !Number.isInteger(count) || count < 1 || count > 999) {
+      setError("Enter the number they book with and 1 to 999 cuts.");
+      return;
+    }
+    if (await save(phone, count, note.trim(), "form")) {
+      setPhone("");
+      setCuts("");
+      setNote("");
+    }
+  }
+
+  function edit(client: AddedClient) {
+    setPhone(displayPhone(client.phone));
+    setCuts(String(client.added));
+    setNote(client.note);
+  }
+
+  return (
+    <details
+      className="group mx-4 mb-5 rounded-2xl border px-3 py-3 text-sm"
+      onToggle={(e) => (e.currentTarget.open ? load() : undefined)}
+    >
+      <summary className="flex cursor-pointer list-none items-center gap-2 pointer-coarse:min-h-11">
+        <History className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <span className="font-medium">Add cuts booked outside the app</span>
+      </summary>
+      <div className="mt-3 space-y-3">
+        <p className="text-muted-foreground">
+          For cuts booked by text or in person, so they still count on the leaderboard and in the shop's numbers.
+          They're spread over the months since the client's first booking here, more in the busier months. Not on
+          streaks. Saving again replaces the number.
+        </p>
+        <form onSubmit={submit} noValidate className="space-y-2">
+          <div className="space-y-1">
+            <Label htmlFor="added-phone">Their mobile number</Label>
+            <Input
+              id="added-phone"
+              type="tel"
+              inputMode="tel"
+              autoComplete="off"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+          </div>
+          <div className="flex gap-2">
+            <div className="w-24 space-y-1">
+              <Label htmlFor="added-cuts">Cuts</Label>
+              <Input
+                id="added-cuts"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={999}
+                value={cuts}
+                onChange={(e) => setCuts(e.target.value)}
+              />
+            </div>
+            <div className="min-w-0 flex-1 space-y-1">
+              <Label htmlFor="added-note">Note (optional)</Label>
+              <Input
+                id="added-note"
+                maxLength={120}
+                placeholder="Books by text"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </div>
+          </div>
+          <Button type="submit" className="w-full pointer-coarse:h-11" disabled={busy !== null || !phone || !cuts}>
+            {busy === "form" && <Spinner />}
+            Add cuts
+          </Button>
+        </form>
+        {error && <p className="text-destructive">{error}</p>}
+        {!clients && !error && (
+          <p className="flex items-center gap-2 text-muted-foreground">
+            <Spinner /> Getting the added cuts…
+          </p>
+        )}
+        {clients && clients.length > 0 && (
+          <ul aria-label="Added cuts" className="divide-y">
+            {clients.map((c) => {
+              const name = c.name ?? displayPhone(c.phone);
+              return (
+                <li key={c.phone} className="flex items-center gap-2 py-1.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate">{name}</p>
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      {c.booked} booked + {c.added} added
+                    </p>
+                    {c.note && <p className="truncate text-xs text-muted-foreground">{c.note}</p>}
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="pointer-coarse:h-11"
+                    disabled={busy !== null}
+                    onClick={() => edit(c)}
+                    aria-label={`Change ${name}`}
+                  >
+                    Change
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-20 pointer-coarse:h-11"
+                    disabled={busy !== null}
+                    onClick={() => save(c.phone, 0, "", c.phone)}
+                    aria-label={`Take off ${name}'s added cuts`}
+                  >
+                    {busy === c.phone ? <Spinner /> : "Take off"}
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </details>
+  );
+}

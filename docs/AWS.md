@@ -273,7 +273,9 @@ yourself changes the file at once. Square stays the record: delete the file, or 
 **Recount from Square** on the admin page, and it's rebuilt. Until the first run, the
 leaderboard shows the last couple of months, read from Square, and Shop stats waits. When a
 release changes what's saved, the first visit after it starts a rebuild, and the page shows
-the older counts until it's done. Style photos are JPEGs under `style-photos/`, which the
+the older counts until it's done. Cuts the owner adds by hand (booked outside the app)
+are the one thing Square doesn't have: they're kept beside the counts in
+`leaderboard/added.json`, which a recount leaves alone, so don't delete that one. Style photos are JPEGs under `style-photos/`, which the
 site serves at the same path, cached at the edge; that path is the only one that reaches the
 bucket, and the list of which photos each style has is kept outside it
 (`styles/photos.json`). The API can write only those two prefixes.

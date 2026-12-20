@@ -208,6 +208,50 @@ describe("AdminApp", () => {
     expect(await within(list).findByRole("button", { name: "Hide Sam O." })).toBeInTheDocument();
   });
 
+  it("adds cuts booked outside the app, changes them and takes them off", async () => {
+    let added: { phone: string; name: string; booked: number; added: number; note: string }[] = [];
+    const fetchMock = mockApi({
+      "/admin/session": session,
+      "/admin/schedule": () => ({ body: { days: [{ date: "2026-11-19", bookings: [] }] } }),
+      "/admin/clients/duplicates": () => ({ body: { clients: [] } }),
+      "/admin/leaderboard": () => ({ body: { until: "2026-10-01", built_at: null, clients: 2 } }),
+      "/admin/leaderboard/added": (_url, init) => {
+        if (init?.method === "PUT") {
+          const { phone, cuts, note } = JSON.parse(String(init.body));
+          if (phone === "4085550999")
+            return { status: 404, body: { detail: "No client with that number has a booked visit yet." } };
+          added = cuts ? [{ phone: "+14085550188", name: "Ken L.", booked: 2, added: cuts, note }] : [];
+        }
+        return { body: { clients: added } };
+      },
+    });
+    render(<AdminApp />);
+    const user = await signIn();
+
+    await user.click(await screen.findByText("Add cuts booked outside the app"));
+    await user.type(screen.getByLabelText("Their mobile number"), "4085550999");
+    await user.type(screen.getByLabelText("Cuts"), "20");
+    await user.click(screen.getByRole("button", { name: "Add cuts" }));
+    expect(await screen.findByText(/has a booked visit yet/)).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText("Their mobile number"));
+    await user.type(screen.getByLabelText("Their mobile number"), "4085550188");
+    await user.type(screen.getByLabelText("Note (optional)"), "Books by text");
+    await user.click(screen.getByRole("button", { name: "Add cuts" }));
+    const list = await screen.findByRole("list", { name: "Added cuts" });
+    expect(within(list).getByRole("listitem")).toHaveTextContent("Ken L.2 booked + 20 addedBooks by text");
+    expect(screen.getByLabelText("Cuts")).toHaveValue(null); // cleared for the next one
+    const put = fetchMock.mock.calls.filter(([, i]) => i?.method === "PUT").at(-1)!;
+    expect(JSON.parse(String(put[1]?.body))).toEqual({ phone: "4085550188", cuts: 20, note: "Books by text" });
+
+    await user.click(within(list).getByRole("button", { name: "Change Ken L." }));
+    expect(screen.getByLabelText("Their mobile number")).toHaveValue("(408) 555-0188");
+    expect(screen.getByLabelText("Cuts")).toHaveValue(20);
+
+    await user.click(within(list).getByRole("button", { name: "Take off Ken L.'s added cuts" }));
+    await vi.waitFor(() => expect(screen.queryByRole("list", { name: "Added cuts" })).toBeNull());
+  });
+
   it("picks up a recount that's already running after a reload, and doesn't start another", async () => {
     vi.setSystemTime(new Date("2026-11-19T17:00:20Z"));
     const fetchMock = mockApi({

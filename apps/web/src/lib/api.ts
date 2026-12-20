@@ -691,6 +691,31 @@ export async function setClientHidden(token: string, phone: string, hidden: bool
   return body.clients;
 }
 
+/** Cuts the owner added by hand for a client, for cuts booked outside the app. */
+export interface AddedClient {
+  phone: string;
+  /** As the board shows them; null if they no longer have a booked visit. */
+  name: string | null;
+  booked: number;
+  added: number;
+  note: string;
+}
+
+export async function getAddedCuts(token: string): Promise<AddedClient[]> {
+  const body = await request<{ clients: AddedClient[] }>("/admin/leaderboard/added", { headers: bearer(token) });
+  return body.clients;
+}
+
+/** Set a client's added cuts (replacing what was there; 0 takes them off). */
+export async function setAddedCuts(token: string, phone: string, cuts: number, note: string): Promise<AddedClient[]> {
+  const body = await request<{ clients: AddedClient[] }>("/admin/leaderboard/added", {
+    method: "PUT",
+    headers: { "content-type": "application/json", ...bearer(token) },
+    body: JSON.stringify({ phone, cuts, note }),
+  });
+  return body.clients;
+}
+
 export async function getDuplicateClients(token: string): Promise<DuplicateClient[]> {
   const body = await request<{ clients: DuplicateClient[] }>("/admin/clients/duplicates", { headers: bearer(token) });
   return body.clients;
