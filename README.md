@@ -107,6 +107,7 @@ Each line is roughly one small PR.
 - [x] Soonest opening on the Book tab: next time and how many still fit this week, per service, with one-tap booking
 - [x] Reschedule and cancel by chat or on the web, with a booking reference
 - [x] Reply suggestions: tappable next replies after every answer, from a separate background call; never personal details, and some open the consult or the booking calendar
+- [x] Light or dark (light unless chosen), picked on the pull-down shop card and kept on the device
 
 **Deploy**
 - [x] Infra: Lambda + HTTP API + Parameter Store + S3/CloudFront (CDK), beta and prod accounts

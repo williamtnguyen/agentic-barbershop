@@ -23,27 +23,28 @@
   --success: #16a34a;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0b0b0c;
-    --foreground: #f2f2f2;
-    --card: #121214;
-    --card-foreground: #f2f2f2;
-    --primary: #f2f2f2;
-    --primary-foreground: #0b0b0c;
-    --secondary: #1b1b1d;
-    --secondary-foreground: #f2f2f2;
-    --muted: #1b1b1d;
-    --muted-foreground: #8f8f94;
-    --accent: #27272a;
-    --accent-foreground: #fafafa;
-    --destructive: #f87171;
-    --border: #232326;
-    --input: #333337;
-    --ring: #55555b;
-    --success: #4ade80;
-  }
+/* Dark, when chosen on the shop card (lib/theme.ts); light otherwise, whatever the phone says. */
+:root[data-theme="dark"] {
+  --background: #0b0b0c;
+  --foreground: #f2f2f2;
+  --card: #121214;
+  --card-foreground: #f2f2f2;
+  --primary: #f2f2f2;
+  --primary-foreground: #0b0b0c;
+  --secondary: #1b1b1d;
+  --secondary-foreground: #f2f2f2;
+  --muted: #1b1b1d;
+  --muted-foreground: #8f8f94;
+  --accent: #27272a;
+  --accent-foreground: #fafafa;
+  --destructive: #f87171;
+  --border: #232326;
+  --input: #333337;
+  --ring: #55555b;
+  --success: #4ade80;
 }
+/* Tailwind's dark: follows it too. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme inline {
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
@@ -76,7 +77,10 @@
     @apply border-border outline-ring/50;
   }
   html {
-    color-scheme: light dark;
+    color-scheme: light;
+  }
+  html[data-theme="dark"] {
+    color-scheme: dark;
   }
   /* The page never scrolls or bounces; the app scrolls inside (components/shell.ts). */
   html,
@@ -95,10 +99,8 @@
 :root {
   --chart: var(--o3);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --chart: color-mix(in oklab, var(--o3) 65%, white);
-  }
+:root[data-theme="dark"] {
+  --chart: color-mix(in oklab, var(--o3) 65%, white);
 }
 
 /* --- Ombre band ------------------------------------------------------------------ */
