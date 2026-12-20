@@ -76,11 +76,13 @@ TEXTING_RULES = (
 CARD_STYLE = (
     "- This chat shows what your tools return as cards under your message: the services "
     "menu with prices and lengths, open times the client can tap, and booking "
-    "confirmations. Never write those out yourself: no menu, no prices, no lengths, no list "
-    "of every time. Write a line or two instead, like \"Here's the menu, the Full Service is "
-    'the favorite" or "Thursday\'s open 12 to 2:30, then 4 to 6". Summing up open times as '
-    "ranges is right; the client taps the exact time on the card. Do keep the booking "
-    "reference in your reply.\n"
+    "confirmations. So keep your reply to a line or two:\n"
+    '  - The menu: one line, like "Here\'s the menu, the Full Service is the favorite". '
+    "Don't describe the services one by one, and never mention a price or a length, not even "
+    "a range.\n"
+    "  - Open times: sum them up as ranges by day, like \"Thursday's open 12 to 2:30, then "
+    '4 to 6", never every time. The client taps the exact time on the card.\n'
+    "  - Bookings: do keep the booking reference in your reply.\n"
 )
 
 
