@@ -127,16 +127,16 @@ function PaidTag({ paid }: { paid: boolean | null }) {
   );
 }
 
-type Sub = "stats" | "board" | "mine";
+type Sub = "board" | "stats" | "mine";
 const SUBS: { id: Sub; label: string }[] = [
-  { id: "stats", label: "Shop stats" },
   { id: "board", label: "Leaderboard" },
+  { id: "stats", label: "Shop stats" },
   { id: "mine", label: "Your visits" },
 ];
 
 /**
- * The Visits tab, in three parts: Shop stats (the shop's own numbers), which it opens on, the
- * Leaderboard, and Your visits (sign in with phone number and a booking reference or a link
+ * The Visits tab, in three parts: the Leaderboard, which it opens on, Shop stats (the shop's
+ * own numbers), and Your visits (sign in with phone number and a booking reference or a link
  * from the shop, kept on this device for 30 days). Opening a sign-in link goes straight to
  * Your visits.
  */
@@ -146,7 +146,7 @@ export function VisitsPanel({ onBook, onBookAgain }: { onBook: () => void; onBoo
     return { session: link ?? loadVisitsSession(), fromLink: link !== null };
   });
   const [session, setSession] = useState<VisitsSession | null>(opened.session);
-  const [sub, setSub] = useState<Sub>(opened.fromLink ? "mine" : "stats");
+  const [sub, setSub] = useState<Sub>(opened.fromLink ? "mine" : "board");
   const [managing, setManaging] = useState(false);
 
   const signIn = useCallback((next: VisitsSession) => {
