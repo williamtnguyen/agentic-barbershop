@@ -1,11 +1,11 @@
-"""Photos of the shop's own cuts, one set per base cut in the catalog (consult/catalog.py).
+"""Photos of the shop's own cuts, one set per cut in the shop's catalog (style_catalog.py).
 
 The owner adds them from the admin page, only with the client's say-so, and they show on
 the consult's style picks. Deployed, each photo is a JPEG in the private data bucket under
 `style-photos/`, which the site serves (and caches) at /style-photos/... and nothing else
 in the bucket is reachable that way. Which photos each cut has is a small JSON file kept
-outside that prefix. Locally and in tests both live in memory, and the API serves the
-pictures itself.
+outside that prefix, as is the shop's catalog. Locally and in tests all of it lives in
+memory, and the API serves the pictures itself.
 
 A photo's id is new for every upload and never reused, so a picture never changes behind
 its address and can be cached for good.
@@ -19,7 +19,7 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel
 
-from agent_service.consult.catalog import BASE_CUTS
+from agent_service.style_catalog import CATALOG_KEY, cut_ids
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +27,6 @@ INDEX_KEY = "styles/photos.json"  # outside the public prefix
 PREFIX = "style-photos"  # what the site serves, by the same path
 MAX_PER_CUT = 6
 MAX_BYTES = 3 * 1024 * 1024
-CUT_NAMES = {cut.id: cut.name for cut in BASE_CUTS}
 
 
 class Photo(BaseModel):
@@ -39,6 +38,10 @@ class PhotoStore(Protocol):
     def load_index(self) -> dict: ...
 
     def save_index(self, index: dict) -> None: ...
+
+    def load_catalog(self) -> dict: ...
+
+    def save_catalog(self, catalog: dict) -> None: ...
 
     def put(self, key: str, jpeg: bytes) -> None: ...
 
@@ -52,7 +55,14 @@ class MemoryPhotoStore:
 
     def __init__(self) -> None:
         self.index: dict = {}
+        self.catalog: dict = {}
         self.files: dict[str, bytes] = {}
+
+    def load_catalog(self) -> dict:
+        return json.loads(json.dumps(self.catalog))
+
+    def save_catalog(self, catalog: dict) -> None:
+        self.catalog = json.loads(json.dumps(catalog))
 
     def load_index(self) -> dict:
         return json.loads(json.dumps(self.index))
@@ -79,21 +89,33 @@ class S3PhotoStore:
         self._s3 = client
         self._bucket = bucket
 
-    def load_index(self) -> dict:
+    def _load_json(self, key: str) -> dict:
         try:
-            body = self._s3.get_object(Bucket=self._bucket, Key=INDEX_KEY)["Body"].read()
-            index = json.loads(body)
+            body = self._s3.get_object(Bucket=self._bucket, Key=key)["Body"].read()
+            data = json.loads(body)
         except self._s3.exceptions.NoSuchKey:
             return {}
-        return index if isinstance(index, dict) else {}
+        return data if isinstance(data, dict) else {}
 
-    def save_index(self, index: dict) -> None:
+    def _save_json(self, key: str, data: dict) -> None:
         self._s3.put_object(
             Bucket=self._bucket,
-            Key=INDEX_KEY,
-            Body=json.dumps(index, separators=(",", ":")).encode(),
+            Key=key,
+            Body=json.dumps(data, separators=(",", ":")).encode(),
             ContentType="application/json",
         )
+
+    def load_index(self) -> dict:
+        return self._load_json(INDEX_KEY)
+
+    def save_index(self, index: dict) -> None:
+        self._save_json(INDEX_KEY, index)
+
+    def load_catalog(self) -> dict:
+        return self._load_json(CATALOG_KEY)
+
+    def save_catalog(self, catalog: dict) -> None:
+        self._save_json(CATALOG_KEY, catalog)
 
     def put(self, key: str, jpeg: bytes) -> None:
         self._s3.put_object(
@@ -125,13 +147,13 @@ def photos_by_cut(store: PhotoStore) -> dict[str, list[Photo]]:
     return {
         cut_id: [Photo(id=p["id"], url=store.url(_key(cut_id, p["id"]))) for p in photos]
         for cut_id, photos in index.items()
-        if cut_id in CUT_NAMES and photos
+        if isinstance(photos, list) and photos
     }
 
 
 def add_photo(store: PhotoStore, cut_id: str, jpeg: bytes, now: datetime) -> list[Photo]:
     """Save a photo of a cut; returns the cut's photos."""
-    if cut_id not in CUT_NAMES:
+    if cut_id not in cut_ids(store):
         raise PhotoError("That style isn't in the catalog.")
     if not jpeg.startswith(b"\xff\xd8\xff"):
         raise PhotoError("The photo must be a JPEG.")
@@ -158,3 +180,13 @@ def remove_photo(store: PhotoStore, cut_id: str, photo_id: str) -> list[Photo]:
         store.save_index(index)  # off the site first, then the file
         store.delete(_key(cut_id, photo_id))
     return photos_by_cut(store).get(cut_id, [])
+
+
+def remove_all(store: PhotoStore, cut_id: str) -> None:
+    """Take down every photo of a cut (one the owner deleted)."""
+    index = store.load_index()
+    photos = index.pop(cut_id, [])
+    if photos:
+        store.save_index(index)
+        for p in photos:
+            store.delete(_key(cut_id, p["id"]))

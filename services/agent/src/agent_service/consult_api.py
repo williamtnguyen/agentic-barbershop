@@ -19,6 +19,7 @@ from agent_service.booking_api import Human
 from agent_service.consult.face_profile import FaceMeasurements, FaceProfile, profile
 from agent_service.consult.hair_read import HairRead, read_hair
 from agent_service.consult.style_match import Hair, Preferences, Recommendation, recommend
+from agent_service.style_catalog import active_cuts
 from agent_service.style_photos import PREFIX, MemoryPhotoStore, photos_by_cut
 from agent_service.usage import READ_PAUSED, record_model_call
 
@@ -50,9 +51,10 @@ class StylePick(Recommendation):
 def styles(body: StylesRequest, request: Request) -> list[StylePick]:
     """Ranked cuts for a face, from the catalog and principles (docs/consult/PRINCIPLES.md),
     each with the shop's photos of it."""
-    picks = recommend(body.face, body.hair, body.preferences)
+    store = request.app.state.get_photo_store()
+    picks = recommend(body.face, body.hair, body.preferences, cuts=active_cuts(store))
     try:
-        photos = photos_by_cut(request.app.state.get_photo_store())
+        photos = photos_by_cut(store)
     except Exception:
         logger.exception("reading the style photos failed")  # the picks still help without
         photos = {}

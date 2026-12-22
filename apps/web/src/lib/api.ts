@@ -803,11 +803,60 @@ export async function getStyles(
   });
 }
 
-/** A style in the catalog, with the shop's photos of it, for the admin page. */
+/** How a cut shapes the face, on the dimensions the consult scores (-2 to 2). */
+export type StyleEffects = Partial<
+  Record<"height" | "side_width" | "forehead_cover" | "softness" | "jaw_fullness" | "chin_length", number>
+>;
+
+/** A cut in the shop's catalog, with the shop's photos of it. */
 export interface StylePhotos {
   id: string;
   name: string;
   photos: { id: string; url: string }[];
+  /** The consult picks it. */
+  on: boolean;
+  /** Added by the owner. */
+  custom: boolean;
+  /** A custom cut's built-in starting point. */
+  like: string | null;
+  /** A built-in cut the owner changed. */
+  edited: boolean;
+  ask_for: string;
+  barber_notes: string;
+  effects: StyleEffects;
+}
+
+export interface StyleEdit {
+  on: boolean;
+  name: string;
+  ask_for: string;
+  barber_notes: string;
+  effects: StyleEffects;
+}
+
+export function editStyle(token: string, styleId: string, edit: StyleEdit): Promise<StylePhotos> {
+  return request<StylePhotos>(`/admin/styles/${encodeURIComponent(styleId)}`, {
+    method: "PUT",
+    headers: { "content-type": "application/json", ...bearer(token) },
+    body: JSON.stringify(edit),
+  });
+}
+
+export function addStyle(token: string, like: string, edit: StyleEdit): Promise<StylePhotos> {
+  return request<StylePhotos>("/admin/styles", {
+    method: "POST",
+    headers: { "content-type": "application/json", ...bearer(token) },
+    body: JSON.stringify({ like, ...edit }),
+  });
+}
+
+/** Delete one of the shop's own styles, or put a built-in one back as it was. */
+export async function removeStyle(token: string, styleId: string): Promise<StylePhotos[]> {
+  const body = await request<{ styles: StylePhotos[] }>(`/admin/styles/${encodeURIComponent(styleId)}`, {
+    method: "DELETE",
+    headers: bearer(token),
+  });
+  return body.styles;
 }
 
 export async function getStylePhotos(token: string): Promise<StylePhotos[]> {

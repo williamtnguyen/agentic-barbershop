@@ -138,6 +138,7 @@ Each line is roughly one small PR.
 - [x] Leaderboard as its own tab, each board drawn: a podium and bars for most visits, and the biggest climbers over the last 12 months, a line from each first visit for longest client, a pip per month for streaks
 - [x] Shop stats as the Visits tab's first part, with no names: cuts and hours in the chair since the first, the next milestone, a dot for every cut by year, a square per week for the last 12 months, and the busiest months
 - [x] Style photos: the owner adds photos of the shop's own cuts (only with the client's OK) from the admin page, and they show on the consult's picks of that cut
+- [x] The shop's own style catalog, edited from the admin page: turn styles on or off (the consult picks only from those on), change their names, "Ask for" and barber notes and how they shape the face, or add new ones starting from the closest built-in style, matched to faces the same way
 - [ ] Texted code to sign in, once texting is on
 
 **Admin and door access**

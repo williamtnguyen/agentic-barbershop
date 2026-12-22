@@ -32,14 +32,25 @@ from agent_service.payments import METHODS, PaymentError, mark_paid, mark_unpaid
 from agent_service.square.client import SquareError, normalize_phone
 from agent_service.square.models import Customer, Payment
 from agent_service.square.profiles import duplicate_groups, main_profile
+from agent_service.style_catalog import (
+    ASK_FOR_LENGTH,
+    NAME_LENGTH,
+    NOTES_LENGTH,
+    CatalogError,
+    add_cut,
+    catalog,
+    cut_ids,
+    remove_cut,
+    update_cut,
+)
 from agent_service.style_photos import (
-    CUT_NAMES,
     MAX_BYTES,
     Photo,
     PhotoError,
     PhotoStore,
     add_photo,
     photos_by_cut,
+    remove_all,
     remove_photo,
 )
 from agent_service.usage import record_model_call
@@ -456,13 +467,22 @@ async def chat(body: AdminChat, request: Request) -> AdminReply:
 
 
 class StylePhotos(BaseModel):
+    """A cut in the shop's catalog (style_catalog.py), with the shop's photos of it."""
+
     id: str
     name: str
     photos: list[Photo]
+    on: bool  # the consult picks it
+    custom: bool  # added by the owner
+    like: str | None  # a custom cut's built-in starting point
+    edited: bool  # a built-in cut the owner changed
+    ask_for: str
+    barber_notes: str
+    effects: dict[str, float]  # on each face dimension, -2 to 2 (style_catalog.DIMENSIONS)
 
 
 class AdminStyles(BaseModel):
-    styles: list[StylePhotos]  # every base cut in the catalog, in catalog order
+    styles: list[StylePhotos]  # the built-in cuts in catalog order, then the owner's
 
 
 class NewStylePhoto(BaseModel):
@@ -472,21 +492,99 @@ class NewStylePhoto(BaseModel):
     consent: Literal[True]
 
 
+class StyleEdit(BaseModel):
+    on: bool = True
+    name: str = Field(min_length=1, max_length=NAME_LENGTH)
+    ask_for: str = Field(default="", max_length=ASK_FOR_LENGTH)
+    barber_notes: str = Field(default="", max_length=NOTES_LENGTH)
+    effects: dict[str, float] = Field(default_factory=dict)
+
+
+class NewStyle(StyleEdit):
+    like: str  # the built-in cut it starts from
+
+
 def _styles(store: PhotoStore) -> AdminStyles:
     photos = photos_by_cut(store)
     return AdminStyles(
-        styles=[StylePhotos(id=c, name=n, photos=photos.get(c, [])) for c, n in CUT_NAMES.items()]
+        styles=[
+            StylePhotos(
+                id=c.cut.id,
+                name=c.cut.name,
+                photos=photos.get(c.cut.id, []),
+                on=c.on,
+                custom=c.custom,
+                like=c.like,
+                edited=c.edited,
+                ask_for=c.cut.ask_for,
+                barber_notes=c.cut.barber_notes,
+                effects={d: float(v) for d, v in c.cut.effects.items() if v},
+            )
+            for c in catalog(store)
+        ]
     )
 
 
 def _style(store: PhotoStore, cut_id: str) -> StylePhotos:
-    return next(s for s in _styles(store).styles if s.id == cut_id)
+    found = next((s for s in _styles(store).styles if s.id == cut_id), None)
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That style isn't in the catalog.")
+    return found
 
 
 @router.get("/styles", dependencies=[Admin])
 def style_photos(request: Request) -> AdminStyles:
-    """Every style in the catalog with the shop's photos of it."""
+    """Every style in the shop's catalog, on or off, with the shop's photos of it."""
     return _styles(request.app.state.get_photo_store())
+
+
+@router.post("/styles", dependencies=[Admin], status_code=status.HTTP_201_CREATED)
+def add_style(body: NewStyle, request: Request) -> StylePhotos:
+    """Add a style of the shop's own, starting from a built-in one. The consult can pick it
+    straight away, scored like every other cut."""
+    store = request.app.state.get_photo_store()
+    try:
+        cut_id = add_cut(
+            store,
+            like=body.like,
+            name=body.name,
+            ask_for=body.ask_for,
+            barber_notes=body.barber_notes,
+            effects=body.effects,
+        )
+        if not body.on:
+            update_cut(store, cut_id, **body.model_dump(exclude={"like"}))
+    except CatalogError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    return _style(store, cut_id)
+
+
+@router.put("/styles/{cut_id}", dependencies=[Admin])
+def edit_style(cut_id: str, body: StyleEdit, request: Request) -> StylePhotos:
+    """Turn a style on or off, rename it, or change what it says or how it's scored."""
+    store = request.app.state.get_photo_store()
+    try:
+        update_cut(store, cut_id, **body.model_dump())
+    except CatalogError as error:
+        missing = cut_id not in cut_ids(store)
+        code = status.HTTP_404_NOT_FOUND if missing else status.HTTP_422_UNPROCESSABLE_CONTENT
+        raise HTTPException(code, str(error)) from error
+    return _style(store, cut_id)
+
+
+@router.delete("/styles/{cut_id}", dependencies=[Admin])
+def remove_style(cut_id: str, request: Request) -> AdminStyles:
+    """Delete one of the shop's own styles (and its photos), or put a built-in one back as
+    it was."""
+    store = request.app.state.get_photo_store()
+    if cut_id not in cut_ids(store):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That style isn't in the catalog.")
+    try:
+        if remove_cut(store, cut_id):
+            remove_all(store, cut_id)
+    except CatalogError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    return _styles(store)
 
 
 @router.post("/styles/{cut_id}/photos", dependencies=[Admin], status_code=status.HTTP_201_CREATED)
@@ -507,8 +605,8 @@ def add_style_photo(cut_id: str, body: NewStylePhoto, request: Request, now: Now
 @router.delete("/styles/{cut_id}/photos/{photo_id}", dependencies=[Admin])
 def remove_style_photo(cut_id: str, photo_id: str, request: Request) -> StylePhotos:
     """Take a photo down, from the site and from storage."""
-    if cut_id not in CUT_NAMES:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "That style isn't in the catalog.")
     store = request.app.state.get_photo_store()
+    if cut_id not in cut_ids(store):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That style isn't in the catalog.")
     remove_photo(store, cut_id, photo_id)
     return _style(store, cut_id)

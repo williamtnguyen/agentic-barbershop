@@ -129,13 +129,13 @@ function Signed({ session, onSignOut }: { session: AdminSession; onSignOut: (exp
       />
       <Sheet>
         <Headline>
-          {tab === "schedule" ? "Your schedule" : tab === "photos" ? "Your style photos" : "Ask the assistant"}
+          {tab === "schedule" ? "Your schedule" : tab === "photos" ? "Your styles" : "Ask the assistant"}
         </Headline>
         <TabsList>
           <TabIndicator active={tab} />
           <TabsTrigger value="schedule">Schedule</TabsTrigger>
           <TabsTrigger value="assistant">Assistant</TabsTrigger>
-          <TabsTrigger value="photos">Style photos</TabsTrigger>
+          <TabsTrigger value="photos">Styles</TabsTrigger>
         </TabsList>
         <TabsContent value="schedule" className="min-h-0 overflow-y-auto overscroll-contain">
           <SchedulePanel token={session.token} onSignedOut={signedOut} />
