@@ -639,3 +639,130 @@ def test_square_says_when_the_location_opened():
         location=SimpleNamespace(created_at="2023-04-02T18:00:00Z")
     )
     assert SquareGateway(client, "L1", LA).location_opened() == date(2023, 4, 2)
+
+
+# --- Cuts added by hand -----------------------------------------------------------------
+
+
+def test_added_cuts_are_spread_in_step_with_the_shop_and_always_add_up():
+    assert leaderboard.spread(10, [1, 1, 3]) == [2, 2, 6]
+    assert leaderboard.spread(5, [0, 0, 0]) == [2, 1, 2]  # nothing to go by: about even
+    assert leaderboard.spread(0, [4, 2]) == [0, 0]
+    assert leaderboard.spread(3, []) == []
+    # Leftovers fall along the way, not all at the start or the end.
+    assert leaderboard.spread(4, [1] * 8) == [1, 0, 1, 0, 1, 0, 1, 0]
+    import random
+
+    rng = random.Random(7)
+    for _ in range(500):
+        weights = [rng.choice([0, 0, 1, 2, 5, 9, 40]) for _ in range(rng.randint(1, 60))]
+        cuts = rng.randint(0, 999)
+        shares = leaderboard.spread(cuts, weights)
+        assert sum(shares) == cuts and min(shares) >= 0
+        assert shares == leaderboard.spread(cuts, weights)  # the same every time
+        if sum(weights):
+            for share, weight in zip(shares, weights, strict=True):
+                assert abs(share - cuts * weight / sum(weights)) < 1  # within a cut of fair
+                assert weight or not share  # none in a month the shop had none
+
+
+def test_the_owner_adds_cuts_for_a_client_from_before_booking_online(shop, clock):
+    store = Saved()
+    freeze(shop, store, clock)
+    client = TestClient(
+        create_app(
+            backend=shop,
+            clock=clock,
+            admin_password="correct horse battery",
+            leaderboard_store=store,
+        )
+    )
+    assert client.get("/admin/leaderboard/added").status_code == 401
+    token = client.post("/admin/session", json={"password": "correct horse battery"}).json()[
+        "token"
+    ]
+    owner = {"Authorization": f"Bearer {token}"}
+    devon_before = client_stats(shop, store, clock)[leaderboard.normalize_phone(DEVON)]
+
+    saved = client.put(
+        "/admin/leaderboard/added",
+        json={"phone": DEVON, "cuts": 20, "note": "Books by text"},
+        headers=owner,
+    )
+    assert saved.status_code == 200
+    assert saved.json()["clients"] == [
+        {
+            "phone": "+14085550144",
+            "name": "Devon K.",
+            "booked": 2,
+            "added": 20,
+            "note": "Books by text",
+        }
+    ]
+
+    devon = client_stats(shop, store, clock)["+14085550144"]
+    assert (devon.visits, devon.added) == (22, 20)
+    assert (devon.first, devon.streak) == (devon_before.first, devon_before.streak)  # unmoved
+    # From Devon's first visit (Mar 2024), in step with the shop's booked cuts each month:
+    # one each in Mar 2024, Jun 2025, Sep and Oct 2026, two in Nov 2026.
+    assert devon.by_month == {
+        "2024-03": 1 + 3,
+        "2025-06": 4,
+        "2026-09": 3,
+        "2026-10": 3,
+        "2026-11": 1 + 7,
+    }
+    board = client.get("/visits/leaderboard").json()["boards"][0]["entries"]
+    assert [(e["name"], e["visits"]) for e in board] == [("Devon K.", 22), ("Sam O.", 5)]
+
+    # The shop's numbers count them by year and month, but not by week.
+    leaderboard.forget()
+    pulse = leaderboard.shop_pulse(shop, store, clock)
+    assert pulse.total == 27
+    assert pulse.years == [(2024, 2 + 3), (2025, 1 + 4), (2026, 4 + 13)]
+    assert pulse.months[10] == 2 + 7  # November
+    assert sum(c for _, c in pulse.weeks) == 4  # booked only
+    assert pulse.minutes == 385 + 20 * 55  # booked cuts' average length
+
+    # Changed, then taken off; a number with no booked visit is refused.
+    changed = client.put(
+        "/admin/leaderboard/added", json={"phone": DEVON, "cuts": 5}, headers=owner
+    ).json()["clients"]
+    assert [(c["added"], c["note"]) for c in changed] == [(5, "")]
+    assert client_stats(shop, store, clock)["+14085550144"].visits == 7
+    gone = client.put("/admin/leaderboard/added", json={"phone": DEVON, "cuts": 0}, headers=owner)
+    assert gone.json()["clients"] == []
+    assert client_stats(shop, store, clock)["+14085550144"].visits == 2
+    stranger = client.put(
+        "/admin/leaderboard/added", json={"phone": "(408) 555-0999", "cuts": 3}, headers=owner
+    )
+    assert stranger.status_code == 404 and "booked visit" in stranger.json()["detail"]
+    too_many = client.put(
+        "/admin/leaderboard/added", json={"phone": DEVON, "cuts": 1000}, headers=owner
+    )
+    assert too_many.status_code == 422
+
+
+def test_added_cuts_survive_a_recount_and_ignore_anything_unreadable(shop, clock):
+    store = Saved()
+    freeze(shop, store, clock)
+    leaderboard.set_added(store, "+14085550144", 4, "  regular  ", clock())
+    freeze(shop, store, clock, rebuild=True)  # the counts are rebuilt; the added cuts aren't
+    assert client_stats(shop, store, clock)["+14085550144"].visits == 6
+    assert leaderboard.added_by_hand(store)["+14085550144"]["note"] == "regular"
+
+    store.added().save(
+        {"clients": {"+14085550144": {"cuts": "lots"}, SAM_E164: {"cuts": True}, "x": 3}}
+    )
+    leaderboard.forget()
+    assert client_stats(shop, store, clock)["+14085550144"].visits == 2
+    assert client_stats(shop, store, clock)[SAM_E164].visits == 5
+    with pytest.raises(ValueError):
+        leaderboard.set_added(store, SAM_E164, -1, "", clock())
+
+
+def test_added_cuts_live_in_their_own_file_beside_the_counts():
+    s3 = MagicMock()
+    added = S3Store("bucket", s3).added()
+    added.save({"version": 1, "clients": {}})
+    assert s3.put_object.call_args.kwargs["Key"] == "leaderboard/added.json"

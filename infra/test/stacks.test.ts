@@ -220,15 +220,17 @@ describe("ShopStack", () => {
       api.Properties.PolicyDocument.Statement.map((s: { Action: unknown }) => s.Action),
     );
     expect(apiActions).toContain("s3:GetObject");
-    // Only the daily job writes the counts: the API's writes are to the photo prefixes alone.
+    // Only the daily job writes the counts: the API writes the photo prefixes and the cuts
+    // added by hand, nothing else.
     const writes = api.Properties.PolicyDocument.Statement.filter((st: { Action: unknown }) =>
       JSON.stringify(st.Action).includes("s3:PutObject"),
     );
     expect(writes.length).toBeGreaterThan(0);
     for (const st of writes) {
       const resources = JSON.stringify(st.Resource);
-      expect(resources).toMatch(/style-photos\/\*|styles\/\*/);
-      expect(resources).not.toContain("leaderboard");
+      expect(resources).toMatch(/style-photos\/\*|styles\/\*|leaderboard\/added\.json/);
+      expect(resources).not.toContain("counts.json");
+      expect(resources).not.toContain("leaderboard/*");
       expect(resources).not.toMatch(/"\/\*"/); // never the whole bucket
     }
     expect(apiActions).toContain("lambda:InvokeFunction"); // the admin page's rebuild

@@ -142,6 +142,7 @@ Each line is roughly one small PR.
 
 **Admin and door access**
 - [x] Admin page (`/admin`): owner sign-in, day schedule, booking assistant that books, moves and cancels for clients
+- [x] Cuts booked outside the app (by text or in person): the owner adds them per client from the admin page; they count on the leaderboard and in the shop's numbers, spread over the months since the client's first booking in step with how busy the shop was (not on streaks)
 - [ ] Approvals and takeover from the admin page
 - [ ] Smart lock: a door code per booking sent by text, unlock from the admin area
 

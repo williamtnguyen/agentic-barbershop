@@ -206,6 +206,8 @@ export class ShopStack extends Stack {
     // The owner's style photos (style_photos.py): the pictures, and the list of them.
     data.grantReadWrite(fn, "style-photos/*");
     data.grantReadWrite(fn, "styles/*");
+    // Cuts the owner adds by hand (leaderboard.py): the one leaderboard file the API writes.
+    data.grantReadWrite(fn, "leaderboard/added.json");
     fn.addEnvironment("DATA_BUCKET", data.bucketName);
     fn.addEnvironment("LEADERBOARD_JOB_FUNCTION", leaderboardFn.functionName);
     leaderboardFn.grantInvoke(fn);

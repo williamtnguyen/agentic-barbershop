@@ -28,7 +28,7 @@ import re
 import threading
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 
@@ -63,6 +63,7 @@ class ClientStats:
     # Visits in each month ("2026-03": 2), for the rank race; None until the saved counts
     # have them.
     by_month: dict[str, int] | None = field(default=None, compare=False)
+    added: int = 0  # of `visits`, cuts the owner added by hand (booked outside the app)
 
 
 @dataclass(frozen=True)
@@ -89,6 +90,8 @@ class Counted:
     days: dict[str, int] | None  # cuts per shop-local day; None until the saved counts have them
     hidden: set[str] | None  # phone numbers hidden from the board; None if not saved yet
     minutes: int | None = None  # booked minutes in all; None until the saved counts have them
+    # Cuts the owner added by hand, in the months they were spread over ("2024-03": 2).
+    added_months: dict[str, int] = field(default_factory=dict)
 
 
 def streak_months(months: set[tuple[int, int]], today: date) -> int:
@@ -432,7 +435,118 @@ def _count(backend: BookingBackend, store: Store, at: datetime) -> Counted:
             streak=streak_months(months, today),  # type: ignore[arg-type]
             by_month=by_month,
         )
-    return Counted(clients=stats, days=days, hidden=hidden, minutes=minutes)
+    added_months = _add_by_hand(stats, _added(store), days, today)
+    return Counted(
+        clients=stats, days=days, hidden=hidden, minutes=minutes, added_months=added_months
+    )
+
+
+# --- Cuts added by hand -----------------------------------------------------------------
+#
+# Clients who book by text or in person have cuts Square never saw. The owner adds
+# them by hand, per client (by phone number): they count on the boards and in the shop's
+# numbers, spread over the months from the client's first booked visit to now in step with
+# how busy the shop was each month. They don't count toward streaks or the week grid, and
+# don't move anyone's first visit. Kept in their own file (Store.added), never rebuilt.
+
+MAX_ADDED = 999
+NOTE_LENGTH = 120
+
+
+def spread(cuts: int, weights: list[int]) -> list[int]:
+    """`cuts` shared out in proportion to `weights`, as whole cuts that add up to exactly
+    `cuts`: each share is the running total rounded, less the one before, so every share is
+    within one of its fair part and the leftovers fall evenly along the way rather than in a
+    clump. Equal shares if the weights are all zero. Integers throughout: same answer every
+    time."""
+    if cuts <= 0 or not weights:
+        return [0] * len(weights)
+    weights = [max(0, w) for w in weights]
+    if sum(weights) == 0:
+        weights = [1] * len(weights)
+    total = sum(weights)
+    shares, running, before = [], 0, 0
+    for weight in weights:
+        running += weight
+        upto = (2 * cuts * running + total) // (2 * total)  # cuts * running / total, rounded
+        shares.append(upto - before)
+        before = upto
+    return shares
+
+
+def months_from(first: date, today: date) -> list[str]:
+    """Every month from `first`'s to `today`'s, as "2026-03", oldest first."""
+    months, y, m = [], first.year, first.month
+    while (y, m) <= (today.year, today.month):
+        months.append(f"{y:04d}-{m:02d}")
+        y, m = (y, m + 1) if m < 12 else (y + 1, 1)
+    return months
+
+
+def _added(store: Store) -> dict[str, dict]:
+    """The cuts added by hand, by phone number ({"cuts": 20, "note": "..."}), anything
+    unreadable left out."""
+    raw = store.added().load() or {}
+    clients = raw.get("clients") if isinstance(raw.get("clients"), dict) else {}
+    added = {}
+    for phone, entry in clients.items():
+        cuts = entry.get("cuts") if isinstance(entry, dict) else None
+        if isinstance(cuts, int) and not isinstance(cuts, bool) and 0 < cuts <= MAX_ADDED:
+            note = entry.get("note")
+            added[phone] = {"cuts": cuts, "note": note if isinstance(note, str) else ""}
+    return added
+
+
+def _add_by_hand(
+    stats: dict[str, ClientStats],
+    added: dict[str, dict],
+    days: dict[str, int] | None,
+    today: date,
+) -> dict[str, int]:
+    """Put each client's added cuts into `stats` (in place), spread by the shop's booked
+    cuts each month; returns the added cuts per month, all clients together."""
+    shop_months: dict[str, int] = defaultdict(int)
+    for day, cuts in (days or {}).items():
+        shop_months[day[:7]] += cuts
+    all_added: dict[str, int] = defaultdict(int)
+    for phone in sorted(added):  # sorted: the same result whatever order they were saved in
+        client = stats.get(phone)
+        if client is None:
+            continue  # no booked visit to spread from (or no profile any more)
+        cuts = added[phone]["cuts"]
+        months = months_from(min(client.first, today), today)
+        shares = dict(zip(months, spread(cuts, [shop_months[m] for m in months]), strict=True))
+        by_month = None
+        if client.by_month is not None:
+            by_month = dict(client.by_month)
+            for month, n in shares.items():
+                if n:
+                    by_month[month] = by_month.get(month, 0) + n
+        for month, n in shares.items():
+            if n:
+                all_added[month] += n
+        stats[phone] = replace(client, visits=client.visits + cuts, by_month=by_month, added=cuts)
+    return dict(all_added)
+
+
+def added_by_hand(store: Store) -> dict[str, dict]:
+    """The cuts added by hand, by phone number, for the admin page."""
+    return _added(store)
+
+
+def set_added(store: Store, phone: str, cuts: int, note: str, at: datetime) -> None:
+    """Add `cuts` by hand for a client, replacing what was added before; 0 takes them off."""
+    if not 0 <= cuts <= MAX_ADDED:
+        raise ValueError(f"cuts must be 0 to {MAX_ADDED}")
+    target = store.added()
+    raw = target.load() or {}
+    clients = dict(raw.get("clients") or {}) if isinstance(raw.get("clients"), dict) else {}
+    if cuts:
+        clients[phone] = {"cuts": cuts, "note": note.strip()[:NOTE_LENGTH], "at": _stamp(at)}
+    else:
+        clients.pop(phone, None)
+    target.save({"version": 1, "clients": clients})
+    forget()
 
 
 def _stale(data: dict | None, today: date, line: date, backend: BookingBackend) -> bool:
@@ -548,18 +662,23 @@ def shop_pulse(backend: BookingBackend, store: Store, now: Clock = utc_now) -> S
             weeks[start] += cuts
     years: dict[int, int] = {}
     months = [0] * 12
-    for day, cuts in days.items():
+    for day, cuts in [*days.items(), *counted.added_months.items()]:  # "2026-03-01" or "2026-03"
         years[int(day[:4])] = years.get(int(day[:4]), 0) + cuts
         months[int(day[5:7]) - 1] += cuts
+    # Added cuts take the booked ones' average length.
+    booked, added = sum(days.values()), sum(counted.added_months.values())
+    minutes = counted.minutes
+    if minutes is not None and booked and added:
+        minutes += round(minutes / booked * added)
     if years:  # every year from the first, even one with no cuts
         years = {y: years.get(y, 0) for y in range(min(years), at.astimezone(backend.tz).year + 1)}
     return ShopPulse(
-        total=sum(days.values()),
+        total=sum(days.values()) + added,
         since=date.fromisoformat(min(days)) if days else None,
         weeks=sorted(weeks.items()),
         years=sorted(years.items()),
         months=months,
-        minutes=counted.minutes,
+        minutes=minutes,
     )
 
 
