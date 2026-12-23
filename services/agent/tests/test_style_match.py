@@ -225,3 +225,26 @@ def test_styles_endpoint():
     assert {"cut", "sides", "reasons", "ask_for", "barber_notes", "weeks_between_cuts"} <= body[
         0
     ].keys()
+
+
+def test_each_pick_lists_its_sides_and_beards_to_build_with_the_best_marked():
+    recs = recommend(face("long"), Hair(texture="straight"), Preferences(beard="maybe"))
+    for rec in recs:
+        options = rec.side_options
+        assert [o.recommended for o in options].count(True) == 1
+        best = next(o for o in options if o.recommended)
+        assert best.id == rec.sides_id and best.name == rec.sides
+        assert all(o.why is None for o in options if not o.recommended)
+        for o in options:
+            if o.kind in ("taper", "fade"):
+                assert o.level in ("low", "mid", "high", "drop", "burst")
+                assert o.id == f"{o.level}_{o.kind}"
+            else:
+                assert o.level is None and o.id == o.kind
+        assert [b.recommended for b in rec.beard_options].count(True) == 1
+        assert rec.beard_options[0].name == "No beard"
+    # A long face: the best sides say why, in plain words.
+    assert any(next(o for o in r.side_options if o.recommended).why for r in recs)
+
+    no_beard = recommend(face("long"), Hair(texture="straight"), Preferences(beard="no"))
+    assert all(r.beard_options == [] for r in no_beard)

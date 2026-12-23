@@ -808,12 +808,39 @@ export interface StyleRecommendation {
   months_to_grow: number | null;
   /** Plain words the client can say in the chair. */
   ask_for: string;
+  /** The same, for the top alone. */
+  cut_ask_for?: string;
   /** The technical spec for the barber. */
   barber_notes: { top: string; sides: string; beard: string | null };
   reasons: { principle: string; text: string }[];
   cautions: string[];
   /** The shop's own photos of this cut, oldest first; empty until the owner adds some. */
   photos: string[];
+  /** Every way the sides can go, the recommended one marked; for building the cut. */
+  side_options?: SideOption[];
+  /** Beards to pick from, the recommended one marked; empty when they said no beard. */
+  beard_options?: BeardOption[];
+}
+
+export interface SideOption {
+  id: string;
+  name: string;
+  kind: "scissor" | "even" | "taper" | "fade" | "undercut";
+  level: "low" | "mid" | "high" | "drop" | "burst" | null;
+  weeks_between_cuts: number;
+  ask_for: string;
+  barber_notes: string;
+  recommended: boolean;
+  /** Why the recommended one suits this face. */
+  why: string | null;
+}
+
+export interface BeardOption {
+  id: string;
+  name: string;
+  ask_for: string;
+  barber_notes: string;
+  recommended: boolean;
 }
 
 export async function getStyles(
