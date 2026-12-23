@@ -2,6 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { config } from "@/config";
 import AdminApp, { OWNER_GREETING } from "./AdminApp";
 import { toCents } from "./PaymentControl";
 import { displayPhone } from "./SchedulePanel";
@@ -54,7 +55,7 @@ async function signIn(password = "correct horse battery") {
 
 describe("AdminApp", () => {
   beforeEach(() => {
-    sessionStorage.clear();
+    localStorage.clear();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 10, 19, 9, 0)); // Thu Nov 19, 2026
   });
@@ -351,7 +352,7 @@ describe("AdminApp", () => {
 
     expect(await screen.findByText("Your session ended. Sign in again.")).toBeInTheDocument();
     expect(screen.getByLabelText("Password")).toBeInTheDocument();
-    expect(sessionStorage.getItem("admin-session")).toBeNull();
+    expect(localStorage.getItem("admin-session")).toBeNull();
   });
 
   it("chats with the owner's assistant", async () => {
@@ -500,6 +501,31 @@ describe("AdminApp", () => {
     await user.click(await screen.findByRole("button", { name: "Sign out" }));
     expect(screen.getByLabelText("Password")).toBeInTheDocument();
     expect(screen.queryByText("Your session ended. Sign in again.")).not.toBeInTheDocument();
+    expect(localStorage.getItem("admin-session")).toBeNull();
+  });
+
+  it("stays signed in on this device, shows the time left, and links the name back to the shop", async () => {
+    mockApi({
+      "/admin/session": () => ({ body: { token: "tok", expires_at: Date.now() / 1000 + 2 * 3600 } }),
+      "/admin/schedule": () => ({ body: { days: [{ date: "x", bookings: [] }] } }),
+    });
+    const { unmount } = render(<AdminApp />);
+    await signIn();
+    expect(await screen.findByText(/2h 0m left/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: config.businessName })).toHaveAttribute("href", "/");
+    unmount();
+
+    // Back from the shop: still signed in, no password asked.
+    render(<AdminApp />);
+    expect(screen.queryByLabelText("Password")).toBeNull();
+    expect(await screen.findByText(/2h 0m left/)).toBeInTheDocument();
+  });
+
+  it("drops a saved session once it has run out", () => {
+    localStorage.setItem("admin-session", JSON.stringify({ token: "tok", expiresAt: Date.now() / 1000 - 1 }));
+    render(<AdminApp />);
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
+    expect(localStorage.getItem("admin-session")).toBeNull();
   });
 });
 

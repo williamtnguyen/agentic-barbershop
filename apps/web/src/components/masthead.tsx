@@ -19,11 +19,14 @@ export const PULL_SCOPE = { "data-pull-scope": "" };
  */
 export function Masthead({
   title,
+  titleHref,
   status,
   actions,
   busy = false,
 }: {
   title: string;
+  /** Makes the name a link, such as back to the shop from the owner's page. */
+  titleHref?: string;
   status: string;
   actions?: ReactNode;
   /** Shows a thin moving line along the bottom, e.g. while the assistant replies. */
@@ -39,7 +42,15 @@ export function Masthead({
     >
       <div className="flex min-h-9 items-center gap-3">
         {/* The name keeps its room (up to about half the row); the status gives way first. */}
-        <h1 className="max-w-[55%] min-w-0 shrink-0 truncate text-[17px] font-medium tracking-[-0.02em]">{title}</h1>
+        <h1 className="max-w-[55%] min-w-0 shrink-0 truncate text-[17px] font-medium tracking-[-0.02em]">
+          {titleHref ? (
+            <a href={titleHref} className="rounded-sm underline-offset-4 hover:underline pointer-coarse:py-2">
+              {title}
+            </a>
+          ) : (
+            title
+          )}
+        </h1>
         <Status text={status} />
         {actions}
       </div>
