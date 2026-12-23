@@ -19,6 +19,7 @@ personalizes the top few.
 """
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -250,14 +251,17 @@ def recommend(
     hair: Hair | None = None,
     prefs: Preferences | None = None,
     limit: int = 5,
+    cuts: Sequence[BaseCut] = BASE_CUTS,
 ) -> list[Recommendation]:
+    """`cuts` is the catalog to pick from: the shop's (style_catalog.active_cuts) when
+    serving the consult, the built-in one otherwise."""
     hair, prefs = hair or Hair(), prefs or Preferences()
     goals = goals_for(m, prefs)
     beard = _best_beard(goals, prefs)
     hair_goals = [g for g in goals if g.dimension not in {"jaw_fullness", "chin_length"}]
 
     best: dict[str, tuple[float, SideTreatment, list[str]]] = {}
-    for cut in BASE_CUTS:
+    for cut in cuts:
         if hair.texture is not None and hair.texture not in cut.textures:
             continue  # won't hold in this hair (P13)
         if hair.texture is None and not cut.textures & {"straight", "wavy"}:
@@ -271,10 +275,10 @@ def recommend(
                 best[cut.id] = (score, side, cautions)
 
     ranked = sorted(best.items(), key=lambda kv: (-kv[1][0], kv[0]))[:limit]
-    cuts = {c.id: c for c in BASE_CUTS}
+    by_id = {c.id: c for c in cuts}
     out = []
     for cut_id, (score, side, cautions) in ranked:
-        cut = cuts[cut_id]
+        cut = by_id[cut_id]
         contributions = sorted(
             (
                 (g.weight * _effect(g.dimension, cut, side), g)

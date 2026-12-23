@@ -278,5 +278,6 @@ are the one thing Square doesn't have: they're kept beside the counts in
 `leaderboard/added.json`, which a recount leaves alone, so don't delete that one. Style photos are JPEGs under `style-photos/`, which the
 site serves at the same path, cached at the edge; that path is the only one that reaches the
 bucket, and the list of which photos each style has is kept outside it
-(`styles/photos.json`). The API can write only those two prefixes.
+(`styles/photos.json`), beside the shop's edits to the style catalog (`styles/catalog.json`;
+only what differs from the built-in catalog, so deleting it puts every style back as built). The API can write only those two prefixes.
 Nothing to set up; the stack wires the bucket and the function into the app.

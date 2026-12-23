@@ -4,22 +4,36 @@ import { useEffect, useRef, useState } from "react";
 import { Spinner } from "@/components/spinner";
 import { Button } from "@/components/ui/button";
 import { messageOf, Notice } from "@/features/booking/shared";
-import { addStylePhoto, ApiError, getStylePhotos, removeStylePhoto, type StylePhotos } from "@/lib/api";
+import {
+  addStyle,
+  addStylePhoto,
+  ApiError,
+  editStyle,
+  getStylePhotos,
+  removeStyle,
+  removeStylePhoto,
+  type StylePhotos,
+} from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 import { type ShrunkPhoto, shrinkPhoto } from "./shrinkPhoto";
+import { editOf, StyleForm } from "./StyleForm";
 
-type Show = "all" | "missing" | "has";
+type Show = "all" | "off" | "missing";
+
+const BLANK = { on: true, name: "", ask_for: "", barber_notes: "", effects: {} };
 
 /**
- * Style photos: the shop's own photos of each cut in the catalog, which show on the
- * consult's picks of that cut. Every style is listed with its first photo or an empty slot;
- * tapping one opens it to add a photo (only with the client's OK) or remove one.
+ * The shop's styles: the catalog the consult picks from. Every style is listed with its
+ * first photo or an empty slot; opening one edits it (on or off, its words, how it's matched
+ * to faces) and its photos (added only with the client's OK). The owner can add styles of
+ * their own, starting from the closest built-in one.
  */
 export function StylePhotosPanel({ token, onSignedOut }: { token: string; onSignedOut: () => void }) {
   const [styles, setStyles] = useState<StylePhotos[] | null>(null);
   const [show, setShow] = useState<Show | null>(null); // null: missing ones first, if any
   const [open, setOpen] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function failed(err: unknown) {
@@ -43,30 +57,58 @@ export function StylePhotosPanel({ token, onSignedOut }: { token: string; onSign
     );
   }
 
-  const having = styles.filter((s) => s.photos.length > 0).length;
-  const missing = styles.length - having;
-  const showing: Show = show ?? (missing > 0 ? "missing" : "all");
+  const on = styles.filter((s) => s.on).length;
+  const missing = styles.filter((s) => s.photos.length === 0).length;
+  const showing: Show = show ?? "all";
   // The open style stays put while it's open, even once it no longer fits the filter (say,
   // its first photo just went up under "Missing a photo").
   const shown = styles.filter(
-    (s) => s.id === open || (showing === "all" ? true : showing === "has" ? s.photos.length : !s.photos.length),
+    (s) => s.id === open || (showing === "all" ? true : showing === "off" ? !s.on : !s.photos.length),
   );
   const replace = (style: StylePhotos) => setStyles((all) => all!.map((s) => (s.id === style.id ? style : s)));
 
   return (
     <div className="space-y-4 px-4 py-5">
       <div>
-        <h2 className="text-xl font-semibold tracking-tight">Style photos</h2>
+        <h2 className="text-xl font-semibold tracking-tight">Styles</h2>
         <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-          Photos of your cuts show on the consult's style picks. {having} of {styles.length} styles have one.
+          The consult picks only from styles that are on: {on} of {styles.length}. Open one to edit it or add photos.
         </p>
       </div>
+      {adding ? (
+        <section aria-label="Add a style" className="space-y-3 rounded-[20px] border p-4">
+          <h3 className="font-semibold">Add a style</h3>
+          <StyleForm
+            initial={BLANK}
+            starts={styles.filter((s) => !s.custom)}
+            submitLabel="Add style"
+            onCancel={() => setAdding(false)}
+            onSubmit={async (edit, like) => {
+              try {
+                const added = await addStyle(token, like!, edit);
+                setStyles((all) => [...all!, added]);
+                setAdding(false);
+                setShow("all");
+                setOpen(added.id);
+              } catch (err) {
+                if (err instanceof ApiError && err.status === 401) onSignedOut();
+                throw err;
+              }
+            }}
+          />
+        </section>
+      ) : (
+        <Button variant="outline" className="w-full pointer-coarse:h-11" onClick={() => setAdding(true)}>
+          <Plus />
+          Add a style
+        </Button>
+      )}
       <div role="radiogroup" aria-label="Show" className="flex flex-wrap gap-1.5">
         {(
           [
             ["all", `All ${styles.length}`],
+            ["off", `Off ${styles.length - on}`],
             ["missing", `Missing a photo ${missing}`],
-            ["has", `Has one ${having}`],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -86,7 +128,7 @@ export function StylePhotosPanel({ token, onSignedOut }: { token: string; onSign
       </div>
       {shown.length === 0 ? (
         <p className="rounded-2xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-          {showing === "missing" ? "Every style has a photo." : "No photos yet. Add one from All."}
+          {showing === "missing" ? "Every style has a photo." : "Every style is on."}
         </p>
       ) : (
         <ul aria-label="Styles" className="divide-y border-t">
@@ -95,23 +137,47 @@ export function StylePhotosPanel({ token, onSignedOut }: { token: string; onSign
               <div className="flex items-center gap-3">
                 <Thumb style={style} />
                 <div className="min-w-0 flex-1">
-                  <p className="line-clamp-2 font-medium">{style.name}</p>
+                  <p className={cn("line-clamp-2 font-medium", !style.on && "text-muted-foreground line-through")}>
+                    {style.name}
+                  </p>
                   <p className="text-sm text-muted-foreground">
-                    {style.photos.length === 0
-                      ? "No photo yet"
-                      : `${style.photos.length} ${style.photos.length === 1 ? "photo" : "photos"}, on consult picks`}
+                    {[
+                      !style.on && "Off",
+                      style.custom && "Yours",
+                      style.edited && "Edited",
+                      style.photos.length === 0
+                        ? "no photo yet"
+                        : `${style.photos.length} ${style.photos.length === 1 ? "photo" : "photos"}`,
+                    ]
+                      .filter(Boolean)
+                      .join(", ")
+                      .replace(/^./, (c) => c.toUpperCase())}
                   </p>
                 </div>
                 <Button
-                  variant={style.photos.length ? "ghost" : "outline"}
+                  variant="ghost"
                   size="sm"
                   className="pointer-coarse:h-11"
                   aria-expanded={open === style.id}
+                  aria-label={open === style.id ? `Close ${style.name}` : `Edit ${style.name}`}
                   onClick={() => setOpen(open === style.id ? null : style.id)}
                 >
-                  {open === style.id ? "Close" : style.photos.length ? "Manage" : "Add photo"}
+                  {open === style.id ? "Close" : "Edit"}
                 </Button>
               </div>
+              {open === style.id && (
+                <StyleDetails
+                  key={style.id}
+                  token={token}
+                  style={style}
+                  onChange={replace}
+                  onRemoved={(all) => {
+                    setStyles(all);
+                    setOpen(null);
+                  }}
+                  onSignedOut={onSignedOut}
+                />
+              )}
               {open === style.id && (
                 <StyleEditor
                   key={style.id}
@@ -128,6 +194,84 @@ export function StylePhotosPanel({ token, onSignedOut }: { token: string; onSign
       )}
       {error && <p className="text-sm text-destructive">{error}</p>}
     </div>
+  );
+}
+
+/** A style's words, on/off and face-matching numbers; reset (built-in) or delete (yours). */
+function StyleDetails({
+  token,
+  style,
+  onChange,
+  onRemoved,
+  onSignedOut,
+}: {
+  token: string;
+  style: StylePhotos;
+  onChange: (s: StylePhotos) => void;
+  onRemoved: (all: StylePhotos[]) => void;
+  onSignedOut: () => void;
+}) {
+  const [asked, setAsked] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0); // remounts the form with fresh values after a reset
+
+  function failed(err: unknown) {
+    if (err instanceof ApiError && err.status === 401) onSignedOut();
+    setError(messageOf(err));
+  }
+
+  async function remove() {
+    if (!asked) return setAsked(true);
+    try {
+      const all = await removeStyle(token, style.id);
+      if (style.custom) return onRemoved(all);
+      onChange(all.find((s) => s.id === style.id)!);
+      setVersion((v) => v + 1);
+      setAsked(false);
+    } catch (err) {
+      failed(err);
+    }
+  }
+
+  const removable = style.custom || style.edited || !style.on;
+  return (
+    <section aria-label={`Edit ${style.name}`} className="mt-3 rounded-[20px] border p-4">
+      <StyleForm
+        key={version}
+        initial={editOf(style)}
+        submitLabel={saved ? "Saved" : "Save"}
+        onSubmit={async (edit) => {
+          try {
+            onChange(await editStyle(token, style.id, edit));
+            setSaved(true);
+            setTimeout(() => setSaved(false), 1500);
+          } catch (err) {
+            if (err instanceof ApiError && err.status === 401) onSignedOut();
+            throw err;
+          }
+        }}
+        extra={
+          removable && (
+            <Button
+              type="button"
+              variant={asked ? "destructive" : "ghost"}
+              className="w-full pointer-coarse:h-11"
+              onClick={remove}
+            >
+              {style.custom
+                ? asked
+                  ? "Tap again to delete it and its photos"
+                  : "Delete this style"
+                : asked
+                  ? "Tap again to put it back"
+                  : "Put back as it was"}
+            </Button>
+          )
+        }
+      />
+      {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
+    </section>
   );
 }
 
