@@ -1,8 +1,10 @@
-import { AtSign, Clock, MapPin, Phone } from "lucide-react";
+import { AtSign, Clock, MapPin, Moon, Phone, SunMedium } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { SlotText } from "@/components/slot-text";
 import { config } from "@/config";
+import { loadTheme, saveTheme, type Theme } from "@/lib/theme";
+import { cn } from "@/lib/utils";
 
 import { pickNote } from "./notes";
 
@@ -24,10 +26,49 @@ function Row({ icon, i, children }: { icon: ReactNode; i: number; children: Reac
   );
 }
 
+const LOOKS: { theme: Theme; label: string; icon: ReactNode }[] = [
+  { theme: "light", label: "Light", icon: <SunMedium /> },
+  { theme: "dark", label: "Dark", icon: <Moon /> },
+];
+
+/** Light or dark, kept on this device (lib/theme.ts): two icons, no words. */
+function Appearance({ i }: { i: number }) {
+  const [theme, setTheme] = useState<Theme>(loadTheme);
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Appearance"
+      className="pull-reveal inline-flex rounded-full bg-white/15 p-[3px] backdrop-blur-sm"
+      style={order(i)}
+    >
+      {LOOKS.map((look) => (
+        <button
+          key={look.theme}
+          type="button"
+          role="radio"
+          aria-checked={theme === look.theme}
+          aria-label={look.label}
+          title={look.label}
+          onClick={() => {
+            saveTheme(look.theme);
+            setTheme(look.theme);
+          }}
+          className={cn(
+            "flex size-8 items-center justify-center rounded-full transition-colors pointer-coarse:size-11 [&_svg]:size-4",
+            theme === look.theme ? "bg-white text-neutral-900" : "text-white/85 hover:text-white",
+          )}
+        >
+          {look.icon}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /**
  * What's behind the sheet when it's pulled down: the shop's details (each shows only
  * when set, see config.shop) and a little note, which changes every few seconds while the
- * card is open and is picked fresh, out of sight, when it closes.
+ * card is open and is picked fresh, out of sight, when it closes. Last, light or dark.
  */
 export function ShopCard({ open }: { open: boolean }) {
   const [note, setNote] = useState(() => pickNote());
@@ -93,6 +134,7 @@ export function ShopCard({ open }: { open: boolean }) {
       >
         <SlotText text={note} fillers={() => [pickNote(note), pickNote()]} />
       </p>
+      <Appearance i={i + 1} />
     </div>
   );
 }
