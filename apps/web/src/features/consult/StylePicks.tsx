@@ -115,6 +115,39 @@ function growth(months: number | null) {
   return `Grow it out about ${months} ${months === 1 ? "month" : "months"} first`;
 }
 
+/** One photo at a time in a small frame beside the cut's name; swipe for the rest. */
+function PhotoStrip({ cut, photos }: { cut: string; photos: string[] }) {
+  const [at, setAt] = useState(0);
+  return (
+    <div className="relative w-28 shrink-0">
+      <ul
+        aria-label={`Photos of ${cut}`}
+        className="flex snap-x snap-mandatory overflow-x-auto rounded-2xl bg-muted [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
+      >
+        {photos.map((url, i) => (
+          <li key={url} className="w-full shrink-0 snap-center">
+            <img
+              src={url}
+              alt={`${cut} cut at the shop, photo ${i + 1}`}
+              loading="lazy"
+              className="aspect-[4/5] w-full object-cover"
+            />
+          </li>
+        ))}
+      </ul>
+      {photos.length > 1 && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute right-1.5 bottom-1.5 rounded-full bg-black/55 px-1.5 py-0.5 text-[11px] font-medium text-white tabular-nums"
+        >
+          {Math.min(at, photos.length - 1) + 1}/{photos.length}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function StyleCard({ rec, top, onBook }: { rec: StyleRecommendation; top: boolean; onBook: () => void }) {
   // Missing only from a server older than this page (mid-deploy, say): no photos, not a crash.
   const photos = rec.photos ?? [];
@@ -127,30 +160,19 @@ function StyleCard({ rec, top, onBook }: { rec: StyleRecommendation; top: boolea
           Every {rec.weeks_between_cuts} weeks
         </span>
       </div>
-      {photos.length > 0 && (
-        // The shop's own photos of the cut. None yet: no gap and no placeholder.
-        <ul aria-label={`Photos of ${rec.cut}`} className="flex snap-x gap-2 overflow-x-auto">
-          {photos.map((url, i) => (
-            <li key={url} className="shrink-0 snap-start">
-              <img
-                src={url}
-                alt={`${rec.cut} cut at the shop, photo ${i + 1}`}
-                loading="lazy"
-                className={cn("aspect-[4/5] rounded-2xl bg-muted object-cover", photos.length === 1 ? "w-40" : "w-32")}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-      <div>
-        <h3 className="text-2xl leading-tight font-semibold tracking-tight">{rec.cut}</h3>
-        <p className="mt-1 text-muted-foreground">{[rec.sides, rec.beard].filter(Boolean).join(" · ")}</p>
-        {growth(rec.months_to_grow) && (
-          <p className="mt-2 flex items-center gap-1.5 text-sm">
-            <Sprout className="size-4 text-muted-foreground" aria-hidden />
-            {growth(rec.months_to_grow)}
-          </p>
-        )}
+      <div className="flex items-start gap-3">
+        {/* The shop's own photos of the cut, beside its name. None yet: no gap, no placeholder. */}
+        {photos.length > 0 && <PhotoStrip cut={rec.cut} photos={photos} />}
+        <div className="min-w-0 flex-1">
+          <h3 className="text-2xl leading-tight font-semibold tracking-tight">{rec.cut}</h3>
+          <p className="mt-1 text-muted-foreground">{[rec.sides, rec.beard].filter(Boolean).join(" · ")}</p>
+          {growth(rec.months_to_grow) && (
+            <p className="mt-2 flex items-center gap-1.5 text-sm">
+              <Sprout className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              {growth(rec.months_to_grow)}
+            </p>
+          )}
+        </div>
       </div>
       <div>
         <p className="text-xs text-muted-foreground">Ask for</p>
