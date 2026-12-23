@@ -29,6 +29,9 @@ start, named after the setting it sets. They override the stack's defaults
 | `/agentic-barbershop/ADMIN_PASSWORD` | SecureString | For the owner's page at `/admin` (12+ characters) |
 | `/agentic-barbershop/SITE_URL` | String | The site's address (`https://example.com`), linked from texts |
 | `/agentic-barbershop/TURNSTILE_SECRET_KEY` | SecureString | Optional: Cloudflare Turnstile's secret key, which turns on the bot check; pair it with the `VITE_TURNSTILE_SITE_KEY` deploy variable |
+| `/agentic-barbershop/META_APP_ID` | String | Optional: the shop's Meta app, for connecting its Instagram from the admin page ([docs/INSTAGRAM.md](../docs/INSTAGRAM.md)) |
+| `/agentic-barbershop/META_APP_SECRET` | SecureString | Optional: that app's secret |
+| `/agentic-barbershop/INSTAGRAM_CONFIG_ID` | String | Optional: the app's Unified login configuration ID |
 | `/agentic-barbershop/VERIFICATION_SECRET` | SecureString | Recommended: signs booking codes (`openssl rand -hex 32`) |
 | `/agentic-barbershop/SQUARE_WEBHOOK_SIGNATURE_KEY` | SecureString | For cancellations made in the Square app (below) |
 

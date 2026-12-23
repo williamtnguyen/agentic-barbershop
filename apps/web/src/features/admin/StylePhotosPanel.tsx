@@ -1,21 +1,30 @@
-import { ImagePlus, Plus, X } from "lucide-react";
+import { AtSign, Film, ImagePlus, Play, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Spinner } from "@/components/spinner";
 import { Button } from "@/components/ui/button";
 import { messageOf, Notice } from "@/features/booking/shared";
 import {
+  addFromInstagram,
   addStyle,
   addStylePhoto,
+  addStyleVideo,
   ApiError,
   editStyle,
+  connectInstagram,
+  disconnectInstagram,
+  getInstagramPosts,
+  getInstagramStatus,
   getStylePhotos,
+  type InstagramPost,
+  type InstagramStatus,
   removeStyle,
   removeStylePhoto,
   type StylePhotos,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
+import { type PickedVideo, readVideo } from "./readVideo";
 import { type ShrunkPhoto, shrinkPhoto } from "./shrinkPhoto";
 import { editOf, StyleForm } from "./StyleForm";
 
@@ -29,7 +38,16 @@ const BLANK = { on: true, name: "", ask_for: "", barber_notes: "", effects: {} }
  * to faces) and its photos (added only with the client's OK). The owner can add styles of
  * their own, starting from the closest built-in one.
  */
-export function StylePhotosPanel({ token, onSignedOut }: { token: string; onSignedOut: () => void }) {
+export function StylePhotosPanel({
+  token,
+  onSignedOut,
+  instagram = null,
+}: {
+  token: string;
+  onSignedOut: () => void;
+  /** Just back from connecting Instagram: how it went. */
+  instagram?: "connected" | "not-connected" | null;
+}) {
   const [styles, setStyles] = useState<StylePhotos[] | null>(null);
   const [show, setShow] = useState<Show | null>(null); // null: missing ones first, if any
   const [open, setOpen] = useState<string | null>(null);
@@ -75,6 +93,19 @@ export function StylePhotosPanel({ token, onSignedOut }: { token: string; onSign
           The consult picks only from styles that are on. More are under Off to turn on or to start a new style from.
         </p>
       </div>
+      {instagram && (
+        <p
+          role="status"
+          className={cn(
+            "rounded-xl px-3 py-2.5 text-sm",
+            instagram === "connected" ? "bg-muted" : "bg-destructive/10 text-destructive",
+          )}
+        >
+          {instagram === "connected"
+            ? "Instagram is connected. Open a style and tap From Instagram to add your posts."
+            : "Instagram didn't connect. Open a style, tap From Instagram and try again."}
+        </p>
+      )}
       {adding ? (
         <section aria-label="Add a style" className="space-y-3 rounded-[20px] border p-4">
           <h3 className="font-semibold">Add a style</h3>
@@ -279,10 +310,191 @@ function StyleDetails({
   );
 }
 
+/**
+ * The shop's Instagram posts, newest first, to bring onto the style: a tap copies one over.
+ * Posts Instagram doesn't share the file of (often a reel with licensed music) are dimmed.
+ */
+function InstagramPicker({
+  token,
+  styleId,
+  onAdded,
+  onSignedOut,
+}: {
+  token: string;
+  styleId: string;
+  onAdded: (s: StylePhotos) => void;
+  onSignedOut: () => void;
+}) {
+  const [posts, setPosts] = useState<InstagramPost[] | null>(null);
+  const [status, setStatus] = useState<InstagramStatus | null>(null);
+  const [leaving, setLeaving] = useState(false); // asked once: tap again to disconnect
+  const [next, setNext] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null); // a post id, or "more"
+  const [added, setAdded] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  function failed(err: unknown) {
+    if (err instanceof ApiError && err.status === 401) onSignedOut();
+    setError(messageOf(err));
+  }
+
+  async function load(after: string | null) {
+    setBusy(after ? "more" : null);
+    try {
+      const page = await getInstagramPosts(token, after);
+      setPosts((was) => [...(after ? (was ?? []) : []), ...page.posts]);
+      setNext(page.next);
+    } catch (err) {
+      failed(err);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  useEffect(() => {
+    getInstagramStatus(token)
+      .then((s) => {
+        setStatus(s);
+        if (s.connected) void load(null);
+      })
+      .catch(failed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function connect() {
+    setBusy("connect");
+    try {
+      window.location.assign(await connectInstagram(token)); // Meta sends the owner back here
+    } catch (err) {
+      failed(err);
+      setBusy(null);
+    }
+  }
+
+  async function leave() {
+    if (!leaving) return setLeaving(true);
+    try {
+      setStatus(await disconnectInstagram(token));
+      setPosts(null);
+    } catch (err) {
+      failed(err);
+    }
+  }
+
+  async function add(post: InstagramPost) {
+    setBusy(post.id);
+    setError(null);
+    try {
+      onAdded(await addFromInstagram(token, styleId, post.id));
+      setAdded((a) => [...a, post.id]);
+    } catch (err) {
+      failed(err);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (status && !status.connected) {
+    return status.ready ? (
+      <div className="space-y-2 rounded-xl bg-muted/60 p-3 text-sm">
+        <p className="text-muted-foreground">
+          Connect the shop's Instagram once to pick from your posts. You'll sign in with Meta and come back here.
+        </p>
+        <Button className="w-full pointer-coarse:h-11" disabled={busy !== null} onClick={connect}>
+          {busy === "connect" ? <Spinner /> : <AtSign />}
+          Connect Instagram
+        </Button>
+        {error && <p className="text-destructive">{error}</p>}
+      </div>
+    ) : (
+      <p className="rounded-xl bg-muted/60 px-3 py-2.5 text-sm text-muted-foreground">
+        Instagram isn't set up yet: the Meta app needs saving first (docs/INSTAGRAM.md).
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      {status?.connected && (
+        <p className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+          <span className="truncate">{status.username ? `Connected as @${status.username}` : "Connected"}</span>
+          <button
+            type="button"
+            onClick={leave}
+            className={cn("shrink-0 underline underline-offset-4 pointer-coarse:py-2", leaving && "text-destructive")}
+          >
+            {leaving ? "Tap again to disconnect" : "Disconnect"}
+          </button>
+        </p>
+      )}
+      {posts === null && !error && (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner /> Getting your posts…
+        </p>
+      )}
+      {posts && (
+        <ul aria-label="Instagram posts" className="grid grid-cols-3 gap-1.5">
+          {posts.map((post) => (
+            <li key={post.id} className="relative">
+              <button
+                type="button"
+                disabled={!post.can_add || busy !== null || added.includes(post.id)}
+                onClick={() => add(post)}
+                aria-label={
+                  added.includes(post.id)
+                    ? `Added ${post.kind}`
+                    : post.can_add
+                      ? `Add this ${post.kind}`
+                      : `Instagram doesn't share this ${post.kind}`
+                }
+                className="block w-full disabled:cursor-default"
+              >
+                <img
+                  src={post.thumb}
+                  alt=""
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                  className={cn(
+                    "aspect-square w-full rounded-lg bg-muted object-cover",
+                    (!post.can_add || added.includes(post.id)) && "opacity-40",
+                  )}
+                />
+                {post.kind === "video" && (
+                  <Play aria-hidden className="absolute top-1 left-1 size-5 rounded-full bg-black/55 p-1 text-white" />
+                )}
+                <span className="absolute inset-0 grid place-items-center text-xs font-medium text-white">
+                  {busy === post.id ? <Spinner /> : added.includes(post.id) ? "Added" : null}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {posts?.length === 0 && <p className="text-sm text-muted-foreground">No posts yet.</p>}
+      {next && (
+        <Button
+          variant="ghost"
+          className="w-full pointer-coarse:h-11"
+          disabled={busy !== null}
+          onClick={() => load(next)}
+        >
+          {busy === "more" && <Spinner />}
+          More posts
+        </Button>
+      )}
+      {error && <p className="text-sm text-destructive">{error}</p>}
+    </div>
+  );
+}
+
 function Thumb({ style }: { style: StylePhotos }) {
   const first = style.photos[0];
-  return first ? (
-    <img src={first.url} alt="" className="size-14 shrink-0 rounded-xl object-cover" loading="lazy" />
+  const still = first?.kind === "video" ? first.poster : first?.url;
+  return still ? (
+    <img src={still} alt="" className="size-14 shrink-0 rounded-xl object-cover" loading="lazy" />
+  ) : first ? (
+    <span aria-hidden className="grid size-14 shrink-0 place-items-center rounded-xl bg-muted text-muted-foreground">
+      <Film className="size-4" />
+    </span>
   ) : (
     <span
       aria-hidden
@@ -307,10 +519,12 @@ function StyleEditor({
   onSignedOut: () => void;
 }) {
   const file = useRef<HTMLInputElement>(null);
-  const [picked, setPicked] = useState<ShrunkPhoto | null>(null);
+  const [picked, setPicked] = useState<ShrunkPhoto | (PickedVideo & { video: true }) | null>(null);
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState<"reading" | "uploading" | string | null>(null); // or a photo id
+  const [sent, setSent] = useState<number | null>(null); // a video's upload, 0 to 1
   const [removing, setRemoving] = useState<string | null>(null); // asked once, tap again to remove
+  const [fromInstagram, setFromInstagram] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => () => void (picked && URL.revokeObjectURL(picked.url)), [picked]);
@@ -325,9 +539,15 @@ function StyleEditor({
     setError(null);
     setBusy("reading");
     try {
-      setPicked(await shrinkPhoto(chosen));
-    } catch {
-      setError("Couldn't read that photo. Try another one.");
+      if (chosen.type.startsWith("video/") || /\.(mov|mp4|m4v)$/i.test(chosen.name)) {
+        setPicked({ ...(await readVideo(chosen)), video: true });
+      } else {
+        setPicked(await shrinkPhoto(chosen));
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message.startsWith("Pick") ? err.message : "Couldn't read that. Try another one.",
+      );
     } finally {
       setBusy(null);
     }
@@ -338,13 +558,19 @@ function StyleEditor({
     setBusy("uploading");
     setError(null);
     try {
-      onChange(await addStylePhoto(token, style.id, picked.base64));
+      if ("video" in picked) {
+        setSent(0);
+        onChange(await addStyleVideo(token, style.id, picked.file, picked.contentType, picked.poster, setSent));
+      } else {
+        onChange(await addStylePhoto(token, style.id, picked.base64));
+      }
       setPicked(null);
       setConsent(false);
     } catch (err) {
       failed(err);
     } finally {
       setBusy(null);
+      setSent(null);
     }
   }
 
@@ -368,11 +594,42 @@ function StyleEditor({
         <ul aria-label="Photos" className="flex gap-2 overflow-x-auto pb-1">
           {style.photos.map((p, i) => (
             <li key={p.id} className="relative shrink-0">
-              <img
-                src={p.url}
-                alt={`${style.name}, photo ${i + 1}`}
-                className="aspect-[4/5] w-24 rounded-xl object-cover"
-              />
+              {p.kind === "video" ? (
+                <span className="relative block">
+                  {p.poster ? (
+                    <img
+                      src={p.poster}
+                      alt={`${style.name}, video ${i + 1}`}
+                      className="aspect-[4/5] w-24 rounded-xl object-cover"
+                    />
+                  ) : (
+                    <video
+                      src={`${p.url}#t=0.1`}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      aria-label={`${style.name}, video ${i + 1}`}
+                      className="aspect-[4/5] w-24 rounded-xl bg-muted object-cover"
+                    />
+                  )}
+                  <Play
+                    aria-hidden
+                    className="absolute top-1.5 left-1.5 size-5 rounded-full bg-black/55 p-1 text-white"
+                  />
+                </span>
+              ) : (
+                <img
+                  src={p.url}
+                  alt={`${style.name}, photo ${i + 1}`}
+                  className="aspect-[4/5] w-24 rounded-xl object-cover"
+                />
+              )}
+              {p.source === "instagram" && (
+                <AtSign
+                  aria-label="From Instagram"
+                  className="absolute top-1.5 right-1.5 size-5 rounded-full bg-black/55 p-1 text-white"
+                />
+              )}
               <Button
                 variant={removing === p.id ? "destructive" : "secondary"}
                 size="sm"
@@ -387,7 +644,27 @@ function StyleEditor({
           ))}
         </ul>
       )}
-      <h3 className="font-semibold">Add a photo: {style.name}</h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-semibold">Add more</h3>
+        <Button
+          variant="outline"
+          size="sm"
+          className="pointer-coarse:h-11"
+          aria-expanded={fromInstagram}
+          onClick={() => setFromInstagram(!fromInstagram)}
+        >
+          <AtSign />
+          {fromInstagram ? "Hide Instagram" : "From Instagram"}
+        </Button>
+      </div>
+      {fromInstagram && (
+        <InstagramPicker
+          token={token}
+          styleId={style.id}
+          onAdded={(next) => onChange(next)}
+          onSignedOut={onSignedOut}
+        />
+      )}
       <div className="flex items-start gap-3.5">
         <button
           type="button"
@@ -396,30 +673,44 @@ function StyleEditor({
             "grid aspect-[4/5] w-32 shrink-0 place-items-center overflow-hidden rounded-[14px] text-sm text-muted-foreground",
             picked ? "" : "border-[1.5px] border-dashed border-muted-foreground/40",
           )}
-          aria-label={picked ? "Choose a different photo" : "Choose a photo"}
+          aria-label={picked ? "Choose a different photo or video" : "Choose a photo or video"}
         >
           {busy === "reading" ? (
             <Spinner />
+          ) : picked && "video" in picked ? (
+            <video
+              src={picked.url}
+              poster={picked.poster ? `data:image/jpeg;base64,${picked.poster}` : undefined}
+              muted
+              playsInline
+              loop
+              autoPlay
+              aria-label="The video to add"
+              className="size-full object-cover"
+            />
           ) : picked ? (
             <img src={picked.url} alt="The photo to add" className="size-full object-cover" />
           ) : (
             <span className="flex flex-col items-center gap-1.5 px-2 text-center">
-              <ImagePlus className="size-5" aria-hidden />
-              Choose a photo
+              <span className="flex gap-1">
+                <ImagePlus className="size-5" aria-hidden />
+                <Film className="size-5" aria-hidden />
+              </span>
+              From your camera roll
             </span>
           )}
         </button>
         <p className="text-sm leading-relaxed text-muted-foreground">
-          A side or three-quarter view shows the fade and the top best. The picks show it upright, cropped to fit.
+          A side or three-quarter view shows the fade and the top best. Videos play muted on a loop; keep them short.
         </p>
       </div>
       <input
         ref={file}
         type="file"
-        accept="image/*"
+        accept="image/*,video/mp4,video/quicktime"
         className="sr-only"
         tabIndex={-1}
-        aria-label="Photo file"
+        aria-label="Photo or video file"
         onChange={(e) => {
           void choose(e.target.files?.[0]);
           e.target.value = "";
@@ -433,13 +724,13 @@ function StyleEditor({
           className="mt-0.5 size-5 shrink-0 accent-foreground"
         />
         <span>
-          The client said this photo can be shown <span className="text-muted-foreground">(required)</span>
+          The client said this can be shown <span className="text-muted-foreground">(required)</span>
         </span>
       </label>
       <div className="flex gap-2">
         <Button className="flex-1" onClick={upload} disabled={!picked || !consent || busy !== null}>
           {busy === "uploading" && <Spinner />}
-          Upload
+          {sent !== null ? `Uploading ${Math.round(sent * 100)}%` : "Upload"}
         </Button>
         <Button variant="outline" className="flex-1" onClick={onDone} disabled={busy === "uploading"}>
           Done

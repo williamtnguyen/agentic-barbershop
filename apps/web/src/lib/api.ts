@@ -816,6 +816,8 @@ export interface StyleRecommendation {
   cautions: string[];
   /** The shop's own photos of this cut, oldest first; empty until the owner adds some. */
   photos: string[];
+  /** The same, with videos as videos; missing from a server older than this page. */
+  media?: { kind: "photo" | "video"; url: string; poster: string | null }[];
   /** Every way the sides can go, the recommended one marked; for building the cut. */
   side_options?: SideOption[];
   /** Beards to pick from, the recommended one marked; empty when they said no beard. */
@@ -864,7 +866,7 @@ export type StyleEffects = Partial<
 export interface StylePhotos {
   id: string;
   name: string;
-  photos: { id: string; url: string }[];
+  photos: StyleMedia[];
   /** The consult picks it. */
   on: boolean;
   /** Added by the owner. */
@@ -922,6 +924,102 @@ export function addStylePhoto(token: string, styleId: string, jpegBase64: string
     method: "POST",
     headers: { "content-type": "application/json", ...bearer(token) },
     body: JSON.stringify({ photo: jpegBase64, consent: true }),
+  });
+}
+
+/** A photo or video of a cut, for the admin page. */
+export interface StyleMedia {
+  id: string;
+  url: string;
+  kind?: "photo" | "video";
+  /** A video's still. */
+  poster?: string | null;
+  source?: "upload" | "instagram";
+  permalink?: string | null;
+}
+
+/**
+ * Add a video of a cut from the phone, only with the client's OK: the API hands out a
+ * link, the video goes straight to storage on it (too big for the API), then the API lists
+ * it with its poster. `onProgress` gets 0 to 1 as it sends.
+ */
+export async function addStyleVideo(
+  token: string,
+  styleId: string,
+  video: Blob,
+  contentType: "video/mp4" | "video/quicktime",
+  posterBase64: string | null,
+  onProgress: (sent: number) => void = () => {},
+): Promise<StylePhotos> {
+  const path = `/admin/styles/${encodeURIComponent(styleId)}/videos`;
+  const link = await request<{ video_id: string; upload_url: string; headers: Record<string, string> }>(path, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...bearer(token) },
+    body: JSON.stringify({ content_type: contentType }),
+  });
+  await new Promise<void>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", link.upload_url);
+    for (const [name, value] of Object.entries(link.headers)) xhr.setRequestHeader(name, value);
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.onload = () =>
+      xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error("The video didn't upload. Try again."));
+    xhr.onerror = () => reject(new Error("The video didn't upload. Check your connection and try again."));
+    xhr.send(video);
+  });
+  return request<StylePhotos>(`${path}/done`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...bearer(token) },
+    body: JSON.stringify({ video_id: link.video_id, content_type: contentType, poster: posterBase64, consent: true }),
+  });
+}
+
+/** One of the shop's Instagram posts (or one photo or video of a carousel). */
+export interface InstagramPost {
+  id: string;
+  kind: "photo" | "video";
+  thumb: string;
+  permalink: string | null;
+  taken_at: string | null;
+  /** False when Instagram doesn't share the file (often a reel with licensed music). */
+  can_add: boolean;
+}
+
+export interface InstagramStatus {
+  /** The Meta app is set up, so connecting can work. */
+  ready: boolean;
+  connected: boolean;
+  username: string | null;
+}
+
+export function getInstagramStatus(token: string): Promise<InstagramStatus> {
+  return request("/admin/instagram", { headers: bearer(token) });
+}
+
+/** Where to send the owner to connect the shop's Instagram with Meta, once. */
+export async function connectInstagram(token: string): Promise<string> {
+  const body = await request<{ url: string }>("/admin/instagram/connect", { method: "POST", headers: bearer(token) });
+  return body.url;
+}
+
+export function disconnectInstagram(token: string): Promise<InstagramStatus> {
+  return request("/admin/instagram", { method: "DELETE", headers: bearer(token) });
+}
+
+export function getInstagramPosts(
+  token: string,
+  after: string | null = null,
+): Promise<{ connected: boolean; posts: InstagramPost[]; next: string | null }> {
+  const query = after ? `?after=${encodeURIComponent(after)}` : "";
+  return request(`/admin/instagram/posts${query}`, { headers: bearer(token) });
+}
+
+/** Copy one of the shop's Instagram posts onto a style. */
+export function addFromInstagram(token: string, styleId: string, postId: string): Promise<StylePhotos> {
+  return request<StylePhotos>(`/admin/styles/${encodeURIComponent(styleId)}/instagram`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...bearer(token) },
+    body: JSON.stringify({ post_id: postId }),
   });
 }
 

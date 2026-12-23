@@ -76,6 +76,12 @@ class Settings(BaseSettings):
     # kept in memory instead.
     data_bucket: str = ""
     leaderboard_job_function: str = ""
+    # The shop's Meta app, for connecting its Instagram and bringing posts onto styles
+    # (instagram.py, docs/INSTAGRAM.md): App ID and secret (App settings → Basic) and the
+    # Unified login configuration's ID. Any empty: the admin page offers no Instagram.
+    meta_app_id: str = ""
+    meta_app_secret: str = ""
+    instagram_config_id: str = ""
     # How clients pay you, as the day-after payment reminder words it, such as
     # "Venmo @your-name or Zelle (555) 123-4567". Empty sends no payment reminders.
     payment_handles: str = ""
