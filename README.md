@@ -107,6 +107,7 @@ Each line is roughly one small PR.
 - [x] Soonest opening on the Book tab: next time and how many still fit this week, per service, with one-tap booking
 - [x] Reschedule and cancel by chat or on the web, with a booking reference
 - [x] Reply suggestions: tappable next replies after every answer, from a separate background call; never personal details, and some open the consult or the booking calendar
+- [x] Admin sign-in hardened: a salted scrypt hash of the password, 30-minute sessions kept on the device, the bot check on sign-in; the name links back to the shop, and the shop's pull-down card shows the owner the way back, the time left and signing out
 - [x] Light or dark (light unless chosen), picked on the pull-down shop card and kept on the device
 
 **Deploy**

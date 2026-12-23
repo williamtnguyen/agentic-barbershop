@@ -4,7 +4,8 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from agent_service.admin_api import issue_token, token_is_valid
+from agent_service.admin_api import AdminSecret, issue_token, token_is_valid
+from agent_service.admin_password import hash_password, is_hash, verify
 from agent_service.agents.owner_desk import owner_factory
 from agent_service.app import create_app
 from agent_service.settings import Settings
@@ -45,15 +46,72 @@ def test_sign_in_needs_the_right_password(client, monkeypatch):
     response = client.post("/admin/session", json={"password": PASSWORD})
     assert waits == [1.0]  # the right one doesn't wait
     assert response.status_code == 200
-    assert response.json()["expires_at"] > time.time() + 11 * 3600
+    # A short session: 30 minutes.
+    assert time.time() + 1800 - 5 < response.json()["expires_at"] <= time.time() + 1800
 
 
 def test_tokens_expire_and_die_with_a_password_change():
-    token, _ = issue_token(PASSWORD, now=1_000)
-    assert token_is_valid(PASSWORD, token, now=1_000 + 60)
-    assert not token_is_valid(PASSWORD, token, now=1_000 + 13 * 3600)
-    assert not token_is_valid("a different password", token, now=1_000 + 60)
-    assert not token_is_valid(PASSWORD, "garbage", now=1_000)
+    secret = AdminSecret(PASSWORD, hashed=False)
+    token, _ = issue_token(secret, now=1_000)
+    assert token_is_valid(secret, token, now=1_000 + 60)
+    assert not token_is_valid(secret, token, now=1_000 + 1800 + 1)
+    assert not token_is_valid(AdminSecret("a different password", False), token, now=1_060)
+    assert not token_is_valid(secret, "garbage", now=1_000)
+
+
+def test_the_password_is_kept_as_a_salted_slow_hash():
+    first, second = hash_password(PASSWORD), hash_password(PASSWORD)
+    assert first != second  # a new salt each time
+    assert is_hash(first) and first.startswith("scrypt$32768$8$1$")
+    assert PASSWORD not in first
+    assert verify(PASSWORD, first) and verify(PASSWORD, second)
+    assert not verify("correct horse batterY", first)
+    assert not verify(PASSWORD, "scrypt$1$1$1$x$y") and not verify(PASSWORD, "plain")
+    with pytest.raises(ValueError):
+        hash_password("too short")
+
+
+def test_with_a_hash_set_sign_in_checks_it_and_the_plain_password_is_ignored(fake_square, clock):
+    stored = hash_password(PASSWORD)
+    client = TestClient(
+        create_app(
+            backend=fake_square,
+            clock=clock,
+            admin_password="an old plain password",
+            admin_password_hash=stored,
+        )
+    )
+    assert (
+        client.post("/admin/session", json={"password": "an old plain password"}).status_code == 401
+    )
+    token = client.post("/admin/session", json={"password": PASSWORD}).json()["token"]
+    assert (
+        client.get(
+            "/admin/schedule?start=2026-11-19", headers={"Authorization": f"Bearer {token}"}
+        ).status_code
+        == 200
+    )
+    # A new hash (a new password) signs everyone out.
+    client.app.state.get_admin_password_hash = lambda: hash_password(PASSWORD)
+    assert (
+        client.get(
+            "/admin/schedule?start=2026-11-19", headers={"Authorization": f"Bearer {token}"}
+        ).status_code
+        == 401
+    )
+
+
+def test_sign_in_needs_the_bot_check_when_it_is_on(fake_square, clock):
+    client = TestClient(
+        create_app(
+            backend=fake_square,
+            clock=clock,
+            admin_password=PASSWORD,
+            turnstile_secret="secret",
+            turnstile_verify=lambda secret, token, ip: token == "ok",
+        )
+    )
+    assert client.post("/admin/session", json={"password": PASSWORD}).status_code == 428
 
 
 @pytest.mark.parametrize(

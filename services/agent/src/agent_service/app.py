@@ -94,6 +94,7 @@ def create_app(
     clock: Clock = utc_now,
     owner_desk: AgentFactory | None = None,
     admin_password: str | None = None,
+    admin_password_hash: str | None = None,
     consult_model: Model | None = None,
     suggestions_model: Model | None = None,
     verification_key_bytes: bytes | None = None,
@@ -231,6 +232,11 @@ def create_app(
     app.state.get_owner_desk = get_owner_desk
     app.state.get_admin_password = lambda: (
         admin_password if admin_password is not None else get_settings().admin_password
+    )
+    app.state.get_admin_password_hash = lambda: (
+        admin_password_hash
+        if admin_password_hash is not None
+        else get_settings().admin_password_hash
     )
 
     def get_front_desk() -> AgentFactory:

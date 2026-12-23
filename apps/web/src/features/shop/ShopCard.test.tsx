@@ -67,4 +67,19 @@ describe("ShopCard", () => {
     expect(screen.getByRole("switch", { name: "Dark mode" })).toBeChecked();
     localStorage.clear();
   });
+
+  it("offers the owner, signed in on this device, the way back to the admin page, and signing out", () => {
+    localStorage.setItem("admin-session", JSON.stringify({ token: "tok", expiresAt: Date.now() / 1000 + 90 * 60 }));
+    render(<ShopCard open />);
+    expect(screen.getByRole("link", { name: /Owner page/ })).toHaveAttribute("href", "/admin");
+    expect(screen.getByText("· 1h 30m left")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(screen.queryByRole("link", { name: /Owner page/ })).toBeNull();
+    expect(localStorage.getItem("admin-session")).toBeNull();
+  });
+
+  it("shows clients nothing about the owner", () => {
+    render(<ShopCard open />);
+    expect(screen.queryByRole("link", { name: /Owner page/ })).toBeNull();
+  });
 });

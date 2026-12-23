@@ -230,6 +230,32 @@ One-time steps for the pipeline:
    with your address. The next deploy subscribes it to the shop's alerts; AWS emails a
    confirmation link first, which you must click. The run masks it like the rest.
 
+### Admin password
+
+The owner's page at `/admin` checks a **salted, slow hash** of the password (scrypt, a new
+random salt each time), never the password itself. A sign-in lasts **30 minutes** on that
+device, and the shop's pull-down card shows the way back and the time left. Sign-in is
+behind the bot check, and a wrong password waits a second.
+
+To set or change it (in the Codespace, from `services/agent`; it asks twice and shows
+nothing):
+
+```bash
+H=$(uv run python -m agent_service.admin_password) && aws ssm put-parameter --profile beta \
+  --type SecureString --overwrite --name /agentic-barbershop/ADMIN_PASSWORD_HASH --value "$H"; unset H
+```
+
+Then restart the API so it reads the new setting:
+
+```bash
+FN=$(aws lambda list-functions --profile beta --query "Functions[?starts_with(FunctionName, 'Shop-prod-Api')].FunctionName" --output text)
+aws lambda update-function-configuration --profile beta --function-name "$FN" --description "admin $(date +%s)" >/dev/null && echo restarted
+```
+
+Changing it signs every device out. Once the hash
+works, delete the old plain one:
+`aws ssm delete-parameter --profile beta --name /agentic-barbershop/ADMIN_PASSWORD`.
+
 ### Alerts and the AI pause
 
 Every chat turn, reply suggestion and photo read is a paid model call. The app counts them

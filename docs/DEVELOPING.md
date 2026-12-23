@@ -78,6 +78,7 @@ sees new or changed secrets after you stop and restart it.
 | `PAYMENT_HANDLES` | How clients pay you, as the day-after payment reminder words it ("Venmo @your-name or Zelle (555) 123-4567"). Empty sends no payment reminders | Your choice |
 | `UNPAID_ALLOWED`, `PAYMENTS_TRACKED_FROM`, `UNPAID_CONTACT` | How many unpaid earlier cuts a client can owe and still book online, with a heads-up (default 2); one more stops online booking (site and chat). Only cuts from `PAYMENTS_TRACKED_FROM` (YYYY-MM-DD, the day you started marking payments) count; until it's set, nothing is checked. `UNPAID_CONTACT` is how a client who already paid gets it cleared, as those messages word it ("text <your name> or DM @<handle> on Instagram"; default "DM us on Instagram") | Your choice |
 | `ADMIN_PASSWORD` | Owner's sign-in for the admin page (`/admin`), 12+ characters. Empty turns admin off | Your choice; a passphrase from your password manager |
+| `ADMIN_PASSWORD_HASH` | The same, as a salted scrypt hash: `uv run python -m agent_service.admin_password` asks for the password and prints it. With it set, `ADMIN_PASSWORD` is ignored. Use it when deployed | The command's output |
 
 Deployed, these live in SSM Parameter Store in each AWS account ([AWS.md](AWS.md)); `.env`
 and Codespaces secrets are for development only.
