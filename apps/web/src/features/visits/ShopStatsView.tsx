@@ -42,5 +42,13 @@ export function ShopStatsView() {
       </p>
     );
   }
-  return <ShopStats shop={shop} />;
+  return (
+    <div className="space-y-5">
+      <div>
+        <h2 className="text-xl font-semibold tracking-tight">Shop by the numbers</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Every cut since the first one. Updated daily.</p>
+      </div>
+      <ShopStats shop={shop} />
+    </div>
+  );
 }

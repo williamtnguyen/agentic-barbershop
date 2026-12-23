@@ -169,17 +169,18 @@ describe("LeaderboardView", () => {
     expect(screen.queryByRole("img", { name: /^Biggest climbers:/ })).toBeNull(); // only with most visits
   });
 
-  it("opens the Visits tab on Shop stats, with the Leaderboard and Your visits beside it", async () => {
+  it("opens the Visits tab on the Leaderboard, with Shop stats and Your visits beside it", async () => {
     mockApi(() => PUBLIC);
     render(<VisitsPanel onBook={() => {}} onBookAgain={() => {}} />);
     const user = userEvent.setup();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Shop stats", "Leaderboard", "Your visits"]);
-    expect(screen.getByRole("tab", { name: "Shop stats" })).toHaveAttribute("aria-selected", "true");
-    expect(await screen.findByText("Shop stats show up after the next daily update.")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("tab", { name: "Leaderboard" }));
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Leaderboard", "Shop stats", "Your visits"]);
+    expect(screen.getByRole("tab", { name: "Leaderboard" })).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByRole("heading", { name: "Shop leaderboard" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await user.click(screen.getByRole("tab", { name: "Shop stats" }));
+    expect(await screen.findByText("Shop stats show up after the next daily update.")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Leaderboard" }));
+    await user.click(await screen.findByRole("button", { name: "Sign in" }));
     expect(screen.getByRole("heading", { name: "See your visits" })).toBeInTheDocument();
   });
 
@@ -237,6 +238,7 @@ describe("LeaderboardView", () => {
     render(<ShopStatsView />);
 
     const stats = await screen.findByRole("region", { name: "Shop stats" });
+    expect(screen.getByRole("heading", { name: "Shop by the numbers" })).toBeInTheDocument();
     expect(within(stats).getByText("622")).toBeInTheDocument();
     expect(within(stats).getByText("cuts since March 2021")).toBeInTheDocument();
     expect(within(stats).getByText("About 466 hours in the chair")).toBeInTheDocument();
