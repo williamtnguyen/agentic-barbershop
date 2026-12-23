@@ -84,16 +84,16 @@ describe("StylePhotosPanel", () => {
       .map((li) => li.querySelector("p")?.textContent);
   const calls = (method: string) => fetchMock.mock.calls.filter(([, i]) => i?.method === method);
 
-  it("lists every style, and filters to those off or missing a photo", async () => {
+  it("lists the styles that are on, and filters to those off or missing a photo", async () => {
     render(<StylePhotosPanel token="tok" onSignedOut={() => {}} />);
-    expect(await screen.findByText(/picks only from styles that are on: 2 of 3/)).toBeInTheDocument();
-    expect(names()).toEqual(["French crop", "Quiff", "Buzz cut"]);
-    expect(screen.getByText("Off, no photo yet")).toBeInTheDocument();
+    expect(await screen.findByRole("radio", { name: "On 2" })).toHaveAttribute("aria-checked", "true");
+    expect(names()).toEqual(["French crop", "Quiff"]);
 
     await userEvent.click(screen.getByRole("radio", { name: "Off 1" }));
     expect(names()).toEqual(["Buzz cut"]);
-    await userEvent.click(screen.getByRole("radio", { name: "Missing a photo 2" }));
-    expect(names()).toEqual(["French crop", "Buzz cut"]);
+    expect(screen.getByText("Off, no photo yet")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "Missing a photo 1" }));
+    expect(names()).toEqual(["French crop"]);
   });
 
   it("turns a style off and renames it", async () => {
@@ -118,7 +118,7 @@ describe("StylePhotosPanel", () => {
       barber_notes: "Quiff notes.",
       effects: { height: 1.5 },
     });
-    expect(screen.getByText(/styles that are on: 1 of 3/)).toBeInTheDocument(); // buzz cut and quiff off
+    expect(screen.getByRole("radio", { name: "Off 2" })).toBeInTheDocument(); // buzz cut and now quiff
   });
 
   it("puts an edited built-in style back on a second tap", async () => {
@@ -150,7 +150,7 @@ describe("StylePhotosPanel", () => {
     await user.click(within(form).getByRole("button", { name: "Add style" }));
 
     const editor = await screen.findByRole("region", { name: "Edit Heavy fringe crop" });
-    expect(names()).toEqual(["French crop", "Quiff", "Buzz cut", "Heavy fringe crop"]);
+    expect(names()).toEqual(["French crop", "Quiff", "Heavy fringe crop"]);
     expect(JSON.parse(String(calls("POST")[0][1].body))).toEqual({
       like: "french_crop",
       on: true,
@@ -162,7 +162,7 @@ describe("StylePhotosPanel", () => {
 
     await user.click(within(editor).getByRole("button", { name: "Delete this style" }));
     await user.click(within(editor).getByRole("button", { name: "Tap again to delete it and its photos" }));
-    await vi.waitFor(() => expect(names()).toEqual(["French crop", "Quiff", "Buzz cut"]));
+    await vi.waitFor(() => expect(names()).toEqual(["French crop", "Quiff"]));
   });
 
   it("adds a photo only once the client's OK is ticked", async () => {

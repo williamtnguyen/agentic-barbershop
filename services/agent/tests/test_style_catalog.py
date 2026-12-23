@@ -41,15 +41,18 @@ def picks(client, body=RECEDING):
     return client.post("/consult/styles", json=body).json()
 
 
-def test_every_built_in_cut_is_listed_on_and_unedited_to_start(owner):
+def test_every_built_in_cut_is_listed_unedited_with_the_shops_short_list_on(owner):
     styles = owner.get("/admin/styles").json()["styles"]
     assert [s["id"] for s in styles] == [c.id for c in BASE_CUTS]
+    on = [s["name"] for s in styles if s["on"]]
+    assert len(on) == 14 and {"Warrior cut", "Natural curls", "360 waves", "Quiff"} <= set(on)
+    assert "French crop" not in on  # there to turn on, or to start a style from
     crop = styles[[c.id for c in BASE_CUTS].index("french_crop")]
     assert crop | {"photos": None} == {
         "id": "french_crop",
         "name": "French crop",
         "photos": None,
-        "on": True,
+        "on": False,
         "custom": False,
         "like": None,
         "edited": False,
@@ -81,6 +84,16 @@ def test_a_style_turned_off_is_never_picked_and_an_edit_shows_on_the_picks(owner
     assert style(owner, second)["name"] != "House crop" and not style(owner, second)["edited"]
 
 
+def test_a_style_that_starts_off_can_be_turned_on_and_put_back(owner):
+    coily = {"face": AVERAGE, "hair": {"texture": "coily"}}
+    assert "afro" not in [p["cut_id"] for p in picks(owner, coily)]
+    turned_on = edit(owner, "afro", on=True).json()
+    assert (turned_on["on"], turned_on["edited"]) == (True, False)
+    assert "afro" in [p["cut_id"] for p in picks(owner, coily)]
+    owner.delete("/admin/styles/afro")
+    assert style(owner, "afro")["on"] is False
+
+
 def test_editing_a_field_back_by_hand_is_the_same_as_unedited(owner):
     original = style(owner, "quiff")
     edit(owner, "quiff", name="Big quiff")
@@ -88,13 +101,13 @@ def test_editing_a_field_back_by_hand_is_the_same_as_unedited(owner):
 
 
 def test_an_added_style_is_matched_to_faces_like_any_other(owner, store):
-    # A crop that covers the forehead even more than the French crop: for a receding
+    # A crop that covers the forehead even more than the textured crop: for a receding
     # hairline it should beat it, with no change to the code.
-    crop = style(owner, "french_crop")
+    crop = style(owner, "textured_crop")
     added = owner.post(
         "/admin/styles",
         json={
-            "like": "french_crop",
+            "like": "textured_crop",
             "name": "Heavy fringe crop",
             "ask_for": "A heavy, blunt fringe.",
             "barber_notes": crop["barber_notes"],
@@ -106,11 +119,11 @@ def test_an_added_style_is_matched_to_faces_like_any_other(owner, store):
     assert (new["id"], new["custom"], new["like"], new["on"]) == (
         "custom_heavy_fringe_crop",
         True,
-        "french_crop",
+        "textured_crop",
         True,
     )
     ranked = [p["cut_id"] for p in picks(owner)]
-    assert ranked.index("custom_heavy_fringe_crop") < ranked.index("french_crop")
+    assert ranked.index("custom_heavy_fringe_crop") < ranked.index("textured_crop")
     # It takes the rest from the cut it started from: no curly-only surprises, same sides.
     assert next(p for p in picks(owner) if p["cut_id"] == new["id"])["cut"] == "Heavy fringe crop"
 
@@ -131,7 +144,7 @@ def test_names_stay_unique_enough_styles_stay_on_and_numbers_stay_in_range(owner
     assert owner.put("/admin/styles/nope", json={"name": "X"}).status_code == 404
     assert owner.delete("/admin/styles/nope").status_code == 404
 
-    ids = [c.id for c in BASE_CUTS]
+    ids = [c.id for c in BASE_CUTS if c.default_on]
     for cut_id in ids[:-3]:
         assert edit(owner, cut_id, on=False).status_code == 200
     last = edit(owner, ids[-3], on=False)

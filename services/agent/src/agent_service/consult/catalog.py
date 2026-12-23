@@ -62,6 +62,9 @@ class BaseCut:
     # grow first; longer hair can always be cut down.
     min_top_inches: float = 0.0
     principles: tuple[str, ...] = field(default_factory=tuple)
+    # On in the shop's catalog until the owner turns it off. The rest are off until turned
+    # on, so the consult starts from the shop's own short list (style_catalog.py).
+    default_on: bool = True
 
 
 @dataclass(frozen=True)
@@ -122,6 +125,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         principles=("P1", "P13"),
         versatility=0.2,
         min_top_inches=1.5,
+        default_on=False,
     ),
     BaseCut(
         "french_crop",
@@ -135,6 +139,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         principles=("P9", "P10", "P7"),
         versatility=0.2,
         min_top_inches=1,
+        default_on=False,
     ),
     BaseCut(
         "textured_crop",
@@ -161,6 +166,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         principles=("P9", "P10"),
         versatility=0.1,
         min_top_inches=0.75,
+        default_on=False,
     ),
     BaseCut(
         "textured_fringe",
@@ -174,6 +180,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         principles=("P3", "P6", "P7", "P10"),
         versatility=0.2,
         min_top_inches=2,
+        default_on=False,
     ),
     BaseCut(
         "side_part",
@@ -216,6 +223,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         principles=("P3", "P6", "P7"),
         versatility=0.15,
         min_top_inches=3,
+        default_on=False,
     ),
     BaseCut(
         "brush_back",
@@ -230,6 +238,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         principles=("P4",),
         versatility=0.2,
         min_top_inches=3,
+        default_on=False,
     ),
     BaseCut(
         "slick_back",
@@ -244,6 +253,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         principles=("P10", "P13"),
         versatility=0.1,
         min_top_inches=4,
+        default_on=False,
     ),
     BaseCut(
         "quiff",
@@ -267,7 +277,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         {"height": 2, "forehead_cover": -1, "softness": -0.5},
         SLEEK,
         (*FADES, *TAPERS, "undercut"),
-        "Lots of height swept up and back from the front.",
+        "Lots of height swept up and back from the front; less height for a brush back.",
         'Front 4–6" graduating to 2" at the crown; weight kept at the front, swept up and back.',
         needs_density=True,
         exposes_hairline=1,
@@ -288,6 +298,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         principles=("P2", "P4"),
         versatility=0.05,
         min_top_inches=2,
+        default_on=False,
     ),
     BaseCut(
         "high_top",
@@ -302,6 +313,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         versatility=0.1,
         min_top_inches=3,
         statement=True,
+        default_on=False,
     ),
     BaseCut(
         "curtains",
@@ -316,6 +328,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         principles=("P3", "P6", "P9"),
         versatility=0.15,
         min_top_inches=4,
+        default_on=False,
     ),
     BaseCut(
         "two_block",
@@ -329,10 +342,11 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         principles=("P6", "P9"),
         versatility=0.15,
         min_top_inches=4,
+        default_on=False,
     ),
     BaseCut(
         "curly_top",
-        "Curly top",
+        "Natural curls",
         "short",
         {"height": 1, "forehead_cover": 0.5, "softness": 1.5},
         frozenset({"wavy", "curly"}),
@@ -357,6 +371,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         principles=("P3", "P8", "P13"),
         versatility=0.1,
         min_top_inches=5,
+        default_on=False,
     ),
     BaseCut(
         "mullet",
@@ -372,6 +387,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         versatility=0.05,
         min_top_inches=2,
         statement=True,
+        default_on=False,
     ),
     BaseCut(
         "twists",
@@ -385,6 +401,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         principles=("P13",),
         versatility=0.1,
         min_top_inches=3,
+        default_on=False,
     ),
     BaseCut(
         "afro",
@@ -398,6 +415,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         principles=("P8", "P13"),
         versatility=0.1,
         min_top_inches=3,
+        default_on=False,
     ),
     BaseCut(
         "short_back_and_sides",
@@ -411,6 +429,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         principles=("P1", "P12"),
         versatility=0.25,
         min_top_inches=1.5,
+        default_on=False,
     ),
     BaseCut(
         "flat_top",
@@ -425,6 +444,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         versatility=0.05,
         min_top_inches=1,
         statement=True,
+        default_on=False,
     ),
     BaseCut(
         "high_and_tight",
@@ -438,6 +458,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         principles=("P5", "P10"),
         versatility=0.1,
         min_top_inches=0.5,
+        default_on=False,
     ),
     BaseCut(
         "edgar",
@@ -480,6 +501,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         versatility=0.05,
         min_top_inches=3,
         statement=True,
+        default_on=False,
     ),
     BaseCut(
         "wolf_cut",
@@ -495,6 +517,26 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         versatility=0.05,
         min_top_inches=3,
         statement=True,
+    ),
+    BaseCut(
+        "warrior_cut",
+        "Warrior cut",
+        "medium",
+        {
+            "height": 0.5,
+            "forehead_cover": 1.5,
+            "side_width": 0.25,
+            "softness": 1,
+            "jaw_fullness": 0.5,
+        },
+        NOT_COILY,
+        (*TAPERS, "low_fade", "mid_fade", "scissor"),
+        "Choppy, textured layers on top falling into a messy fringe, a little length at the back.",
+        '3–4" on top, point-cut and razored to a broken fringe at the brows; 2–3" at the nape.',
+        needs_density=True,
+        principles=("P3", "P6", "P7", "P10"),
+        versatility=0.15,
+        min_top_inches=3,
     ),
     BaseCut(
         "mohawk",
@@ -537,6 +579,7 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         versatility=0.05,
         min_top_inches=6,
         statement=True,
+        default_on=False,
     ),
 )
 
