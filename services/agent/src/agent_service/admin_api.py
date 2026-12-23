@@ -12,7 +12,7 @@ import hmac
 import logging
 import time
 from datetime import date, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field, field_validator
@@ -21,6 +21,7 @@ from agent_service.agents.cards import Card, latest_per_type
 from agent_service.booking import service_for, shop_bookings
 from agent_service.booking_api import SQUARE_DOWN, Backend, Now, VerificationKey
 from agent_service.chat_session import ChatTurn, run_chat
+from agent_service.instagram import InstagramError, Post, bring_over, current_token, list_posts
 from agent_service.leaderboard import (
     MAX_ADDED,
     NOTE_LENGTH,
@@ -48,14 +49,18 @@ from agent_service.style_catalog import (
     update_cut,
 )
 from agent_service.style_photos import (
+    CACHE_FOREVER,
     MAX_BYTES,
+    MemoryPhotoStore,
     Photo,
     PhotoError,
     PhotoStore,
     add_photo,
+    finish_video,
     photos_by_cut,
     remove_all,
     remove_photo,
+    start_video,
 )
 from agent_service.usage import record_model_call
 from agent_service.visits import SESSION_TTL, issue_session
@@ -559,6 +564,33 @@ class AdminStyles(BaseModel):
     styles: list[StylePhotos]  # the built-in cuts in catalog order, then the owner's
 
 
+class NewVideo(BaseModel):
+    content_type: Literal["video/mp4", "video/quicktime"]
+
+
+class VideoUpload(BaseModel):
+    video_id: str
+    upload_url: str  # PUT the file here within 15 minutes...
+    headers: dict[str, str]  # ...with exactly these headers (the link is signed with them)
+
+
+class FinishedVideo(NewVideo):
+    video_id: str = Field(min_length=8, max_length=40)
+    # A still from the video, as a base64 JPEG, shown before it plays.
+    poster: str | None = Field(default=None, max_length=MAX_BYTES * 4 // 3 + 4)
+    consent: Literal[True]
+
+
+class InstagramPosts(BaseModel):
+    connected: bool  # False until INSTAGRAM_ACCESS_TOKEN is set (docs/INSTAGRAM.md)
+    posts: list[Post]
+    next: str | None  # pass as `after` for the next page
+
+
+class FromInstagram(BaseModel):
+    post_id: str = Field(min_length=1, max_length=30)
+
+
 class NewStylePhoto(BaseModel):
     # A JPEG, base64-encoded; the admin page shrinks photos to well under the limit.
     photo: str = Field(min_length=1, max_length=MAX_BYTES * 4 // 3 + 4)
@@ -672,6 +704,89 @@ def add_style_photo(cut_id: str, body: NewStylePhoto, request: Request, now: Now
     try:
         add_photo(store, cut_id, jpeg, now())
     except PhotoError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    return _style(store, cut_id)
+
+
+@router.post("/styles/{cut_id}/videos", dependencies=[Admin])
+def start_style_video(cut_id: str, body: NewVideo, request: Request) -> VideoUpload:
+    """A link for the browser to send a video straight to storage (too big for the API);
+    then POST /styles/{cut_id}/videos/done."""
+    try:
+        video_id, url = start_video(request.app.state.get_photo_store(), cut_id, body.content_type)
+    except PhotoError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    headers = {"content-type": body.content_type, "cache-control": CACHE_FOREVER}
+    return VideoUpload(video_id=video_id, upload_url=url, headers=headers)
+
+
+@router.post(
+    "/styles/{cut_id}/videos/done", dependencies=[Admin], status_code=status.HTTP_201_CREATED
+)
+def finish_style_video(cut_id: str, body: FinishedVideo, request: Request, now: Now) -> StylePhotos:
+    """List a video the browser has sent. It shows on the consult's picks at once."""
+    poster = None
+    if body.poster:
+        try:
+            poster = base64.b64decode(body.poster, validate=True)
+        except binascii.Error:
+            poster = None  # the video still shows without it
+    store = request.app.state.get_photo_store()
+    try:
+        finish_video(store, cut_id, body.video_id, body.content_type, poster, now())
+    except PhotoError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    return _style(store, cut_id)
+
+
+@router.put("/style-uploads/{token}", status_code=status.HTTP_204_NO_CONTENT)
+async def local_upload(token: str, request: Request) -> None:
+    """Where the browser sends a video when everything is kept in memory (locally); the
+    one-time token in the link stands in for a signed storage link. Deployed, videos go
+    straight to the bucket and nothing reaches here."""
+    store = request.app.state.get_photo_store()
+    upload = store.take_upload(token) if isinstance(store, MemoryPhotoStore) else None
+    if upload is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That upload link isn't valid.")
+    key, content_type = upload
+    store.put(key, await request.body(), content_type)
+
+
+def _instagram(request: Request, now) -> tuple[str | None, Any]:
+    state = request.app.state
+    token = current_token(
+        state.get_instagram_setting(), state.get_instagram_tokens(), state.instagram_http, now()
+    )
+    return token, state.instagram_http
+
+
+@router.get("/instagram/posts", dependencies=[Admin])
+def instagram_posts(request: Request, now: Now, after: str | None = None) -> InstagramPosts:
+    """The shop's Instagram posts, newest first, to bring onto a style."""
+    try:
+        token, http = _instagram(request, now)
+        if token is None:
+            return InstagramPosts(connected=False, posts=[], next=None)
+        posts, cursor = list_posts(token, http, after)
+    except InstagramError as error:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(error)) from error
+    return InstagramPosts(connected=True, posts=posts, next=cursor)
+
+
+@router.post(
+    "/styles/{cut_id}/instagram", dependencies=[Admin], status_code=status.HTTP_201_CREATED
+)
+def style_from_instagram(
+    cut_id: str, body: FromInstagram, request: Request, now: Now
+) -> StylePhotos:
+    """Copy one of the shop's Instagram posts onto a style."""
+    store = request.app.state.get_photo_store()
+    try:
+        token, http = _instagram(request, now)
+        if token is None:
+            raise InstagramError("Instagram isn't connected yet (docs/INSTAGRAM.md).")
+        bring_over(store, cut_id, body.post_id, token, http, now())
+    except (InstagramError, PhotoError) as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     return _style(store, cut_id)
 

@@ -134,7 +134,27 @@ def leaderboard_handler(event: dict, context: Any = None, *, backend=None, store
     store = store or S3Store(settings.data_bucket)
     summary = freeze(backend, store, rebuild=bool(event.get("rebuild")))
     logger.info("leaderboard counts saved: %s", summary)
+    _renew_instagram(settings)
     return summary
+
+
+def _renew_instagram(settings: Any) -> None:
+    """Keep the Instagram token from running out on a quiet month (instagram.py)."""
+    if not settings.instagram_access_token or not settings.data_bucket:
+        return
+    from datetime import UTC, datetime
+
+    from agent_service.instagram import S3TokenStore, UrllibHttp, current_token
+
+    try:
+        current_token(
+            settings.instagram_access_token,
+            S3TokenStore(settings.data_bucket),
+            UrllibHttp(),
+            datetime.now(UTC),
+        )
+    except Exception:
+        logger.exception("renewing the Instagram token failed")
 
 
 def pause_ai_handler(event: dict, context: Any = None, *, ssm=None, lambda_client=None) -> dict:
