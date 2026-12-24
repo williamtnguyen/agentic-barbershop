@@ -498,7 +498,20 @@ describe("AdminApp", () => {
 
     await user.click(within(past).getByRole("button", { name: /Jo/ }));
     expect(within(past).getByRole("button", { name: /Mark paid/ })).toBeInTheDocument();
-    await user.click(within(past).getByRole("button", { name: "Open Thu, Nov 19" }));
+    await user.click(within(past).getByRole("button", { name: "Not paid only" }));
+    // Further back: 90 days, in three pages of 30.
+    await user.click(screen.getByRole("radio", { name: "90 days" }));
+    const back = await screen.findByRole("region", { name: "Last 90 days" });
+    const asked = fetchMock.mock.calls.map(([u]) => String(u));
+    for (const start of ["2026-08-21", "2026-09-20", "2026-10-20"])
+      expect(asked.some((u) => u.includes(`start=${start}&days=30`))).toBe(true);
+    expect(screen.getByText("Cuts, last 90 days")).toBeInTheDocument();
+    expect(within(back).getByRole("radio", { name: "90 days" })).toHaveAttribute("aria-checked", "true");
+    await user.click(within(back).getByRole("radio", { name: "30 days" }));
+    const recent = await screen.findByRole("region", { name: "Last 30 days" });
+
+    await user.click(within(recent).getByRole("button", { name: /Jo/ }));
+    await user.click(within(recent).getByRole("button", { name: "Open Thu, Nov 19" }));
     expect(await screen.findByText("Today, Thursday, Nov 19")).toBeInTheDocument();
   });
 

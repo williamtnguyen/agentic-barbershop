@@ -119,8 +119,10 @@ const VIEWS: { id: View; label: string }[] = [
 ];
 // A new key, so everyone starts on the list once.
 const VIEW_KEY = "admin-schedule-view-2";
-/** The list: the last 30 days and the next 30. */
+/** The list: the next 30 days, and the last 30, 60 or 90 (LOOK_BACK). */
 const LIST_DAYS = 30;
+const LOOK_BACK = [30, 60, 90] as const;
+type LookBack = (typeof LOOK_BACK)[number];
 const MONO = "font-mono text-[10.5px] tracking-[0.08em] text-muted-foreground uppercase";
 
 function parse(day: string) {
@@ -179,14 +181,14 @@ function rememberedView(): View {
   return "list";
 }
 
-/** The list's bookings: the last LIST_DAYS days and today through the next LIST_DAYS, as days
- * (the API sends up to 42 days at a time). */
-async function listSchedule(token: string) {
-  const [past, ahead] = await Promise.all([
-    getSchedule(token, shift(today(), -LIST_DAYS), LIST_DAYS),
+/** The list's bookings: the last `back` days and today through the next LIST_DAYS, as days,
+ * fetched 30 days at a time (the API sends up to 42) and all at once. */
+async function listSchedule(token: string, back: LookBack) {
+  const parts = await Promise.all([
+    ...Array.from({ length: back / 30 }, (_, i) => getSchedule(token, shift(today(), -back + i * 30), 30)),
     getSchedule(token, today(), LIST_DAYS + 1),
   ]);
-  return { days: [...past.days, ...ahead.days], paymentsTracked: past.paymentsTracked && ahead.paymentsTracked };
+  return { days: parts.flatMap((p) => p.days), paymentsTracked: parts.every((p) => p.paymentsTracked) };
 }
 
 /**
@@ -196,16 +198,17 @@ async function listSchedule(token: string) {
 export function SchedulePanel({ token, onSignedOut }: { token: string; onSignedOut: () => void }) {
   const [view, setView] = useState<View>(rememberedView);
   const [day, setDay] = useState(today);
+  const [back, setBack] = useState<LookBack>(30);
   const [days, setDays] = useState<ScheduleDay[] | null>(null);
   const [tracked, setTracked] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(
-    (which: View, around: string) => {
+    (which: View, around: string, lookBack: LookBack) => {
       const { start, days: count } = range(which === "list" ? "day" : which, around);
       setDays(null);
       setError(null);
-      (which === "list" ? listSchedule(token) : getSchedule(token, start, count))
+      (which === "list" ? listSchedule(token, lookBack) : getSchedule(token, start, count))
         .then((schedule) => {
           setDays(schedule.days);
           setTracked(schedule.paymentsTracked);
@@ -219,8 +222,12 @@ export function SchedulePanel({ token, onSignedOut }: { token: string; onSignedO
     [token, onSignedOut],
   );
 
-  // The list doesn't move with the day, so it loads once per visit to it.
-  useEffect(() => load(view, day), [load, view, view === "list" ? null : day]);
+  // The list doesn't move with the day: it loads per visit, and when it looks further back.
+  useEffect(
+    () => load(view, day, back),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [load, view, view === "list" ? back : day],
+  );
 
   function choose(next: View) {
     setView(next);
@@ -304,7 +311,7 @@ export function SchedulePanel({ token, onSignedOut }: { token: string; onSignedO
             Today
           </Button>
         )}
-        <Button variant="ghost" size="sm" onClick={() => load(view, day)} disabled={days === null}>
+        <Button variant="ghost" size="sm" onClick={() => load(view, day, back)} disabled={days === null}>
           <RefreshCw />
           Refresh
         </Button>
@@ -324,7 +331,15 @@ export function SchedulePanel({ token, onSignedOut }: { token: string; onSignedO
             ))}
           </div>
         ) : view === "list" ? (
-          <ListView days={days} payments={payments} token={token} onSignedOut={onSignedOut} onOpen={open} />
+          <ListView
+            days={days}
+            back={back}
+            onBack={setBack}
+            payments={payments}
+            token={token}
+            onSignedOut={onSignedOut}
+            onOpen={open}
+          />
         ) : view === "day" ? (
           <DayList
             bookings={days[0]?.bookings ?? []}
@@ -470,18 +485,22 @@ const dayLabel = (date: string) =>
   parse(date).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 
 /**
- * The last 30 days and the next 30 as one list, so the month reads at a glance: who's coming
+ * The next 30 days and the last 30 (or 60 or 90) as one list, so the month reads at a glance: who's coming
  * up, soonest first; then who came in, newest first, with paid or not. A booking opens to
  * call, see the note, or mark it paid.
  */
 function ListView({
   days,
+  back,
+  onBack,
   payments,
   token,
   onSignedOut,
   onOpen,
 }: {
   days: ScheduleDay[];
+  back: LookBack;
+  onBack: (back: LookBack) => void;
   payments: Payments | null;
   token: string;
   onSignedOut: () => void;
@@ -499,7 +518,7 @@ function ListView({
     <div className="space-y-6">
       <dl className="grid grid-cols-3 gap-2 text-center">
         {[
-          ["Cuts, last 30 days", String(past.length)],
+          [`Cuts, last ${back} days`, String(past.length)],
           ...(payments
             ? [
                 ["Paid", money(paid)],
@@ -530,9 +549,28 @@ function ListView({
         )}
       </section>
 
-      <section aria-label="Last 30 days">
-        <h3 className="flex items-baseline justify-between gap-2 border-b pb-1.5">
-          <span className={MONO}>Last 30 days</span>
+      <section aria-label={`Last ${back} days`}>
+        <h3 className="flex items-center justify-between gap-2 border-b pb-1.5">
+          <span role="radiogroup" aria-label="Look back" className="flex items-center gap-1">
+            <span className={MONO}>Last</span>
+            {LOOK_BACK.map((n) => (
+              <button
+                key={n}
+                type="button"
+                role="radio"
+                aria-checked={back === n}
+                aria-label={`${n} days`}
+                onClick={() => onBack(n)}
+                className={cn(
+                  "tap rounded-full px-2 py-0.5 font-mono text-[10.5px] tabular-nums",
+                  back === n ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {n}
+              </button>
+            ))}
+            <span className={MONO}>days</span>
+          </span>
           {payments && owed.length > 0 ? (
             <button
               type="button"
@@ -551,7 +589,7 @@ function ListView({
         </h3>
         {shownPast.length === 0 ? (
           <p className="py-4 text-sm text-muted-foreground">
-            {onlyOwed ? "Everyone's paid." : "No cuts in the last 30 days."}
+            {onlyOwed ? "Everyone's paid." : `No cuts in the last ${back} days.`}
           </p>
         ) : (
           <ol className="divide-y">
