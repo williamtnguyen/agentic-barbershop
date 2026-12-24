@@ -5,10 +5,12 @@ Stored as one small JSON file beside the style photos' index, holding only what 
 from the built-in catalog, so improvements to the built-in cuts still come through:
 
     {"version": 1,
-     "cuts": {"crew_cut": {"off": true}, "quiff": {"name": "Textured quiff"}},
+     "cuts": {"crew_cut": {"off": true}, "afro": {"on": true}, "quiff": {"name": "Textured quiff"}},
      "added": {"custom_low_crop": {"like": "french_crop", "name": "Low crop", ...}}}
 
-A cut can be turned off (the consult never picks it), renamed, given new "Ask for" and
+The built-in catalog is long, so only the shop's own short list starts on (BaseCut.default_on);
+the rest are there to turn on or to start a new cut from. A cut can be turned off (the
+consult never picks it) or on, renamed, given new "Ask for" and
 barber-notes text, and moved on the face dimensions the picks are scored on (how much
 height, side width and so on it gives, -2 to +2). A new cut starts as a copy of a built-in
 one ("like") and takes everything else from it: which textures hold it, which sides it
@@ -104,6 +106,10 @@ def _load(store: CatalogStore) -> dict:
     }
 
 
+def _on(base: BaseCut, entry: dict) -> bool:
+    return entry.get("on") is True if not base.default_on else entry.get("off") is not True
+
+
 def catalog(store: CatalogStore) -> list[CatalogCut]:
     """Every cut, on or off: the built-in ones in catalog order, then the added ones in the
     order they were added."""
@@ -114,7 +120,7 @@ def catalog(store: CatalogStore) -> list[CatalogCut]:
         out.append(
             CatalogCut(
                 cut=_apply(base, entry),
-                on=entry.get("off") is not True,
+                on=_on(base, entry),
                 custom=False,
                 like=None,
                 edited=any(k in entry for k in ("name", "ask_for", "barber_notes", "effects")),
@@ -195,8 +201,8 @@ def update_cut(
         entry: dict = {k: v for k, v in fields.items() if v and v != getattr(base, k)}
         if clean != {d: float(v) for d, v in base.effects.items() if v}:
             entry["effects"] = clean
-        if not on:
-            entry["off"] = True
+        if on != base.default_on:
+            entry["on" if on else "off"] = True
         data["cuts"][cut_id] = entry
         if not entry:
             data["cuts"].pop(cut_id)
@@ -255,8 +261,8 @@ def add_cut(
 
 
 def remove_cut(store: CatalogStore, cut_id: str) -> bool:
-    """Delete an added cut, or put a built-in one back as it was (and on). Returns whether
-    the cut was an added one, which is gone now."""
+    """Delete an added cut, or put a built-in one back as it was (on or off as it started).
+    Returns whether the cut was an added one, which is gone now."""
     data = _load(store)
     if cut_id in data["added"]:
         data["added"].pop(cut_id)

@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 import { type ShrunkPhoto, shrinkPhoto } from "./shrinkPhoto";
 import { editOf, StyleForm } from "./StyleForm";
 
-type Show = "all" | "off" | "missing";
+type Show = "on" | "off" | "missing";
 
 const BLANK = { on: true, name: "", ask_for: "", barber_notes: "", effects: {} };
 
@@ -58,12 +58,12 @@ export function StylePhotosPanel({ token, onSignedOut }: { token: string; onSign
   }
 
   const on = styles.filter((s) => s.on).length;
-  const missing = styles.filter((s) => s.photos.length === 0).length;
-  const showing: Show = show ?? "all";
+  const missing = styles.filter((s) => s.on && s.photos.length === 0).length;
+  const showing: Show = show ?? "on";
   // The open style stays put while it's open, even once it no longer fits the filter (say,
   // its first photo just went up under "Missing a photo").
   const shown = styles.filter(
-    (s) => s.id === open || (showing === "all" ? true : showing === "off" ? !s.on : !s.photos.length),
+    (s) => s.id === open || (showing === "on" ? s.on : showing === "off" ? !s.on : s.on && !s.photos.length),
   );
   const replace = (style: StylePhotos) => setStyles((all) => all!.map((s) => (s.id === style.id ? style : s)));
 
@@ -72,7 +72,7 @@ export function StylePhotosPanel({ token, onSignedOut }: { token: string; onSign
       <div>
         <h2 className="text-xl font-semibold tracking-tight">Styles</h2>
         <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-          The consult picks only from styles that are on: {on} of {styles.length}. Open one to edit it or add photos.
+          The consult picks only from styles that are on. More are under Off to turn on or to start a new style from.
         </p>
       </div>
       {adding ? (
@@ -88,7 +88,7 @@ export function StylePhotosPanel({ token, onSignedOut }: { token: string; onSign
                 const added = await addStyle(token, like!, edit);
                 setStyles((all) => [...all!, added]);
                 setAdding(false);
-                setShow("all");
+                setShow("on");
                 setOpen(added.id);
               } catch (err) {
                 if (err instanceof ApiError && err.status === 401) onSignedOut();
@@ -106,7 +106,7 @@ export function StylePhotosPanel({ token, onSignedOut }: { token: string; onSign
       <div role="radiogroup" aria-label="Show" className="flex flex-wrap gap-1.5">
         {(
           [
-            ["all", `All ${styles.length}`],
+            ["on", `On ${on}`],
             ["off", `Off ${styles.length - on}`],
             ["missing", `Missing a photo ${missing}`],
           ] as const
@@ -128,7 +128,11 @@ export function StylePhotosPanel({ token, onSignedOut }: { token: string; onSign
       </div>
       {shown.length === 0 ? (
         <p className="rounded-2xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-          {showing === "missing" ? "Every style has a photo." : "Every style is on."}
+          {showing === "missing"
+            ? "Every style that's on has a photo."
+            : showing === "off"
+              ? "Every style is on."
+              : "No styles are on."}
         </p>
       ) : (
         <ul aria-label="Styles" className="divide-y border-t">
@@ -234,7 +238,7 @@ function StyleDetails({
     }
   }
 
-  const removable = style.custom || style.edited || !style.on;
+  const removable = style.custom || style.edited;
   return (
     <section aria-label={`Edit ${style.name}`} className="mt-3 rounded-[20px] border p-4">
       <StyleForm
