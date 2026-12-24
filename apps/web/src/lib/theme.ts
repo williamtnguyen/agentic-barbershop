@@ -4,6 +4,8 @@
  * <html>, which index.css and the `dark:` variant follow. index.html applies a saved choice
  * before the first paint.
  */
+import { useSyncExternalStore } from "react";
+
 export type Theme = "light" | "dark";
 
 export const THEME_KEY = "theme";
@@ -33,4 +35,17 @@ export function saveTheme(theme: Theme) {
     // Private mode or blocked storage: the choice lasts until the page closes.
   }
   applyTheme(theme);
+}
+
+/** The theme showing now, kept up to date: for drawings (a canvas) that use its colours. */
+export function useShownTheme(): Theme {
+  return useSyncExternalStore(
+    (changed) => {
+      const watch = new MutationObserver(changed);
+      watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+      return () => watch.disconnect();
+    },
+    () => (document.documentElement.dataset.theme === "dark" ? "dark" : "light"),
+    () => "light",
+  );
 }

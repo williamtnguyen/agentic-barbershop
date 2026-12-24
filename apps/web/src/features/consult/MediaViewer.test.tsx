@@ -1,7 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { MediaViewer } from "./MediaViewer";
+import { config } from "@/config";
+
+import { CLOSE_MS, MediaViewer } from "./MediaViewer";
 
 const MEDIA = [
   { kind: "photo" as const, url: "/a.jpg", poster: null },
@@ -35,6 +37,32 @@ describe("MediaViewer", () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("dialog"));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("zooms back out before closing, when motion is welcome", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    try {
+      const onClose = vi.fn();
+      render(<MediaViewer cut="Crew cut" media={MEDIA} start={0} onClose={onClose} />);
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.click(screen.getByRole("button", { name: "Close" })); // a second tap changes nothing
+      expect(screen.getByRole("dialog")).toHaveClass("animate-out");
+      expect(onClose).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(CLOSE_MS);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the shop, the cut and which photo this is", () => {
+    render(<MediaViewer cut="Crew cut" media={MEDIA} start={1} onClose={() => {}} />);
+    const viewer = screen.getByRole("dialog");
+    expect(viewer).toHaveTextContent(config.businessName);
+    expect(screen.getByRole("heading", { name: "Crew cut" })).toBeInTheDocument();
+    expect(screen.getByText("2 of 2")).toBeInTheDocument();
   });
 
   it("names the cut instead of counting when there's one", () => {

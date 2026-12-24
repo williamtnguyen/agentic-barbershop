@@ -1,5 +1,5 @@
 import { RotateCcw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Masthead, PULL_SCOPE, STAGE } from "@/components/masthead";
@@ -11,14 +11,36 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { config } from "@/config";
 import { BookPanel, type ChosenStyle } from "@/features/booking/BookPanel";
 import { ChatPanel } from "@/features/chat/ChatPanel";
-import { type ConsultResult, ConsultPanel } from "@/features/consult/ConsultPanel";
+import type { ConsultResult } from "@/features/consult/ConsultPanel";
 import { preloadFaceTracking } from "@/features/consult/faceTracking";
 import type { StylePick } from "@/features/consult/StylePicks";
 import { useChat } from "@/features/chat/useChat";
-import { VisitsPanel } from "@/features/visits/VisitsPanel";
 import { ShopCard } from "@/features/shop/ShopCard";
 import { getSuggestions, type PastVisit } from "@/lib/api";
 import { pageOf, showTab, type Tab } from "@/routes";
+
+// The Consult and Visits tabs load on their own, so the first screen has less to load; they
+// load while the page is idle after it shows, so opening them is still instant.
+const loadConsult = () => import("@/features/consult/ConsultPanel");
+const loadVisits = () => import("@/features/visits/VisitsPanel");
+const ConsultPanel = lazy(() => loadConsult().then((m) => ({ default: m.ConsultPanel })));
+const VisitsPanel = lazy(() => loadVisits().then((m) => ({ default: m.VisitsPanel })));
+
+function whenIdle(work: () => void) {
+  if ("requestIdleCallback" in window) window.requestIdleCallback(work, { timeout: 3000 });
+  else setTimeout(work, 1500);
+}
+
+/** While a tab loads (rarely seen: it loads in the background first). */
+function Loading() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading"
+      className="mx-auto mt-10 size-6 animate-spin rounded-full border-2 border-muted border-t-foreground"
+    />
+  );
+}
 
 function initialTab(): Tab {
   const page = pageOf();
@@ -34,6 +56,13 @@ export function App() {
   const [consult, setConsult] = useState<ConsultResult | null>(null);
   const [shopOpen, setShopOpen] = useState(false);
   const [chosen, setChosen] = useState<ChosenStyle | null>(null);
+
+  useEffect(() => {
+    whenIdle(() => {
+      void loadConsult();
+      void loadVisits();
+    });
+  }, []);
 
   // The back button can land on another tab's page (the consult adds an entry per step): follow it.
   useEffect(() => {
@@ -127,11 +156,15 @@ export function App() {
             </TabsContent>
             {/* Not kept mounted: leaving the tab unmounts it, which turns the camera off. */}
             <TabsContent value="consult" className="min-h-0 overflow-y-auto overscroll-contain">
-              <ConsultPanel remembered={consult} onResult={setConsult} onBook={bookStyle} />
+              <Suspense fallback={<Loading />}>
+                <ConsultPanel remembered={consult} onResult={setConsult} onBook={bookStyle} />
+              </Suspense>
             </TabsContent>
             {/* Not kept mounted: opening the tab reads the visits from Square again. */}
             <TabsContent value="visits" className="min-h-0 overflow-y-auto overscroll-contain">
-              <VisitsPanel onBook={() => changeTab("book")} onBookAgain={bookAgain} />
+              <Suspense fallback={<Loading />}>
+                <VisitsPanel onBook={() => changeTab("book")} onBookAgain={bookAgain} />
+              </Suspense>
             </TabsContent>
           </PullSheet>
         </Tabs>

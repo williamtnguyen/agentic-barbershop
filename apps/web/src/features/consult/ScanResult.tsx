@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { useShownTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 import type { FaceMeasurements, Landmarks } from "./geometry";
@@ -89,6 +90,7 @@ export function ScanResult({
   const [drawn, setDrawn] = useState(false);
   const lines = measuredLines(measurements, regions);
   const labels = lines.map((line) => line.value).join("|");
+  const theme = useShownTheme();
 
   useEffect(() => {
     setDrawn(false);
@@ -98,14 +100,19 @@ export function ScanResult({
     image.onload = () => {
       const ctx = canvas.current?.getContext("2d");
       if (!live || !ctx) return;
-      drawScan(ctx, image, landmarks, connections, labels.split("|"));
+      const css = getComputedStyle(document.documentElement);
+      const accent = css.getPropertyValue("--success").trim() || "rgb(22 163 74)";
+      drawScan(ctx, image, landmarks, connections, labels.split("|"), {
+        accent,
+        onAccent: theme === "dark" ? "rgb(5 46 22)" : "rgb(255 255 255)",
+      });
       setDrawn(true);
     };
     image.src = photoUrl;
     return () => {
       live = false;
     };
-  }, [photoUrl, landmarks, connections, labels]);
+  }, [photoUrl, landmarks, connections, labels, theme]);
 
   const showPicture = Boolean(photoUrl && landmarks);
 
@@ -119,7 +126,7 @@ export function ScanResult({
             height={SCAN_SIZE.height}
             role="img"
             aria-label="Your scan, with each measured line and its ratio"
-            className="block aspect-square w-full rounded-xl bg-black"
+            className={cn("block aspect-square w-full", !drawn && "rounded-xl bg-muted")}
             data-drawn={drawn || undefined}
           />
           <figcaption className="text-[11px] text-muted-foreground">This picture isn&apos;t saved.</figcaption>

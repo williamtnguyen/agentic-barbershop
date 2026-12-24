@@ -1,9 +1,10 @@
 /**
  * The result screen's picture: the photo taken when the face was measured, mirrored like
  * the live camera, with the mesh and the four measured lines drawn over it. The photo fills
- * the left of the picture (cropped to the face's height, centred on the face) and the
- * ratios stand in a dark strip on the right, off the face, each with a pointer to the point
- * it measures (ScanResult.tsx explains them). Drawn on the device; nothing is uploaded.
+ * the left of the picture (cropped to the face's height, centred on the face) and fades out
+ * on its right into the page; the ratios stand there, off the face, on the page's own
+ * colour, each with a pointer to the point it measures (ScanResult.tsx explains them).
+ * Drawn on the device; nothing is uploaded.
  */
 import { type Landmarks, LANDMARKS, type Point } from "./geometry";
 import type { FaceConnections } from "./overlay";
@@ -108,6 +109,19 @@ export function placeLabels(at: (i: number) => Point, widths: number[]): PlacedL
   }));
 }
 
+/** The page's colours the labels use (they sit on the page, not the photo). */
+export interface Ink {
+  /** Pills and pointers. */
+  accent: string;
+  /** Text on a pill. */
+  onAccent: string;
+}
+
+/** How far the photo's right edge fades into the page, in canvas pixels. */
+const FADE = 200;
+/** The photo's rounded corners on the left, in canvas pixels (about 8px on a phone). */
+const CORNER = 38;
+
 /** Draw the scan picture on a SCAN_SIZE canvas, with `labels` (one per SCAN_LINES) on the lines. */
 export function drawScan(
   ctx: CanvasRenderingContext2D,
@@ -115,6 +129,7 @@ export function drawScan(
   landmarks: Landmarks,
   connections: FaceConnections | null,
   labels: string[],
+  ink: Ink,
 ) {
   const { width: W, height: H } = SCAN_SIZE;
   const faceX = (landmarks[LANDMARKS.cheekLeft].x + landmarks[LANDMARKS.cheekRight].x) / 2;
@@ -122,25 +137,25 @@ export function drawScan(
   const at = (i: number) => toScan(landmarks[i], crop, photo.width, photo.height);
 
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = "rgb(12 12 12)";
-  ctx.fillRect(0, 0, W, H);
   ctx.save();
   ctx.beginPath();
-  ctx.rect(0, 0, PHOTO_WIDTH, H); // the face's drawing stays on the photo
+  // The face's drawing stays on the photo, rounded on the left.
+  ctx.moveTo(PHOTO_WIDTH, 0);
+  ctx.lineTo(CORNER, 0);
+  ctx.arcTo(0, 0, 0, CORNER, CORNER);
+  ctx.lineTo(0, H - CORNER);
+  ctx.arcTo(0, H, CORNER, H, CORNER);
+  ctx.lineTo(PHOTO_WIDTH, H);
+  ctx.closePath();
   ctx.clip();
   ctx.save();
   ctx.translate(PHOTO_WIDTH, 0);
   ctx.scale(-1, 1);
   ctx.drawImage(photo, crop.x, crop.y, crop.width, crop.height, 0, 0, PHOTO_WIDTH, H);
   ctx.restore();
-  // Darken a little so the lines read on any skin tone and light, and ease into the strip.
+  // Darken a little so the lines read on any skin tone and light.
   ctx.fillStyle = "rgb(0 0 0 / 0.28)";
   ctx.fillRect(0, 0, PHOTO_WIDTH, H);
-  const edge = ctx.createLinearGradient(PHOTO_WIDTH - 90, 0, PHOTO_WIDTH, 0);
-  edge.addColorStop(0, "rgb(12 12 12 / 0)");
-  edge.addColorStop(1, "rgb(12 12 12 / 1)");
-  ctx.fillStyle = edge;
-  ctx.fillRect(PHOTO_WIDTH - 90, 0, 90, H);
 
   ctx.lineCap = "round";
   if (connections) {
@@ -188,6 +203,15 @@ export function drawScan(
     }
   });
 
+  // Fade the photo (and what's drawn on it) out on the right, into the page.
+  ctx.globalCompositeOperation = "destination-out";
+  const edge = ctx.createLinearGradient(PHOTO_WIDTH - FADE, 0, PHOTO_WIDTH, 0);
+  edge.addColorStop(0, "rgb(0 0 0 / 0)");
+  edge.addColorStop(0.5, "rgb(0 0 0 / 0.35)");
+  edge.addColorStop(1, "rgb(0 0 0 / 1)");
+  ctx.fillStyle = edge;
+  ctx.fillRect(PHOTO_WIDTH - FADE, 0, FADE, H);
+  ctx.globalCompositeOperation = "source-over";
   ctx.restore(); // the clip
 
   // The ratios in the strip, each pointing to the point it measures.
@@ -202,7 +226,7 @@ export function drawScan(
     const left = x - width / 2;
     // The pointer: out to the right from the point, then over to the label.
     if (anchor.x < left - 16) {
-      ctx.strokeStyle = GREEN;
+      ctx.strokeStyle = ink.accent;
       ctx.lineWidth = 1.2 * BOLD;
       ctx.globalAlpha = 0.85;
       ctx.beginPath();
@@ -213,10 +237,10 @@ export function drawScan(
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
-    ctx.fillStyle = GREEN;
+    ctx.fillStyle = ink.accent;
     pill(ctx, left, y - LABEL_HEIGHT / 2, width, LABEL_HEIGHT);
     ctx.fill();
-    ctx.fillStyle = "rgb(5 46 22)";
+    ctx.fillStyle = ink.onAccent;
     ctx.fillText(text, x, y + 2);
   });
 }
