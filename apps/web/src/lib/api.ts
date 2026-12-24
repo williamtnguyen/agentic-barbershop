@@ -54,6 +54,7 @@ const NEEDS_HUMAN = new Set([
   "/bookings/code",
   "/waitlist",
   "/visits/session",
+  "/admin/session",
 ]);
 
 /** `headers` plus the bot check's pass, for a post to a protected path. */

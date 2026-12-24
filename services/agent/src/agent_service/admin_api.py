@@ -11,15 +11,17 @@ import hashlib
 import hmac
 import logging
 import time
+from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field, field_validator
 
+from agent_service import admin_password as password_hash
 from agent_service.agents.cards import Card, latest_per_type
 from agent_service.booking import service_for, shop_bookings
-from agent_service.booking_api import SQUARE_DOWN, Backend, Now, VerificationKey
+from agent_service.booking_api import SQUARE_DOWN, Backend, Human, Now, VerificationKey
 from agent_service.chat_session import ChatTurn, run_chat
 from agent_service.leaderboard import (
     MAX_ADDED,
@@ -65,44 +67,63 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin")
 
 MIN_PASSWORD_LENGTH = 12
-SESSION_SECONDS = 12 * 60 * 60
-NOT_SET_UP = "Admin isn't set up. Set ADMIN_PASSWORD (12+ characters) and restart."
+SESSION_SECONDS = 2 * 60 * 60
+NOT_SET_UP = (
+    "Admin isn't set up. Set ADMIN_PASSWORD_HASH (or ADMIN_PASSWORD, 12+ characters) and restart."
+)
 SIGNED_OUT = "Your admin session ended. Sign in again."
-# A wrong password waits this long before answering, so guessing is about one try a second.
+# A wrong password waits this long before answering, so guessing is about one try a second
+# (on top of the bot check, and the hash's own cost).
 WRONG_PASSWORD_DELAY = 1.0
 
 
-def _key(password: str) -> bytes:
-    return hashlib.sha256(f"admin-session|{password}".encode()).digest()
+@dataclass(frozen=True)
+class AdminSecret:
+    """What signs the owner in: the password's hash (or, without one, the password), which
+    also keys the session tokens, so changing it signs everyone out."""
+
+    stored: str
+    hashed: bool
+
+    def matches(self, typed: str) -> bool:
+        if self.hashed:
+            return password_hash.verify(typed, self.stored)
+        return hmac.compare_digest(typed.encode(), self.stored.encode())
+
+    def key(self) -> bytes:
+        return hashlib.sha256(f"admin-session|{self.stored}".encode()).digest()
 
 
-def issue_token(password: str, now: float) -> tuple[str, int]:
+def issue_token(secret: AdminSecret, now: float) -> tuple[str, int]:
     expires = int(now) + SESSION_SECONDS
-    signature = hmac.new(_key(password), str(expires).encode(), hashlib.sha256).hexdigest()
+    signature = hmac.new(secret.key(), str(expires).encode(), hashlib.sha256).hexdigest()
     return f"{expires}.{signature}", expires
 
 
-def token_is_valid(password: str, token: str, now: float) -> bool:
+def token_is_valid(secret: AdminSecret, token: str, now: float) -> bool:
     expires, _, signature = token.partition(".")
     if not expires.isdigit() or int(expires) <= now:
         return False
-    expected = hmac.new(_key(password), expires.encode(), hashlib.sha256).hexdigest()
+    expected = hmac.new(secret.key(), expires.encode(), hashlib.sha256).hexdigest()
     return hmac.compare_digest(signature, expected)
 
 
-def admin_password(request: Request) -> str:
+def admin_secret(request: Request) -> AdminSecret:
+    hashed = request.app.state.get_admin_password_hash()
+    if password_hash.is_hash(hashed):
+        return AdminSecret(hashed, hashed=True)
     password = request.app.state.get_admin_password()
     if len(password) < MIN_PASSWORD_LENGTH:
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_SET_UP)
-    return password
+    return AdminSecret(password, hashed=False)
 
 
-Password = Annotated[str, Depends(admin_password)]
+Secret = Annotated[AdminSecret, Depends(admin_secret)]
 
 
-def require_admin(password: Password, authorization: Annotated[str, Header()] = "") -> None:
+def require_admin(secret: Secret, authorization: Annotated[str, Header()] = "") -> None:
     scheme, _, token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not token_is_valid(password, token, time.time()):
+    if scheme.lower() != "bearer" or not token_is_valid(secret, token, time.time()):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, SIGNED_OUT)
 
 
@@ -118,12 +139,14 @@ class Session(BaseModel):
     expires_at: int
 
 
-@router.post("/session")
-def sign_in(body: SignIn, password: Password) -> Session:
-    if not hmac.compare_digest(body.password.encode(), password.encode()):
+@router.post("/session", dependencies=[Human])
+def sign_in(body: SignIn, secret: Secret) -> Session:
+    """Sign the owner in for SESSION_SECONDS. Behind the bot check, so guessing takes a
+    browser per try."""
+    if not secret.matches(body.password):
         time.sleep(WRONG_PASSWORD_DELAY)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "That password isn't right.")
-    token, expires = issue_token(password, time.time())
+    token, expires = issue_token(secret, time.time())
     return Session(token=token, expires_at=expires)
 
 

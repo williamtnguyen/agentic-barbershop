@@ -53,6 +53,9 @@ class Settings(BaseSettings):
 
     # Admin page (/admin): the owner's password, 12+ characters. Empty turns admin off.
     admin_password: str = ""
+    # The same as a salted scrypt hash (admin_password.py), which is preferred: with it set,
+    # ADMIN_PASSWORD is ignored and can be deleted.
+    admin_password_hash: str = ""
 
     # Texting (AWS End User Messaging SMS; docs/TEXTING.md). "off" until the shop's number
     # is registered; "fake" prints texts instead of sending them.

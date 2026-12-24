@@ -1,5 +1,5 @@
 import { LogOut, RotateCcw } from "lucide-react";
-import { type FormEvent, useCallback, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { Headline, Masthead, Sheet, STAGE } from "@/components/masthead";
 import { PAGE, SHELL } from "@/components/shell";
@@ -22,7 +22,7 @@ import { BoardClients } from "./BoardClients";
 import { LeaderboardCounts } from "./LeaderboardCounts";
 import { StylePhotosPanel } from "./StylePhotosPanel";
 import { SchedulePanel } from "./SchedulePanel";
-import { loadSession, saveSession } from "./session";
+import { loadSession, saveSession, timeLeft, useNow } from "@/lib/adminSession";
 
 export const OWNER_GREETING =
   "Hi! I can check your schedule, book someone in, or move and cancel appointments. What do you need?";
@@ -92,12 +92,17 @@ function Signed({ session, onSignOut }: { session: AdminSession; onSignOut: (exp
     },
   });
   const chatStarted = chat.messages.some((m) => m.from === "client");
+  const now = useNow();
+  useEffect(() => {
+    if (session.expiresAt * 1000 <= now) signedOut();
+  }, [now, session.expiresAt, signedOut]);
 
   return (
     <Tabs value={tab} onValueChange={setTab} className={STAGE}>
       <Masthead
         title={config.businessName}
-        status="Owner"
+        titleHref="/"
+        status={`Owner · ${timeLeft(session, now)}`}
         busy={chat.pending}
         actions={
           <div className="-mr-2 flex">
@@ -174,7 +179,7 @@ export default function AdminApp() {
           <Signed session={session} onSignOut={signOut} />
         ) : (
           <div className={`flex flex-col ${STAGE}`}>
-            <Masthead title={config.businessName} status="Owner" />
+            <Masthead title={config.businessName} titleHref="/" status="Owner" />
             <Sheet>
               {expired && (
                 <div className="px-4 pt-6">
