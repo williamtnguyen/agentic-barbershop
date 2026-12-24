@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     # kept in memory instead.
     data_bucket: str = ""
     leaderboard_job_function: str = ""
+    # The shop's Instagram (instagram.py): a long-lived access token from Meta's App
+    # Dashboard, for bringing posts onto styles. Empty: the admin page offers no Instagram.
+    instagram_access_token: str = ""
     # How clients pay you, as the day-after payment reminder words it, such as
     # "Venmo @your-name or Zelle (555) 123-4567". Empty sends no payment reminders.
     payment_handles: str = ""

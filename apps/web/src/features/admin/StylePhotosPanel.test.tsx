@@ -9,6 +9,31 @@ import { StylePhotosPanel } from "./StylePhotosPanel";
 vi.mock("./shrinkPhoto", () => ({
   shrinkPhoto: async () => ({ base64: "SHRUNK", url: "blob:preview" }),
 }));
+vi.mock("./readVideo", () => ({
+  readVideo: async (file: File) => ({ file, contentType: "video/quicktime", url: "blob:video", poster: "STILL" }),
+}));
+
+/** Stands in for the browser sending a video to storage. */
+class FakeUpload {
+  static sent: { url: string; headers: Record<string, string>; body: unknown }[] = [];
+  upload = { onprogress: null as null | ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) };
+  onload: null | (() => void) = null;
+  onerror: null | (() => void) = null;
+  status = 200;
+  private url = "";
+  private headers: Record<string, string> = {};
+  open(_method: string, url: string) {
+    this.url = url;
+  }
+  setRequestHeader(name: string, value: string) {
+    this.headers[name] = value;
+  }
+  send(body: unknown) {
+    FakeUpload.sent.push({ url: this.url, headers: this.headers, body });
+    this.upload.onprogress?.({ lengthComputable: true, loaded: 5, total: 10 });
+    setTimeout(() => this.onload?.(), 0);
+  }
+}
 
 function cut(id: string, name: string, more: Partial<StylePhotos> = {}): StylePhotos {
   return {
@@ -51,6 +76,53 @@ describe("StylePhotosPanel", () => {
         }
         return json({ styles });
       }
+      if (path.endsWith("/admin/instagram/posts")) {
+        return json({
+          connected: true,
+          posts: [
+            { id: "1001", kind: "photo", thumb: "https://cdn/ig1.jpg", permalink: null, taken_at: null, can_add: true },
+            {
+              id: "1003",
+              kind: "video",
+              thumb: "https://cdn/ig3.jpg",
+              permalink: null,
+              taken_at: null,
+              can_add: false,
+            },
+          ],
+          next: null,
+        });
+      }
+      const ig = path.match(/\/admin\/styles\/([^/]+)\/instagram$/);
+      if (ig) {
+        const style = styles.find((s) => s.id === ig[1])!;
+        style.photos = [
+          ...style.photos,
+          { id: "ig", url: "/style-photos/x/ig.jpg", kind: "photo", source: "instagram" },
+        ];
+        return json(style, 201);
+      }
+      const video = path.match(/\/admin\/styles\/([^/]+)\/videos(\/done)?$/);
+      if (video) {
+        if (!video[2]) {
+          return json({
+            video_id: "vid12345",
+            upload_url: "https://bucket/v.mov?sig",
+            headers: { "content-type": body.content_type, "cache-control": "public" },
+          });
+        }
+        const style = styles.find((s) => s.id === video[1])!;
+        style.photos = [
+          ...style.photos,
+          {
+            id: "vid12345",
+            url: "/style-photos/x/vid12345.mov",
+            kind: "video",
+            poster: "/style-photos/x/vid12345.jpg",
+          },
+        ];
+        return json(style, 201);
+      }
       const [, id, photoId] = path.match(/\/admin\/styles\/([^/]+)\/photos(?:\/([^/]+))?$/) ?? [];
       if (id) {
         const style = styles.find((s) => s.id === id)!;
@@ -75,6 +147,8 @@ describe("StylePhotosPanel", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     vi.stubGlobal("URL", Object.assign(URL, { revokeObjectURL: vi.fn() }));
+    vi.stubGlobal("XMLHttpRequest", FakeUpload);
+    FakeUpload.sent = [];
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -173,10 +247,13 @@ describe("StylePhotosPanel", () => {
     const upload = within(editor).getByRole("button", { name: "Upload" });
     expect(upload).toBeDisabled();
 
-    await user.upload(within(editor).getByLabelText("Photo file"), new File(["x"], "cut.jpg", { type: "image/jpeg" }));
+    await user.upload(
+      within(editor).getByLabelText("Photo or video file"),
+      new File(["x"], "cut.jpg", { type: "image/jpeg" }),
+    );
     expect(await within(editor).findByAltText("The photo to add")).toHaveAttribute("src", "blob:preview");
     expect(upload).toBeDisabled(); // not without the client's OK
-    await user.click(within(editor).getByRole("checkbox", { name: /The client said this photo can be shown/ }));
+    await user.click(within(editor).getByRole("checkbox", { name: /The client said this can be shown/ }));
     await user.click(upload);
 
     expect(await within(editor).findByAltText("French crop, photo 1")).toBeInTheDocument();
@@ -193,5 +270,53 @@ describe("StylePhotosPanel", () => {
     expect(calls("DELETE")).toHaveLength(0); // asks first
     await user.click(within(editor).getByRole("button", { name: "Tap again to remove photo 1" }));
     expect(await screen.findAllByText("No photo yet")).toHaveLength(2); // French crop's and now Quiff's
+  });
+
+  it("sends a video from the phone straight to storage, with a still, once the client's OK is ticked", async () => {
+    render(<StylePhotosPanel token="tok" onSignedOut={() => {}} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Edit French crop" }));
+    const editor = screen.getByRole("region", { name: "Photos of French crop" });
+    const clip = new File(["v"], "clip.mov", { type: "video/quicktime" });
+    await user.upload(within(editor).getByLabelText("Photo or video file"), clip);
+    expect(await within(editor).findByLabelText("The video to add")).toHaveAttribute("src", "blob:video");
+    await user.click(within(editor).getByRole("checkbox", { name: /The client said this can be shown/ }));
+    await user.click(within(editor).getByRole("button", { name: "Upload" }));
+
+    expect(await within(editor).findByAltText("French crop, video 1")).toHaveAttribute(
+      "src",
+      "/style-photos/x/vid12345.jpg",
+    );
+    expect(FakeUpload.sent).toEqual([
+      {
+        url: "https://bucket/v.mov?sig",
+        headers: { "content-type": "video/quicktime", "cache-control": "public" },
+        body: clip,
+      },
+    ]);
+    const done = calls("POST").find(([url]) => String(url).endsWith("/videos/done"))!;
+    expect(JSON.parse(String(done[1].body))).toEqual({
+      video_id: "vid12345",
+      content_type: "video/quicktime",
+      poster: "STILL",
+      consent: true,
+    });
+  });
+
+  it("brings a post over from Instagram, and dims the ones Instagram doesn't share", async () => {
+    render(<StylePhotosPanel token="tok" onSignedOut={() => {}} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Edit French crop" }));
+    const editor = screen.getByRole("region", { name: "Photos of French crop" });
+    await user.click(within(editor).getByRole("button", { name: "From Instagram" }));
+    const posts = await within(editor).findByRole("list", { name: "Instagram posts" });
+    expect(within(posts).getByRole("button", { name: "Instagram doesn't share this video" })).toBeDisabled();
+
+    await user.click(within(posts).getByRole("button", { name: "Add this photo" }));
+    expect(await within(posts).findByRole("button", { name: "Added photo" })).toBeDisabled();
+    expect(within(editor).getByLabelText("From Instagram")).toBeInTheDocument(); // the badge on the new photo
+    const [url, init] = calls("POST").find(([u]) => String(u).endsWith("/instagram"))!;
+    expect(String(url)).toContain("/admin/styles/french_crop/instagram");
+    expect(JSON.parse(String(init.body))).toEqual({ post_id: "1001" });
   });
 });

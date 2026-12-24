@@ -205,33 +205,50 @@ function growth(months: number | null) {
   return `Grow it out about ${months} ${months === 1 ? "month" : "months"} first`;
 }
 
-/** One photo at a time in a small frame beside the cut's name; swipe for the rest. */
-function PhotoStrip({ cut, photos }: { cut: string; photos: string[] }) {
+type Media = NonNullable<StyleRecommendation["media"]>[number];
+
+/** The shop's photos and videos of a cut, one at a time; swipe for the rest. Videos play
+ * muted on a loop, like a reel. */
+function PhotoStrip({ cut, media }: { cut: string; media: Media[] }) {
   const [at, setAt] = useState(0);
   return (
-    <div className="relative w-28 shrink-0">
+    <div className="relative w-32 shrink-0">
       <ul
         aria-label={`Photos of ${cut}`}
         className="flex snap-x snap-mandatory overflow-x-auto rounded-2xl bg-muted [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
       >
-        {photos.map((url, i) => (
-          <li key={url} className="w-full shrink-0 snap-center">
-            <img
-              src={url}
-              alt={`${cut} cut at the shop, photo ${i + 1}`}
-              loading="lazy"
-              className="aspect-[4/5] w-full object-cover"
-            />
+        {media.map((m, i) => (
+          <li key={m.url} className="w-full shrink-0 snap-center">
+            {m.kind === "video" ? (
+              <video
+                src={m.url}
+                poster={m.poster ?? undefined}
+                autoPlay
+                muted
+                loop
+                playsInline
+                preload="metadata"
+                aria-label={`${cut} cut at the shop, video ${i + 1}`}
+                className="aspect-[4/5] w-full object-cover"
+              />
+            ) : (
+              <img
+                src={m.url}
+                alt={`${cut} cut at the shop, photo ${i + 1}`}
+                loading="lazy"
+                className="aspect-[4/5] w-full object-cover"
+              />
+            )}
           </li>
         ))}
       </ul>
-      {photos.length > 1 && (
+      {media.length > 1 && (
         <span
           aria-hidden
           className="pointer-events-none absolute right-1.5 bottom-1.5 rounded-full bg-black/55 px-1.5 py-0.5 text-[11px] font-medium text-white tabular-nums"
         >
-          {Math.min(at, photos.length - 1) + 1}/{photos.length}
+          {Math.min(at, media.length - 1) + 1}/{media.length}
         </span>
       )}
     </div>
@@ -319,9 +336,7 @@ function BaseCards({ picks, at, onPick }: { picks: StyleRecommendation[]; at: nu
             </span>
             <span className="mt-2 block leading-tight font-semibold">{rec.cut}</span>
             {rec.reasons[0] && (
-              <span className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                {sentence(rec.reasons[0].text)}
-              </span>
+              <span className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{sentence(rec.reasons[0].text)}</span>
             )}
           </button>
         </li>
@@ -355,7 +370,10 @@ function Builder({ rec, onBook }: { rec: StyleRecommendation; onBook: (pick: Sty
     <section aria-label={`Build your ${rec.cut}`} className="rise-in space-y-4 rounded-[20px] border bg-card p-4">
       <div className="flex items-start gap-3">
         {photos.length > 0 ? (
-          <PhotoStrip cut={rec.cut} photos={photos} />
+          <PhotoStrip
+            cut={rec.cut}
+            media={rec.media?.length ? rec.media : photos.map((url) => ({ kind: "photo", url, poster: null }))}
+          />
         ) : (
           <Picture rec={rec} className="aspect-[4/5] w-20 shrink-0 rounded-xl" />
         )}

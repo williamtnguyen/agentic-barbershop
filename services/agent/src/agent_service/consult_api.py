@@ -11,6 +11,7 @@ Each pick carries the shop's own photos of that cut, if the owner has added any
 import base64
 import binascii
 import logging
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
@@ -42,9 +43,18 @@ class StylesRequest(BaseModel):
     preferences: Preferences = Preferences()
 
 
+class Media(BaseModel):
+    kind: Literal["photo", "video"]
+    url: str
+    poster: str | None = None  # a video's still
+
+
 class StylePick(Recommendation):
-    # The shop's photos of this cut, oldest first; none yet is an empty list.
+    # The shop's photos of this cut, oldest first (a video's still stands for the video);
+    # none yet is an empty list.
     photos: list[str] = Field(default_factory=list)
+    # The same, with videos as videos.
+    media: list[Media] = Field(default_factory=list)
 
 
 @router.post("/styles")
@@ -59,7 +69,17 @@ def styles(body: StylesRequest, request: Request) -> list[StylePick]:
         logger.exception("reading the style photos failed")  # the picks still help without
         photos = {}
     return [
-        StylePick(**pick.model_dump(), photos=[p.url for p in photos.get(pick.cut_id, [])])
+        StylePick(
+            **pick.model_dump(),
+            photos=[
+                p.url if p.kind == "photo" else p.poster
+                for p in photos.get(pick.cut_id, [])
+                if p.kind == "photo" or p.poster
+            ],
+            media=[
+                Media(kind=p.kind, url=p.url, poster=p.poster) for p in photos.get(pick.cut_id, [])
+            ],
+        )
         for pick in picks
     ]
 
@@ -76,7 +96,7 @@ def style_photo(cut_id: str, name: str, request: Request) -> Response:
     )
     if jpeg is None:
         raise HTTPException(404, "No such photo.")
-    return Response(jpeg, media_type="image/jpeg")
+    return Response(jpeg, media_type=store.types.get(f"{PREFIX}/{cut_id}/{name}", "image/jpeg"))
 
 
 class ReadRequest(BaseModel):
