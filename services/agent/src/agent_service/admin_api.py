@@ -28,6 +28,7 @@ from agent_service.booking_api import SQUARE_DOWN, Backend, Human, Now, Verifica
 from agent_service.chat_session import ChatTurn, run_chat
 from agent_service.instagram import (
     InstagramError,
+    NoAccountShared,
     Post,
     bring_over,
     connect_url,
@@ -833,14 +834,30 @@ def instagram_callback(
     code: str = "",
     state: str = "",
     error: str = "",
+    error_reason: str = "",
+    error_description: str = "",
 ) -> RedirectResponse:
     """Where Meta sends the owner back. No admin token comes with a redirect, so the
     signed, expiring state from /instagram/connect is what shows the owner started it.
-    Either way, back to the admin page's Styles, saying how it went."""
+    Either way, back to the admin page's Styles, saying how it went (`instagram=`):
+    connected, or why not (declined, expired, no-account, meta), and logging why."""
     app = request.app.state.get_meta_app()
     back = f"{app.site_url.rstrip('/')}/admin?instagram="
-    if error or not code or not state_is_valid(key, state, now()):
-        return RedirectResponse(f"{back}not-connected", status.HTTP_303_SEE_OTHER)
+
+    def went(outcome: str) -> RedirectResponse:
+        return RedirectResponse(f"{back}{outcome}", status.HTTP_303_SEE_OTHER)
+
+    if error:
+        logger.warning(
+            "connecting Instagram: Meta returned %s (%s): %s",
+            error,
+            error_reason,
+            error_description,
+        )
+        return went("declined")
+    if not code or not state_is_valid(key, state, now()):
+        logger.warning("connecting Instagram: no code, or the state was bad or expired")
+        return went("expired")
     try:
         finish_connect(
             app,
@@ -849,10 +866,14 @@ def instagram_callback(
             request.app.state.instagram_http,
             now(),
         )
+    except NoAccountShared:
+        logger.warning("connecting Instagram: no Instagram account was shared with the app")
+        return went("no-account")
     except InstagramError:
         logger.exception("connecting Instagram failed")
-        return RedirectResponse(f"{back}not-connected", status.HTTP_303_SEE_OTHER)
-    return RedirectResponse(f"{back}connected", status.HTTP_303_SEE_OTHER)
+        return went("meta")
+    logger.info("connecting Instagram: connected")
+    return went("connected")
 
 
 @router.delete("/instagram", dependencies=[Admin])

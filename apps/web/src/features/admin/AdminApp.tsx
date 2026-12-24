@@ -20,7 +20,7 @@ import { DuplicateClients } from "./DuplicateClients";
 import { AddedCuts } from "./AddedCuts";
 import { BoardClients } from "./BoardClients";
 import { LeaderboardCounts } from "./LeaderboardCounts";
-import { StylePhotosPanel } from "./StylePhotosPanel";
+import { INSTAGRAM_OUTCOMES, type InstagramOutcome, StylePhotosPanel } from "./StylePhotosPanel";
 import { SchedulePanel } from "./SchedulePanel";
 import { loadSession, saveSession, timeLeft, useNow } from "@/lib/adminSession";
 
@@ -76,10 +76,10 @@ function SignIn({ onSignedIn }: { onSignedIn: (session: AdminSession) => void })
 
 function Signed({ session, onSignOut }: { session: AdminSession; onSignOut: (expired?: boolean) => void }) {
   // Back from connecting Instagram (instagram.py): open on Styles, saying how it went.
-  const [instagram] = useState<"connected" | "not-connected" | null>(() => {
+  const [instagram] = useState<InstagramOutcome | null>(() => {
     const said = new URLSearchParams(window.location.search).get("instagram");
     if (said) window.history.replaceState(null, "", window.location.pathname);
-    return said === "connected" ? "connected" : said ? "not-connected" : null;
+    return said ? ((said in INSTAGRAM_OUTCOMES ? said : "meta") as InstagramOutcome) : null;
   });
   const [tab, setTab] = useState(instagram ? "photos" : "schedule");
   const [draft, setDraft] = useState("");

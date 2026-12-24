@@ -38,6 +38,17 @@ const BLANK = { on: true, name: "", ask_for: "", barber_notes: "", effects: {} }
  * to faces) and its photos (added only with the client's OK). The owner can add styles of
  * their own, starting from the closest built-in one.
  */
+/** How connecting Instagram went, as the API says on the way back from Meta. */
+export const INSTAGRAM_OUTCOMES = {
+  connected: "Instagram is connected. Open a style and tap From Instagram to add your posts.",
+  "no-account":
+    "Meta didn't share an Instagram account. Add the shop's Instagram to your business portfolio (Business settings → Accounts → Instagram accounts), then connect again and pick it.",
+  declined: "Connecting was cancelled in Meta. Open a style, tap From Instagram and try again.",
+  expired: "That connect link expired. Open a style, tap From Instagram and start again.",
+  meta: "Meta didn't finish connecting. Try again; if it keeps happening, check the steps in docs/INSTAGRAM.md.",
+} as const;
+export type InstagramOutcome = keyof typeof INSTAGRAM_OUTCOMES;
+
 export function StylePhotosPanel({
   token,
   onSignedOut,
@@ -46,7 +57,7 @@ export function StylePhotosPanel({
   token: string;
   onSignedOut: () => void;
   /** Just back from connecting Instagram: how it went. */
-  instagram?: "connected" | "not-connected" | null;
+  instagram?: InstagramOutcome | null;
 }) {
   const [styles, setStyles] = useState<StylePhotos[] | null>(null);
   const [show, setShow] = useState<Show | null>(null); // null: missing ones first, if any
@@ -101,9 +112,7 @@ export function StylePhotosPanel({
             instagram === "connected" ? "bg-muted" : "bg-destructive/10 text-destructive",
           )}
         >
-          {instagram === "connected"
-            ? "Instagram is connected. Open a style and tap From Instagram to add your posts."
-            : "Instagram didn't connect. Open a style, tap From Instagram and try again."}
+          {INSTAGRAM_OUTCOMES[instagram]}
         </p>
       )}
       {adding ? (

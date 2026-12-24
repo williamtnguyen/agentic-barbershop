@@ -56,6 +56,11 @@ class InstagramError(Exception):
     """Instagram said no, or couldn't be reached; the message is for the owner."""
 
 
+class NoAccountShared(InstagramError):
+    """The owner connected without picking an Instagram account (or the business portfolio
+    has none to pick)."""
+
+
 class Http(Protocol):
     def get_json(self, url: str, params: dict[str, str]) -> dict: ...
 
@@ -229,8 +234,9 @@ def finish_connect(
     )
     account = next((a for a in accounts if isinstance(a, dict) and a.get("id")), None)
     if account is None:
-        raise InstagramError(
-            "No Instagram account was shared. Connect again and pick the shop's account."
+        raise NoAccountShared(
+            "No Instagram account was shared. Add it to the business portfolio, then connect "
+            "again and pick it."
         )
     found = Connection(token, str(account["id"]), str(account.get("username") or ""))
     store.save(
