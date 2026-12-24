@@ -363,7 +363,10 @@ describe("StylePhotosPanel", () => {
   });
 
   it("says how connecting went, when back from Meta", async () => {
-    render(<StylePhotosPanel token="tok" onSignedOut={() => {}} instagram="connected" />);
+    const { unmount } = render(<StylePhotosPanel token="tok" onSignedOut={() => {}} instagram="connected" />);
     expect(await screen.findByRole("status")).toHaveTextContent("Instagram is connected.");
+    unmount();
+    render(<StylePhotosPanel token="tok" onSignedOut={() => {}} instagram="no-account" />);
+    expect(await screen.findByRole("status")).toHaveTextContent("Add the shop's Instagram to your business portfolio");
   });
 });

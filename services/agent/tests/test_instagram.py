@@ -172,12 +172,12 @@ def test_only_a_sign_in_the_owner_started_can_connect(store, ig):
         params={"code": "GOODCODE", "state": "9999999999.abc.def"},
         follow_redirects=False,
     )
-    assert forged.headers["location"].endswith("?instagram=not-connected")
+    assert forged.headers["location"].endswith("?instagram=expired")
     denied = owner.get(
         "/admin/instagram/callback", params={"error": "access_denied"}, follow_redirects=False
     )
-    assert denied.headers["location"].endswith("?instagram=not-connected")
-    assert connect(owner, code="BADCODE").headers["location"].endswith("not-connected")
+    assert denied.headers["location"].endswith("?instagram=declined")
+    assert connect(owner, code="BADCODE").headers["location"].endswith("?instagram=meta")
     assert owner.get("/admin/instagram").json()["connected"] is False
     # Starting a connection needs the owner's sign-in.
     assert TestClient(owner.app).post("/admin/instagram/connect").status_code == 401
@@ -341,3 +341,19 @@ def test_a_connect_link_expires_and_a_token_from_the_old_setup_is_ignored():
     old = MemoryTokenStore()
     old.save({"token": "IGTOKEN", "from": "abc", "renewed_at": NOW.isoformat()})
     assert connection(old) is None
+
+
+def test_connecting_without_picking_an_instagram_account_says_so(store, ig, caplog):
+    ig.get_json_before = ig.get_json
+
+    def no_accounts(url, params):
+        if url.endswith("/me/assigned_instagram_accounts"):
+            return {"data": []}
+        return ig.get_json_before(url, params)
+
+    ig.get_json = no_accounts
+    owner = owner_client(store, ig, connected=False)
+    back = connect(owner)
+    assert back.headers["location"] == "https://shop.example/admin?instagram=no-account"
+    assert "no Instagram account was shared" in caplog.text
+    assert owner.get("/admin/instagram").json()["connected"] is False
