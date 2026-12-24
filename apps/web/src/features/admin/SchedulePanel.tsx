@@ -1,4 +1,13 @@
-import { ChevronLeft, ChevronRight, Phone, RefreshCw, StickyNote } from "lucide-react";
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  CircleDashed,
+  Phone,
+  RefreshCw,
+  StickyNote,
+} from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { cn } from "@/lib/utils";
@@ -8,7 +17,7 @@ import { toDateString } from "@/components/ui/calendar";
 import { ApiError, getSchedule, type BookingPayment, type ScheduleDay, type ScheduledBooking } from "@/lib/api";
 import { formatDay, messageOf, Notice } from "@/features/booking/shared";
 
-import { PaymentControl } from "./PaymentControl";
+import { money, PaymentControl } from "./PaymentControl";
 import { VisitsLinkButton } from "./VisitsLinkButton";
 
 function today() {
@@ -101,13 +110,17 @@ function Row({
   );
 }
 
-type View = "day" | "week" | "month";
+type View = "list" | "day" | "week" | "month";
 const VIEWS: { id: View; label: string }[] = [
+  { id: "list", label: "List" },
   { id: "day", label: "Day" },
   { id: "week", label: "Week" },
   { id: "month", label: "Month" },
 ];
-const VIEW_KEY = "admin-schedule-view";
+// A new key, so everyone starts on the list once.
+const VIEW_KEY = "admin-schedule-view-2";
+/** The list: the last 30 days and the next 30. */
+const LIST_DAYS = 30;
 const MONO = "font-mono text-[10.5px] tracking-[0.08em] text-muted-foreground uppercase";
 
 function parse(day: string) {
@@ -159,14 +172,27 @@ function title(view: View, day: string) {
 function rememberedView(): View {
   try {
     const saved = localStorage.getItem(VIEW_KEY);
-    if (saved === "day" || saved === "week" || saved === "month") return saved;
+    if (saved === "list" || saved === "day" || saved === "week" || saved === "month") return saved;
   } catch {
-    // storage unavailable: start on the day
+    // storage unavailable: start on the list
   }
-  return "day";
+  return "list";
 }
 
-/** The shop's bookings by day, week or month, with navigation; a week or month day opens it. */
+/** The list's bookings: the last LIST_DAYS days and today through the next LIST_DAYS, as days
+ * (the API sends up to 42 days at a time). */
+async function listSchedule(token: string) {
+  const [past, ahead] = await Promise.all([
+    getSchedule(token, shift(today(), -LIST_DAYS), LIST_DAYS),
+    getSchedule(token, today(), LIST_DAYS + 1),
+  ]);
+  return { days: [...past.days, ...ahead.days], paymentsTracked: past.paymentsTracked && ahead.paymentsTracked };
+}
+
+/**
+ * The shop's bookings: by default a list of the last 30 days (with who's paid) and the next
+ * 30; or by day, week or month, with navigation, where a week or month day opens it.
+ */
 export function SchedulePanel({ token, onSignedOut }: { token: string; onSignedOut: () => void }) {
   const [view, setView] = useState<View>(rememberedView);
   const [day, setDay] = useState(today);
@@ -176,10 +202,10 @@ export function SchedulePanel({ token, onSignedOut }: { token: string; onSignedO
 
   const load = useCallback(
     (which: View, around: string) => {
-      const { start, days: count } = range(which, around);
+      const { start, days: count } = range(which === "list" ? "day" : which, around);
       setDays(null);
       setError(null);
-      getSchedule(token, start, count)
+      (which === "list" ? listSchedule(token) : getSchedule(token, start, count))
         .then((schedule) => {
           setDays(schedule.days);
           setTracked(schedule.paymentsTracked);
@@ -193,7 +219,8 @@ export function SchedulePanel({ token, onSignedOut }: { token: string; onSignedO
     [token, onSignedOut],
   );
 
-  useEffect(() => load(view, day), [load, view, day]);
+  // The list doesn't move with the day, so it loads once per visit to it.
+  useEffect(() => load(view, day), [load, view, view === "list" ? null : day]);
 
   function choose(next: View) {
     setView(next);
@@ -225,7 +252,8 @@ export function SchedulePanel({ token, onSignedOut }: { token: string; onSignedO
     : null;
 
   const unit = view === "day" ? "day" : view === "week" ? "week" : "month";
-  const showsToday = view === "day" ? day === today() : range(view, day).start === range(view, today()).start;
+  const showsToday =
+    view === "list" || (view === "day" ? day === today() : range(view, day).start === range(view, today()).start);
 
   return (
     <div className="px-4 py-4">
@@ -247,22 +275,29 @@ export function SchedulePanel({ token, onSignedOut }: { token: string; onSignedO
         ))}
       </div>
 
-      <div className="mt-3 flex items-center gap-1">
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={`Previous ${unit}`}
-          onClick={() => setDay((d) => step(view, d, -1))}
-        >
-          <ChevronLeft />
-        </Button>
-        <h2 className="flex-1 text-center text-sm font-semibold" aria-live="polite">
-          {title(view, day)}
-        </h2>
-        <Button variant="ghost" size="icon" aria-label={`Next ${unit}`} onClick={() => setDay((d) => step(view, d, 1))}>
-          <ChevronRight />
-        </Button>
-      </div>
+      {view !== "list" && (
+        <div className="mt-3 flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={`Previous ${unit}`}
+            onClick={() => setDay((d) => step(view, d, -1))}
+          >
+            <ChevronLeft />
+          </Button>
+          <h2 className="flex-1 text-center text-sm font-semibold" aria-live="polite">
+            {title(view, day)}
+          </h2>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={`Next ${unit}`}
+            onClick={() => setDay((d) => step(view, d, 1))}
+          >
+            <ChevronRight />
+          </Button>
+        </div>
+      )}
       <div className="mt-1 flex justify-center gap-2">
         {!showsToday && (
           <Button variant="outline" size="sm" onClick={() => setDay(today())}>
@@ -288,6 +323,8 @@ export function SchedulePanel({ token, onSignedOut }: { token: string; onSignedO
               <div key={i} className="h-16 animate-pulse rounded-2xl bg-muted" />
             ))}
           </div>
+        ) : view === "list" ? (
+          <ListView days={days} payments={payments} token={token} onSignedOut={onSignedOut} onOpen={open} />
         ) : view === "day" ? (
           <DayList
             bookings={days[0]?.bookings ?? []}
@@ -425,5 +462,187 @@ function MonthGrid({ days, month, onOpen }: { days: ScheduleDay[]; month: number
         })}
       </div>
     </div>
+  );
+}
+
+/** "Wed, Dec 24" */
+const dayLabel = (date: string) =>
+  parse(date).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+
+/**
+ * The last 30 days and the next 30 as one list, so the month reads at a glance: who's coming
+ * up, soonest first; then who came in, newest first, with paid or not. A booking opens to
+ * call, see the note, or mark it paid.
+ */
+function ListView({
+  days,
+  payments,
+  token,
+  onSignedOut,
+  onOpen,
+}: {
+  days: ScheduleDay[];
+  payments: Payments | null;
+  token: string;
+  onSignedOut: () => void;
+  onOpen: (date: string) => void;
+}) {
+  const [onlyOwed, setOnlyOwed] = useState(false);
+  const all = days.flatMap((d) => d.bookings.map((b) => ({ ...b, date: d.date })));
+  const ahead = all.filter((b) => !started(b));
+  const past = all.filter(started).reverse();
+  const owed = payments ? past.filter((b) => !b.payment) : [];
+  const paid = past.reduce((sum, b) => sum + (b.payment?.amount_cents ?? 0), 0);
+  const shownPast = onlyOwed ? owed : past;
+
+  return (
+    <div className="space-y-6">
+      <dl className="grid grid-cols-3 gap-2 text-center">
+        {[
+          ["Cuts, last 30 days", String(past.length)],
+          ...(payments
+            ? [
+                ["Paid", money(paid)],
+                ["Not paid yet", String(owed.length)],
+              ]
+            : [["Coming up", String(ahead.length)]]),
+        ].map(([label, value]) => (
+          <div key={label} className="rounded-2xl bg-muted/60 px-2 py-2.5">
+            <dt className="text-[11px] leading-tight text-muted-foreground">{label}</dt>
+            <dd className="mt-0.5 text-lg font-semibold tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <section aria-label="Coming up">
+        <h3 className="flex items-baseline justify-between border-b pb-1.5">
+          <span className={MONO}>Coming up</span>
+          <span className="text-xs text-muted-foreground tabular-nums">{ahead.length}</span>
+        </h3>
+        {ahead.length === 0 ? (
+          <p className="py-4 text-sm text-muted-foreground">Nothing booked in the next 30 days.</p>
+        ) : (
+          <ol className="divide-y">
+            {ahead.map((b) => (
+              <ListRow key={b.id} booking={b} payments={null} token={token} onSignedOut={onSignedOut} onOpen={onOpen} />
+            ))}
+          </ol>
+        )}
+      </section>
+
+      <section aria-label="Last 30 days">
+        <h3 className="flex items-baseline justify-between gap-2 border-b pb-1.5">
+          <span className={MONO}>Last 30 days</span>
+          {payments && owed.length > 0 ? (
+            <button
+              type="button"
+              aria-pressed={onlyOwed}
+              onClick={() => setOnlyOwed((o) => !o)}
+              className={cn(
+                "tap rounded-full border px-2.5 py-0.5 text-xs",
+                onlyOwed ? "border-foreground bg-foreground text-background" : "text-muted-foreground",
+              )}
+            >
+              Not paid only
+            </button>
+          ) : (
+            <span className="text-xs text-muted-foreground tabular-nums">{past.length}</span>
+          )}
+        </h3>
+        {shownPast.length === 0 ? (
+          <p className="py-4 text-sm text-muted-foreground">
+            {onlyOwed ? "Everyone's paid." : "No cuts in the last 30 days."}
+          </p>
+        ) : (
+          <ol className="divide-y">
+            {shownPast.map((b) => (
+              <ListRow
+                key={b.id}
+                booking={b}
+                payments={payments}
+                token={token}
+                onSignedOut={onSignedOut}
+                onOpen={onOpen}
+              />
+            ))}
+          </ol>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/** One booking in the list: when, who, what, and paid or not; tap to open it. */
+function ListRow({
+  booking,
+  payments,
+  token,
+  onSignedOut,
+  onOpen,
+}: {
+  booking: ScheduledBooking & { date: string };
+  payments: Payments | null;
+  token: string;
+  onSignedOut: () => void;
+  onOpen: (date: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const status = payments
+    ? booking.payment
+      ? { paid: true, text: `${money(booking.payment.amount_cents)} ${booking.payment.method}` }
+      : { paid: false, text: "Not paid" }
+    : null;
+  return (
+    <li>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="grid w-full grid-cols-[5.25rem_1fr_auto] items-center gap-2 py-2.5 text-left"
+      >
+        <span className="text-xs leading-tight tabular-nums">
+          <span className="block font-medium">{dayLabel(booking.date)}</span>
+          <span className="text-muted-foreground">{booking.time.split(" – ")[0]}</span>
+        </span>
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-medium">{booking.client}</span>
+          <span className="block truncate text-xs text-muted-foreground">{booking.service}</span>
+        </span>
+        <span className="flex items-center gap-1.5">
+          {status && (
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap",
+                status.paid ? "bg-success/15 text-success" : "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+              )}
+            >
+              {status.paid ? (
+                <CheckCircle2 className="size-3" aria-hidden />
+              ) : (
+                <CircleDashed className="size-3" aria-hidden />
+              )}
+              {status.text}
+            </span>
+          )}
+          {!status && booking.price_cents !== null && (
+            <span className="text-xs text-muted-foreground tabular-nums">{money(booking.price_cents)}</span>
+          )}
+          <ChevronDown
+            aria-hidden
+            className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")}
+          />
+        </span>
+      </button>
+      {open && (
+        <div className="pb-3">
+          <ol className="rounded-2xl border px-3">
+            <Row booking={booking} payments={payments} token={token} onSignedOut={onSignedOut} />
+          </ol>
+          <Button variant="ghost" size="sm" className="mt-1" onClick={() => onOpen(booking.date)}>
+            Open {dayLabel(booking.date)}
+          </Button>
+        </div>
+      )}
+    </li>
   );
 }
