@@ -46,6 +46,14 @@ function mockApi(routes: Record<string, (url: URL, init?: RequestInit) => Reply>
 
 const session = () => ({ body: { token: "tok", expires_at: Date.now() / 1000 + 3600 } });
 
+/** The Manage tab: the leaderboard and client tools, and Instagram. */
+async function openManage(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("tab", { name: "Manage" }));
+}
+
+/** Instagram, not connected (the Manage tab asks on opening). */
+const NO_INSTAGRAM = { "/admin/instagram": () => ({ body: { ready: true, connected: false, username: null } }) };
+
 async function signIn(password = "correct horse battery") {
   const user = userEvent.setup();
   await user.type(screen.getByLabelText("Password"), password);
@@ -91,6 +99,7 @@ describe("AdminApp", () => {
 
   it("lists clients with more than one Square profile, so the owner can merge them", async () => {
     mockApi({
+      ...NO_INSTAGRAM,
       "/admin/session": session,
       "/admin/schedule": () => ({ body: { days: [{ date: "2026-11-19", bookings: [] }] } }),
       "/admin/clients/duplicates": () => ({
@@ -109,6 +118,7 @@ describe("AdminApp", () => {
     });
     render(<AdminApp />);
     const user = await signIn();
+    await openManage(user);
 
     await user.click(await screen.findByText("Sammy has 2 Square profiles"));
     const list = screen.getByRole("list", { name: "Clients with more than one profile" });
@@ -139,6 +149,7 @@ describe("AdminApp", () => {
   it("shows what the leaderboard has saved, recounts it, and says when it's done", async () => {
     let rebuilt = false;
     const fetchMock = mockApi({
+      ...NO_INSTAGRAM,
       "/admin/session": session,
       "/admin/schedule": () => ({ body: { days: [{ date: "2026-11-19", bookings: [] }] } }),
       "/admin/clients/duplicates": () => ({ body: { clients: [] } }),
@@ -151,6 +162,7 @@ describe("AdminApp", () => {
     });
     render(<AdminApp />);
     const user = await signIn();
+    await openManage(user);
 
     const card = await screen.findByRole("region", { name: "Leaderboard counts" });
     expect(card).toHaveTextContent(
@@ -175,6 +187,7 @@ describe("AdminApp", () => {
   it("hides a client from the leaderboard and shows them again", async () => {
     let hidden = false;
     const fetchMock = mockApi({
+      ...NO_INSTAGRAM,
       "/admin/session": session,
       "/admin/schedule": () => ({ body: { days: [{ date: "2026-11-19", bookings: [] }] } }),
       "/admin/clients/duplicates": () => ({ body: { clients: [] } }),
@@ -191,6 +204,7 @@ describe("AdminApp", () => {
     ];
     render(<AdminApp />);
     const user = await signIn();
+    await openManage(user);
 
     await user.click(await screen.findByText("Hide someone from the leaderboard"));
     const list = await screen.findByRole("list", { name: "Clients on the leaderboard" });
@@ -213,29 +227,56 @@ describe("AdminApp", () => {
   it("adds cuts booked outside the app, changes them and takes them off", async () => {
     let added: { phone: string; name: string; booked: number; added: number; note: string }[] = [];
     const fetchMock = mockApi({
+      ...NO_INSTAGRAM,
       "/admin/session": session,
       "/admin/schedule": () => ({ body: { days: [{ date: "2026-11-19", bookings: [] }] } }),
       "/admin/clients/duplicates": () => ({ body: { clients: [] } }),
       "/admin/leaderboard": () => ({ body: { until: "2026-10-01", built_at: null, clients: 2 } }),
       "/admin/leaderboard/added": (_url, init) => {
         if (init?.method === "PUT") {
-          const { phone, cuts, note } = JSON.parse(String(init.body));
-          if (phone === "4085550999")
-            return { status: 404, body: { detail: "No client with that number has a booked visit yet." } };
-          added = cuts ? [{ phone: "+14085550188", name: "Ken L.", booked: 2, added: cuts, note }] : [];
+          const { phone, cuts, note, name } = JSON.parse(String(init.body));
+          if (phone === "4085550999" && !name)
+            return { status: 404, body: { detail: "They haven't booked through the app. Add their name." } };
+          added = cuts
+            ? [
+                phone === "4085550999"
+                  ? { phone: "+14085550999", name: "Jamie R.", booked: 0, added: cuts, note }
+                  : { phone: "+14085550188", name: "Ken L.", booked: 2, added: cuts, note },
+              ]
+            : [];
         }
         return { body: { clients: added } };
       },
     });
     render(<AdminApp />);
     const user = await signIn();
+    await openManage(user);
 
     await user.click(await screen.findByText("Add cuts booked outside the app"));
     await user.type(screen.getByLabelText("Their mobile number"), "4085550999");
     await user.type(screen.getByLabelText("Cuts"), "20");
     await user.click(screen.getByRole("button", { name: "Add cuts" }));
-    expect(await screen.findByText(/has a booked visit yet/)).toBeInTheDocument();
+    // Someone who never booked through the app: the form asks who they are.
+    expect(await screen.findByText(/haven't booked through the app yet/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add them and their cuts" }));
+    expect(screen.getByText("Add their name: it's how the leaderboard shows them.")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Their name"), "Jamie Rivera");
+    await user.type(screen.getByLabelText("Since (year)"), "2019");
+    await user.click(screen.getByRole("button", { name: "Add them and their cuts" }));
+    expect(
+      await within(await screen.findByRole("list", { name: "Added cuts" })).findByText("Jamie R."),
+    ).toBeInTheDocument();
+    const added_new = fetchMock.mock.calls.filter(([, i]) => i?.method === "PUT").at(-1)!;
+    expect(JSON.parse(String(added_new[1]?.body))).toEqual({
+      phone: "4085550999",
+      cuts: 20,
+      note: "",
+      name: "Jamie Rivera",
+      since_year: 2019,
+    });
+    expect(screen.queryByLabelText("Their name")).toBeNull(); // done: the form is back to plain
 
+    await user.type(screen.getByLabelText("Cuts"), "20");
     await user.clear(screen.getByLabelText("Their mobile number"));
     await user.type(screen.getByLabelText("Their mobile number"), "4085550188");
     await user.type(screen.getByLabelText("Note (optional)"), "Books by text");
@@ -257,6 +298,7 @@ describe("AdminApp", () => {
   it("picks up a recount that's already running after a reload, and doesn't start another", async () => {
     vi.setSystemTime(new Date("2026-11-19T17:00:20Z"));
     const fetchMock = mockApi({
+      ...NO_INSTAGRAM,
       "/admin/session": session,
       "/admin/schedule": () => ({ body: { days: [{ date: "2026-11-19", bookings: [] }] } }),
       "/admin/clients/duplicates": () => ({ body: { clients: [] } }),
@@ -270,7 +312,7 @@ describe("AdminApp", () => {
       }),
     });
     render(<AdminApp />);
-    await signIn();
+    await openManage(await signIn());
     const card = await screen.findByRole("region", { name: "Leaderboard counts" });
     expect(await within(card).findByText(/Recounting from Square… 20s/)).toBeInTheDocument();
     expect(within(card).queryByRole("button", { name: "Recount from Square" })).toBeNull();
@@ -279,14 +321,62 @@ describe("AdminApp", () => {
 
   it("shows nothing about profiles when every client has one", async () => {
     mockApi({
+      ...NO_INSTAGRAM,
       "/admin/session": session,
       "/admin/schedule": () => ({ body: { days: [{ date: "2026-11-19", bookings: [SAM] }] } }),
       "/admin/clients/duplicates": () => ({ body: { clients: [] } }),
+      "/admin/leaderboard": () => ({ body: { until: "2026-10-01", built_at: null, clients: 2 } }),
     });
     render(<AdminApp />);
-    await signIn();
+    const user = await signIn();
     await screen.findByText("Sam");
+    await openManage(user);
+    expect(await screen.findByText(/Not connected/)).toBeInTheDocument();
     expect(screen.queryByText(/Square profile/)).toBeNull();
+  });
+
+  it("keeps the schedule on its own tab, the client tools under Manage, and the assistant last", async () => {
+    mockApi({
+      ...NO_INSTAGRAM,
+      "/admin/session": session,
+      "/admin/schedule": () => ({ body: { days: [{ date: "2026-11-19", bookings: [] }] } }),
+      "/admin/clients/duplicates": () => ({ body: { clients: [] } }),
+      "/admin/leaderboard": () => ({ body: { until: "2026-10-01", built_at: null, clients: 2 } }),
+    });
+    render(<AdminApp />);
+    const user = await signIn();
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Schedule", "Styles", "Manage", "Assistant"]);
+    expect(screen.queryByText("Add cuts booked outside the app")).toBeNull();
+    await openManage(user);
+    expect(screen.getByText("Clients and connections")).toBeInTheDocument();
+    expect(screen.getByText("Add cuts booked outside the app")).toBeInTheDocument();
+  });
+
+  it("shows whether the Instagram connection still works, and offers to connect again when it doesn't", async () => {
+    let working = true;
+    mockApi({
+      "/admin/session": session,
+      "/admin/schedule": () => ({ body: { days: [{ date: "2026-11-19", bookings: [] }] } }),
+      "/admin/clients/duplicates": () => ({ body: { clients: [] } }),
+      "/admin/leaderboard": () => ({ body: { until: "2026-10-01", built_at: null, clients: 2 } }),
+      "/admin/instagram": () => ({ body: { ready: true, connected: true, username: "the.shop" } }),
+      "/admin/instagram/check": () => ({
+        body: working
+          ? { connected: true, working: true, problem: null }
+          : { connected: true, working: false, problem: "Error validating access token." },
+      }),
+    });
+    render(<AdminApp />);
+    const user = await signIn();
+    await openManage(user);
+    const card = screen.getByRole("region", { name: "Instagram" });
+    expect(await within(card).findByText("Connected as @the.shop, and working.")).toBeInTheDocument();
+
+    working = false;
+    await user.click(within(card).getByRole("button", { name: "Check again" }));
+    expect(await within(card).findByText(/turned the connection down/)).toBeInTheDocument();
+    expect(within(card).getByText("Error validating access token.")).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Connect again" })).toBeInTheDocument();
   });
 
   it("moves between days", async () => {

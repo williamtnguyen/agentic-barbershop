@@ -31,6 +31,7 @@ from agent_service.instagram import (
     NoAccountShared,
     Post,
     bring_over,
+    check_connection,
     connect_url,
     connection,
     disconnect,
@@ -42,7 +43,9 @@ from agent_service.leaderboard import (
     MAX_ADDED,
     NOTE_LENGTH,
     added_by_hand,
+    capitalized,
     client_stats,
+    display_name,
     hidden_phones,
     note_hidden,
     saved_summary,
@@ -498,6 +501,10 @@ class AddCuts(BaseModel):
     phone: str = Field(min_length=7, max_length=20)
     cuts: int = Field(ge=0, le=MAX_ADDED)  # replaces what was added before; 0 takes them off
     note: str = Field(default="", max_length=NOTE_LENGTH)
+    # Only for someone who has never booked through the app: their name (they get a Square
+    # profile with it) and, if known, the year they started coming.
+    name: str | None = Field(default=None, max_length=60)
+    since_year: int | None = Field(default=None, ge=2000, le=2100)
 
 
 def _added_cuts(backend, store, now) -> AddedCuts:
@@ -540,12 +547,34 @@ def add_cuts(body: AddCuts, backend: Backend, store: LeaderboardStore, now: Now)
             status.HTTP_422_UNPROCESSABLE_CONTENT, "That isn't a phone number."
         ) from error
     try:
-        if body.cuts and phone not in client_stats(backend, store, now):
+        known = phone in client_stats(backend, store, now)
+        already = phone in added_by_hand(store)  # added before as someone new
+        name = (body.name or "").strip()
+        if body.cuts and not known and not already and not name:
             raise HTTPException(
                 status.HTTP_404_NOT_FOUND,
-                "No client with that number has a booked visit yet. Add cuts after their first.",
+                "They haven't booked through the app. Add their name to add them as a new client.",
             )
-        set_added(store, phone, body.cuts, body.note, now())
+        shown, since = None, None
+        if body.cuts and not known and name:
+            if body.since_year and body.since_year > now().year:
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT, "The year they started can't be ahead."
+                )
+            # Square keeps the client: their profile, or a new one with this name.
+            profile = backend.find_customer_by_phone(phone)
+            if profile is None:
+                first, _, rest = name.partition(" ")
+                profile = backend.create_customer(phone, first, rest.strip() or None)
+            given, _, family = name.partition(" ")
+            typed = (
+                f"{capitalized(given)} {family.strip()[0].upper()}."
+                if family.strip()
+                else capitalized(given)
+            )
+            shown = display_name(profile) if (profile.given_name or "").strip() else typed
+            since = date(body.since_year, 1, 1) if body.since_year else None
+        set_added(store, phone, body.cuts, body.note, now(), name=shown, since=since)
         return _added_cuts(backend, store, now)
     except SquareError as error:
         logger.exception("adding cuts failed")
@@ -631,6 +660,12 @@ class InstagramStatus(BaseModel):
     ready: bool  # the Meta app is set up (docs/INSTAGRAM.md), so connecting can work
     connected: bool
     username: str | None  # the connected Instagram account
+
+
+class InstagramCheck(BaseModel):
+    connected: bool
+    working: bool  # Instagram still accepts the saved connection
+    problem: str | None  # what Instagram said, when it doesn't
 
 
 class InstagramConnect(BaseModel):
@@ -838,6 +873,19 @@ def _status(request: Request) -> InstagramStatus:
 @router.get("/instagram", dependencies=[Admin])
 def instagram_status(request: Request) -> InstagramStatus:
     return _status(request)
+
+
+@router.get("/instagram/check", dependencies=[Admin])
+def instagram_check(request: Request) -> InstagramCheck:
+    """Ask Instagram whether the saved connection still works, so the owner knows when to
+    connect again (a password change or removed access ends it)."""
+    linked = connection(request.app.state.get_instagram_tokens())
+    if linked is None:
+        return InstagramCheck(connected=False, working=False, problem=None)
+    problem = check_connection(linked, request.app.state.instagram_http)
+    if problem:
+        logger.warning("the Instagram connection doesn't work: %s", problem)
+    return InstagramCheck(connected=True, working=problem is None, problem=problem)
 
 
 @router.post("/instagram/connect", dependencies=[Admin])

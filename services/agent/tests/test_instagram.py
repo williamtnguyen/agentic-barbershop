@@ -53,6 +53,8 @@ class FakeInstagram:
             },
         }
 
+    revoked = False
+
     def get_json(self, url, params):
         self.calls.append((url, params))
         if url == f"{GRAPH}/oauth/access_token":
@@ -77,6 +79,12 @@ class FakeInstagram:
                 return {"data": []}
             return {"data": page, "paging": {"cursors": {"after": "C2"}, "next": "https://..."}}
         post_id = url.removeprefix(f"{GRAPH}/")
+        if post_id == "17841400000000000":
+            if self.revoked:
+                raise InstagramError(
+                    "Error validating access token: The user has not authorized application."
+                )
+            return {"id": post_id, "username": "the.shop"}
         if post_id in self.items:
             return self.items[post_id]
         raise InstagramError("Unsupported get request.")
@@ -163,6 +171,29 @@ def test_the_owner_connects_once_from_the_admin_page(store, ig):
 
     assert owner.delete("/admin/instagram").json()["connected"] is False
     assert owner.get("/admin/instagram/posts").json()["connected"] is False
+
+
+def test_the_admin_page_checks_the_connection_still_works(store, ig):
+    owner = owner_client(store, ig, connected=False)
+    assert owner.get("/admin/instagram/check").json() == {
+        "connected": False,
+        "working": False,
+        "problem": None,
+    }
+    connect(owner)
+    assert owner.get("/admin/instagram/check").json() == {
+        "connected": True,
+        "working": True,
+        "problem": None,
+    }
+    asked = ig.calls[-1]
+    assert asked[0].endswith("/17841400000000000") and asked[1]["access_token"] == "SUAT"
+
+    ig.revoked = True  # say, the owner removed the app's access in Meta
+    check = owner.get("/admin/instagram/check").json()
+    assert (check["connected"], check["working"]) == (True, False)
+    assert "not authorized" in check["problem"]
+    assert "SUAT" not in owner.get("/admin/instagram/check").text
 
 
 def test_only_a_sign_in_the_owner_started_can_connect(store, ig):

@@ -67,7 +67,8 @@ and videos. Tap one to copy it onto the style.
 - A dimmed post is one Instagram doesn't share the file of, most often a reel with
   licensed music. Save the video to your phone and upload it from the camera roll instead.
 - Videos play muted on a loop on the consult's picks, with the reel's cover as the still.
-- **Disconnect** (under From Instagram) forgets the connection; posts already added stay.
+- **Disconnect** (under From Instagram, or on the admin page's Manage tab) forgets the connection; posts already added stay.
+- **Is it still working?** The admin page's **Manage** tab asks Instagram each time it opens (and on **Check**): "Connected as @…, and working", or, if Instagram turned the connection down (access removed in Meta, a password change), what it said and a **Connect again** button.
 
 ## When it doesn't connect
 

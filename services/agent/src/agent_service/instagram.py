@@ -182,6 +182,18 @@ def connection(store: TokenStore) -> Connection | None:
     return Connection(token, account_id, str(saved.get("username") or ""))
 
 
+def check_connection(linked: Connection, http: Http) -> str | None:
+    """Whether the saved connection still works, by asking Instagram for the account's name:
+    None if it does, else what Instagram said (a revoked or expired token, say)."""
+    try:
+        http.get_json(
+            f"{GRAPH}/{linked.account_id}", {"fields": "username", "access_token": linked.token}
+        )
+    except InstagramError as error:
+        return str(error) or "Instagram turned the connection down."
+    return None
+
+
 def _state_signature(key: bytes, body: str) -> str:
     return hmac.new(key, f"instagram-connect|{body}".encode(), hashlib.sha256).hexdigest()
 
