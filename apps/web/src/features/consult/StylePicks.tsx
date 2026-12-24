@@ -1,4 +1,4 @@
-import { CalendarDays, Camera, Clock, Scissors, Sprout } from "lucide-react";
+import { CalendarDays, Camera, Clock, Play, Scissors, Sprout } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Loading } from "@/components/loading";
@@ -16,6 +16,8 @@ import {
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
+import { atTheShop, type Media, MediaViewer } from "./MediaViewer";
+
 /** What the Book tab needs from a pick: a name to show and the note for the barber. */
 export interface StylePick {
   style: string;
@@ -24,21 +26,23 @@ export interface StylePick {
 
 const NOTE_LIMIT = 500; // the booking note's limit
 
-/** What the client built on a base: sides, neckline, top length and beard. */
+/** What the client built on a base: sides, the back (neckline), top length and beard. */
 export interface Build {
   sides: string; // a side option's id
-  neckline: Neckline;
+  neckline: Neckline; // one of backFor(the sides).options
+
   top: Top;
   beard: string | null; // a beard option's id; null when there are none
 }
 
-type Neckline = "natural" | "tapered" | "blocked";
+type Neckline = "natural" | "tapered" | "blocked" | "faded";
 type Top = "shorter" | "as_pictured" | "longer";
 
 const NECKLINES: Record<Neckline, { name: string; note: string }> = {
   natural: { name: "Natural", note: "left natural, just cleaned up" },
   tapered: { name: "Tapered", note: "tapered short into the nape" },
   blocked: { name: "Blocked", note: "squared off straight across" },
+  faded: { name: "Faded", note: "faded with the sides, all the way round" },
 };
 const TOPS: Record<Top, { name: string; note: string | null }> = {
   shorter: { name: "Shorter", note: "a little shorter than the spec" },
@@ -79,9 +83,69 @@ function sidesOf(rec: StyleRecommendation): SideOption[] {
   ];
 }
 
-/** A neckline to go with the sides: natural with scissor-cut sides, tapered otherwise. */
+/**
+ * What the back can be with these sides, the first being what we'd suggest. A fade runs all
+ * the way round, so its back is faded too: no choice. A burst fade curves around the ear and
+ * leaves the back longer: no choice either. A taper can take the back with it, stop at the
+ * sides (the back grown out) or square the back off. An undercut's back is cut short, so it
+ * can't be grown out. With `fixed`, the back follows from the sides and isn't asked.
+ */
+export function backFor(side: Pick<SideOption, "kind" | "level">): { options: Neckline[]; fixed?: string } {
+  switch (side.kind) {
+    case "fade":
+      return side.level === "burst"
+        ? { options: ["natural"], fixed: "Left longer: a burst fade curves around the ear." }
+        : { options: ["faded"], fixed: "Faded all the way round, with the sides." };
+    case "taper":
+      return { options: ["tapered", "natural", "blocked"] };
+    case "undercut":
+      return { options: ["tapered", "blocked"] };
+    case "scissor":
+      return { options: ["natural", "tapered", "blocked"] };
+    default:
+      return { options: ["tapered", "natural", "blocked"] };
+  }
+}
+
+/** The back we'd suggest with these sides. */
 function necklineFor(side: SideOption): Neckline {
-  return side.kind === "scissor" ? "natural" : "tapered";
+  return backFor(side).options[0];
+}
+
+/** The back the client picked, if these sides allow it; else the one we'd suggest. */
+function backWith(side: SideOption, neckline: Neckline): Neckline {
+  return backFor(side).options.includes(neckline) ? neckline : necklineFor(side);
+}
+
+/** A back's name with these sides: a taper's natural back is the back grown out. */
+function backName(side: SideOption, neckline: Neckline) {
+  return neckline === "natural" && side.kind === "taper" ? "Grown out" : NECKLINES[neckline].name;
+}
+
+/** The back for the booking note. */
+function backNote(side: SideOption, neckline: Neckline) {
+  if (neckline === "natural" && side.kind === "taper")
+    return "taper on the sides only; back left grown out, cleaned up";
+  if (neckline === "natural" && side.kind === "fade") return "left longer (burst fade around the ear)";
+  return NECKLINES[neckline].note;
+}
+
+/** What to say about the back, in the client's words to the barber; a fade's goes without saying. */
+function backAsk(side: SideOption, neckline: Neckline) {
+  if (backFor(side).fixed) return null;
+  if (neckline === "natural") {
+    return side.kind === "taper" ? "Taper the sides only, leave the back grown out." : "Leave the neckline natural.";
+  }
+  if (neckline === "tapered") return side.kind === "taper" ? "Take the taper round the back." : "Taper the neckline.";
+  return "Block the neckline.";
+}
+
+/** The back in the build's one-line summary; a fade's goes without saying. */
+function backSummary(side: SideOption, neckline: Neckline) {
+  if (backFor(side).fixed) return null;
+  return neckline === "natural" && side.kind === "taper"
+    ? "back grown out"
+    : `${NECKLINES[neckline].name.toLowerCase()} back`;
 }
 
 /** The build we'd suggest: everything recommended. */
@@ -115,7 +179,7 @@ export function bookingNote(rec: StyleRecommendation, build: Build = suggested(r
     `Consult pick: ${styleName(rec, build)}`,
     `Top: ${rec.barber_notes.top}${top ? ` (${top})` : ""}`,
     `Sides: ${side.barber_notes}`,
-    `Neckline: ${NECKLINES[build.neckline].note}`,
+    `Back: ${backNote(side, backWith(side, build.neckline))}`,
   ];
   if (beard) lines.push(`Beard: ${beard.barber_notes}`);
   return lines.join("\n").slice(0, NOTE_LIMIT);
@@ -205,11 +269,9 @@ function growth(months: number | null) {
   return `Grow it out about ${months} ${months === 1 ? "month" : "months"} first`;
 }
 
-type Media = NonNullable<StyleRecommendation["media"]>[number];
-
 /** One photo or video of a cut. Videos play muted on a loop, like a reel. */
 function Shot({ cut, item, n, className }: { cut: string; item: Media; n?: number; className?: string }) {
-  const label = `${cut} cut at the shop`;
+  const label = atTheShop(cut);
   return item.kind === "video" ? (
     <video
       src={item.url}
@@ -237,19 +299,45 @@ function mediaOf(rec: StyleRecommendation): Media[] {
   return (rec.photos ?? []).map((url) => ({ kind: "photo" as const, url, poster: null }));
 }
 
-/** The shop's other photos and videos of a cut (the card shows the first), in a row. */
-function MoreMedia({ cut, media }: { cut: string; media: Media[] }) {
+/** The shop's photos and videos of a cut, in a row; tap one to see them up close. */
+function MediaRow({ cut, media }: { cut: string; media: Media[] }) {
+  const [open, setOpen] = useState<number | null>(null);
   return (
-    <ul
-      aria-label={`More of ${cut}`}
-      className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-    >
-      {media.map((m, i) => (
-        <li key={m.url} className="w-20 shrink-0">
-          <Shot cut={cut} item={m} n={i + 2} className="aspect-[4/5] w-full rounded-xl bg-muted" />
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul
+        aria-label={`Photos of ${cut}`}
+        className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {media.map((m, i) => (
+          <li key={m.url} className="w-24 shrink-0">
+            <button
+              type="button"
+              onClick={() => setOpen(i)}
+              aria-label={`See ${m.kind} ${i + 1} of ${media.length} up close`}
+              className="relative block w-full overflow-hidden rounded-xl bg-muted"
+            >
+              {m.kind === "video" && !m.poster ? (
+                <Shot cut={cut} item={m} n={i + 1} className="aspect-[4/5] w-full" />
+              ) : (
+                <img
+                  src={m.kind === "video" ? m.poster! : m.url}
+                  alt=""
+                  loading="lazy"
+                  className="aspect-[4/5] w-full object-cover"
+                />
+              )}
+              {m.kind === "video" && (
+                <Play
+                  aria-hidden
+                  className="absolute top-1.5 left-1.5 size-5 rounded-full bg-black/55 p-1 text-white"
+                />
+              )}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {open !== null && <MediaViewer cut={cut} media={media} start={open} onClose={() => setOpen(null)} />}
+    </>
   );
 }
 
@@ -307,60 +395,73 @@ function initials(name: string) {
     .join("");
 }
 
-/** A card's picture: the first photo, or the first video playing while its card is picked
- * (its still otherwise). With none yet, a tile in the page's colour with the cut's initials. */
-function CardPicture({ rec, playing }: { rec: StyleRecommendation; playing: boolean }) {
+/** What a tile shows: the first photo, or the first video while its tile is picked (its
+ * still otherwise). Null when the cut has no photo or video yet. */
+function tileMedia(rec: StyleRecommendation, picked: boolean): Media | null {
   const first = mediaOf(rec)[0];
-  const frame = "aspect-[4/5] h-full w-full";
-  if (first?.kind === "video" && playing) return <Shot cut={rec.cut} item={first} className={frame} />;
-  const still = first?.kind === "video" ? first.poster : first?.url;
-  if (still) return <Shot cut={rec.cut} item={{ kind: "photo", url: still, poster: null }} className={frame} />;
-  return (
-    <span
-      className={cn(
-        frame,
-        "relative flex flex-col justify-between bg-[color-mix(in_oklab,var(--chart)_14%,transparent)] p-3",
-      )}
-    >
-      <span aria-hidden className="text-5xl leading-none font-light tracking-tight text-[var(--chart)]">
-        {initials(rec.cut)}
-      </span>
-      <span className="text-[11px] text-muted-foreground">No photo yet</span>
-    </span>
-  );
+  if (!first) return null;
+  if (first.kind === "video" && !picked && first.poster) return { kind: "photo", url: first.poster, poster: null };
+  return first;
 }
 
-/** Step 1: a base to build on, as cards in a row (words left, picture right); swipe for more. */
+/** Step 1: a base to build on, as picture tiles in a row (two and a half show); swipe for more. */
 function BaseCards({ picks, at, onPick }: { picks: StyleRecommendation[]; at: number; onPick: (i: number) => void }) {
   return (
     <ul
       aria-label="Styles for you"
-      className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
-      {picks.map((rec, i) => (
-        <li key={rec.cut_id} className="w-[86%] max-w-sm shrink-0 snap-start">
-          <button
-            type="button"
-            aria-pressed={i === at}
-            onClick={() => onPick(i)}
-            className={cn(
-              "grid w-full grid-cols-2 overflow-hidden rounded-2xl border bg-card text-left transition-shadow",
-              i === at && "border-foreground ring-1 ring-foreground",
-            )}
-          >
-            <span className="flex min-w-0 flex-col p-3">
-              {i === 0 && <span className="mb-1.5 text-[11px] font-medium text-[var(--chart)]">Top pick</span>}
-              <span className="text-lg leading-tight font-semibold tracking-tight">{rec.cut}</span>
-              {rec.reasons[0] && (
-                <span className="mt-1 line-clamp-4 text-xs leading-snug text-muted-foreground">
-                  {sentence(rec.reasons[0].text)}
+      {picks.map((rec, i) => {
+        const shown = tileMedia(rec, i === at);
+        const hasPicture = shown !== null;
+        return (
+          <li key={rec.cut_id} className="w-[calc((100%-1rem)/2.5)] max-w-44 shrink-0 snap-start">
+            <button
+              type="button"
+              aria-pressed={i === at}
+              onClick={() => onPick(i)}
+              className={cn(
+                "relative block aspect-[4/5] w-full overflow-hidden rounded-2xl text-left ring-offset-2 ring-offset-background transition-shadow",
+                i === at && "ring-2 ring-foreground",
+                hasPicture ? "bg-muted" : "bg-[color-mix(in_oklab,var(--chart)_16%,var(--card))]",
+              )}
+            >
+              {hasPicture ? (
+                <>
+                  <Shot cut={rec.cut} item={shown} className="absolute inset-0 h-full w-full" />
+                  <span
+                    aria-hidden
+                    className="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black/80 via-black/35 to-transparent"
+                  />
+                </>
+              ) : (
+                <span
+                  aria-hidden
+                  className="absolute top-8 left-2.5 text-4xl leading-none font-light tracking-tight text-[var(--chart)]"
+                >
+                  {initials(rec.cut)}
                 </span>
               )}
-            </span>
-            <CardPicture rec={rec} playing={i === at} />
-          </button>
-        </li>
-      ))}
+              {i === 0 && (
+                <span className="absolute top-2 left-2 rounded-full bg-background/90 px-2 py-0.5 text-[10px] font-medium text-foreground">
+                  Top pick
+                </span>
+              )}
+              <span className="absolute inset-x-2.5 bottom-2.5">
+                <span
+                  className={cn(
+                    "block text-[15px] leading-tight font-semibold tracking-tight",
+                    hasPicture ? "text-white" : "text-foreground",
+                  )}
+                >
+                  {rec.cut}
+                </span>
+                {!hasPicture && <span className="mt-0.5 block text-[10.5px] text-muted-foreground">No photo yet</span>}
+              </span>
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -375,7 +476,14 @@ function Builder({ rec, onBook }: { rec: StyleRecommendation; onBook: (pick: Sty
   const bestSide = options.find((o) => o.recommended);
   const kinds = [...new Set(options.map((o) => o.kind))];
   const levels = options.filter((o) => o.kind === side.kind && o.level);
-  const more = mediaOf(rec).slice(1);
+  const back = backFor(side);
+  const neckline = backWith(side, build.neckline);
+  const media = mediaOf(rec);
+
+  /** New sides keep the client's back if it still goes with them (see backFor). */
+  function pickSides(next: SideOption) {
+    set({ sides: next.id, neckline: backWith(next, build.neckline) });
+  }
 
   function pickKind(kind: SideOption["kind"]) {
     if (kind === side.kind) return;
@@ -383,17 +491,16 @@ function Builder({ rec, onBook }: { rec: StyleRecommendation; onBook: (pick: Sty
       options.find((o) => o.kind === kind && o.recommended) ??
       options.find((o) => o.kind === kind && o.level === "mid") ??
       options.find((o) => o.kind === kind)!;
-    set({ sides: next.id, neckline: necklineFor(next) });
+    pickSides(next);
   }
 
   return (
     <section aria-label={`Build your ${rec.cut}`} className="rise-in space-y-3.5 rounded-[20px] border bg-card p-4">
       <div>
         <h3 className="text-xl leading-tight font-semibold tracking-tight">{rec.cut}</h3>
-        <p className="mt-0.5 text-sm text-muted-foreground">
-          {[side.name, `${NECKLINES[build.neckline].name.toLowerCase()} neckline`, beard?.name]
-            .filter(Boolean)
-            .join(", ")}
+        {rec.reasons[0] && <p className="mt-0.5 text-sm text-muted-foreground">{sentence(rec.reasons[0].text)}</p>}
+        <p className="mt-1.5 text-sm font-medium">
+          {[side.name, backSummary(side, neckline), beard?.name].filter(Boolean).join(", ")}
         </p>
         <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm">
           <span className="flex items-center gap-1.5">
@@ -408,7 +515,7 @@ function Builder({ rec, onBook }: { rec: StyleRecommendation; onBook: (pick: Sty
           ) : null}
         </p>
       </div>
-      {more.length > 0 && <MoreMedia cut={rec.cut} media={more} />}
+      {media.length > 0 && <MediaRow cut={rec.cut} media={media} />}
 
       {kinds.length > 1 && (
         <Chips
@@ -425,7 +532,7 @@ function Builder({ rec, onBook }: { rec: StyleRecommendation; onBook: (pick: Sty
           options={levels.map((o) => [o.id, LEVELS[o.level!]])}
           value={side.id}
           best={bestSide?.id}
-          onChange={(id) => set({ sides: id })}
+          onChange={(id) => pickSides(options.find((o) => o.id === id)!)}
         />
       )}
       {bestSide?.why && (
@@ -434,13 +541,20 @@ function Builder({ rec, onBook }: { rec: StyleRecommendation; onBook: (pick: Sty
           {bestSide.name}: {withoutIds(bestSide.why)}
         </p>
       )}
-      <Chips
-        label="Neckline"
-        options={(Object.keys(NECKLINES) as Neckline[]).map((n) => [n, NECKLINES[n].name])}
-        value={build.neckline}
-        best={necklineFor(side)}
-        onChange={(neckline) => set({ neckline })}
-      />
+      {back.fixed ? (
+        <div className="space-y-0.5">
+          <p className="text-xs text-muted-foreground">Back</p>
+          <p className="text-sm">{back.fixed}</p>
+        </div>
+      ) : (
+        <Chips
+          label="Back"
+          options={back.options.map((n) => [n, backName(side, n)])}
+          value={neckline}
+          best={necklineFor(side)}
+          onChange={(n) => set({ neckline: n })}
+        />
+      )}
       <Chips
         label="Top"
         options={(Object.keys(TOPS) as Top[]).map((t) => [t, TOPS[t].name])}
@@ -466,7 +580,15 @@ function Builder({ rec, onBook }: { rec: StyleRecommendation; onBook: (pick: Sty
           What to tell the barber
         </summary>
         <p className="mt-2 leading-relaxed">
-          “{rec.cut_ask_for ? [rec.cut_ask_for, side.ask_for, beard?.ask_for].filter(Boolean).join(" ") : rec.ask_for}”
+          “
+          {[
+            rec.cut_ask_for ? [rec.cut_ask_for, side.ask_for].filter(Boolean).join(" ") : rec.ask_for,
+            backAsk(side, neckline),
+            rec.cut_ask_for ? beard?.ask_for : null,
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          ”
         </p>
       </details>
       <Button

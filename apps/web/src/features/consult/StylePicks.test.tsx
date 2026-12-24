@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FaceProfile, FaceProfileRequest } from "@/lib/api";
 
 import { FRENCH_CROP, HAIR_READ, POMPADOUR, STYLES } from "./styleFixtures";
-import { bookingNote, StylePicks } from "./StylePicks";
+import { backFor, bookingNote, StylePicks } from "./StylePicks";
 
 const FACE: FaceProfileRequest = {
   length_to_cheek_width: 1.3,
@@ -51,15 +51,16 @@ describe("StylePicks", () => {
     const cards = screen.getByRole("list", { name: "Styles for you" });
     expect(within(cards).getByRole("button", { name: /French crop/ })).toHaveAttribute("aria-pressed", "true");
     // Plain reasons for the client: no principle IDs.
-    expect(within(cards).getByText("Bringing hair forward softens a higher or receding hairline")).toBeInTheDocument();
+    expect(within(build).getByText("Bringing hair forward softens a higher or receding hairline")).toBeInTheDocument();
 
     expect(choice("Sides")).toBe("Fade");
     expect(choice("Fade starts")).toBe("Low");
     expect(within(build).getByText(/Low fade: close sides keep a shorter face/)).toBeInTheDocument();
-    expect(choice("Neckline")).toBe("Tapered");
+    expect(screen.queryByRole("radiogroup", { name: "Back" })).toBeNull(); // a fade goes all the way round
+    expect(within(build).getByText("Faded all the way round, with the sides.")).toBeInTheDocument();
     expect(choice("Top")).toBe("As pictured");
     expect(screen.queryByRole("radiogroup", { name: "Beard" })).toBeNull(); // none offered
-    expect(within(build).getByText("Low fade, tapered neckline")).toBeInTheDocument();
+    expect(within(build).getByText("Low fade")).toBeInTheDocument();
     expect(within(build).getByText("Every 3 weeks")).toBeInTheDocument();
   });
 
@@ -72,14 +73,17 @@ describe("StylePicks", () => {
     await user.click(within(build).getByRole("radio", { name: "Taper" }));
     expect(choice("Taper starts")).toBe("Mid"); // no taper recommended: mid to start
     expect(within(build).getByText("Every 4 weeks")).toBeInTheDocument();
+    expect(choice("Back")).toBe("Tapered"); // a taper takes the back with it, unless asked
     await user.click(within(build).getByRole("radio", { name: "Low" }));
     await user.click(within(build).getByRole("radio", { name: "Blocked" }));
     await user.click(within(build).getByRole("radio", { name: "Shorter" }));
-    expect(within(build).getByText("Low taper, blocked neckline")).toBeInTheDocument();
+    expect(within(build).getByText("Low taper, blocked back")).toBeInTheDocument();
 
     await user.click(within(build).getByText("What to tell the barber"));
     expect(
-      within(build).getByText("“Short textured top pushed forward to a blunt, straight fringe. Low taper please.”"),
+      within(build).getByText(
+        "“Short textured top pushed forward to a blunt, straight fringe. Low taper please. Block the neckline.”",
+      ),
     ).toBeInTheDocument();
     await user.click(within(build).getByRole("button", { name: "Book this cut" }));
     expect(onBook).toHaveBeenCalledWith({
@@ -88,9 +92,41 @@ describe("StylePicks", () => {
         "Consult pick: French crop + Low taper",
         'Top: 1–2", point-cut, pushed forward to a blunt fringe at mid-forehead. (a little shorter than the spec)',
         "Sides: Low taper spec.",
-        "Neckline: squared off straight across",
+        "Back: squared off straight across",
       ].join("\n"),
     });
+  });
+
+  it("offers only the backs that go with the sides", async () => {
+    const onBook = vi.fn();
+    render(<StylePicks face={FACE} profile={profile()} onBook={onBook} />);
+    const build = await builder("French crop");
+    const user = userEvent.setup();
+    const backs = () =>
+      within(within(build).getByRole("radiogroup", { name: "Back" }))
+        .getAllByRole("radio")
+        .map((r) => r.textContent);
+
+    await user.click(within(build).getByRole("radio", { name: "Taper" }));
+    expect(backs()).toEqual(["Tapered", "Grown out", "Blocked"]);
+    await user.click(within(build).getByRole("radio", { name: "Grown out" }));
+    expect(within(build).getByText("Mid taper, back grown out")).toBeInTheDocument();
+    await user.click(within(build).getByText("What to tell the barber"));
+    expect(within(build).getByText(/Taper the sides only, leave the back grown out\./)).toBeInTheDocument();
+    await user.click(within(build).getByRole("radio", { name: "Low" })); // still a taper: the back stays
+    expect(choice("Back")).toBe("Grown out");
+    await user.click(within(build).getByRole("button", { name: "Book this cut" }));
+    expect(onBook.mock.calls.at(-1)?.[0].note).toContain(
+      "Back: taper on the sides only; back left grown out, cleaned up",
+    );
+
+    await user.click(within(build).getByRole("radio", { name: "Undercut" }));
+    expect(backs()).toEqual(["Tapered", "Blocked"]); // an undercut's back is cut short
+
+    await user.click(within(build).getByRole("radio", { name: /^Fade/ }));
+    expect(screen.queryByRole("radiogroup", { name: "Back" })).toBeNull();
+    await user.click(within(build).getByRole("button", { name: "Book this cut" }));
+    expect(onBook.mock.calls.at(-1)?.[0].note).toContain("Back: faded with the sides, all the way round");
   });
 
   it("builds another base when the client picks it, with its own beard and cautions", async () => {
@@ -101,10 +137,10 @@ describe("StylePicks", () => {
     expect(choice("Beard")).toBe("Full beard");
     expect(within(build).getByText("Heads up: needs thicker hair to hold its shape.")).toBeInTheDocument();
     expect(within(build).getByText("Grow it out about 4 months first")).toBeInTheDocument();
-    expect(within(build).getByText("High fade, tapered neckline, Full beard")).toBeInTheDocument();
+    expect(within(build).getByText("High fade, Full beard")).toBeInTheDocument();
   });
 
-  it("shows the first photo on the card and the rest in the builder, and a tile when there are none", async () => {
+  it("shows the first photo on the tile and all of them in the builder, and a tile when there are none", async () => {
     const photos = ["/style-photos/french_crop/a.jpg", "/style-photos/french_crop/b.jpg"];
     fetchMock.mockImplementation(
       async () => new Response(JSON.stringify([{ ...FRENCH_CROP, photos }, POMPADOUR]), { status: 200 }),
@@ -113,20 +149,49 @@ describe("StylePicks", () => {
     const build = await builder("French crop");
     const cards = screen.getByRole("list", { name: "Styles for you" });
     expect(within(cards).getByAltText("French crop cut at the shop")).toHaveAttribute("src", photos[0]);
-    const more = within(build).getByRole("list", { name: "More of French crop" });
+    const row = within(build).getByRole("list", { name: "Photos of French crop" });
     expect(
-      within(more)
-        .getAllByRole("img")
-        .map((img) => img.getAttribute("src")),
-    ).toEqual([photos[1]]);
+      within(row)
+        .getAllByRole("button")
+        .map((b) => b.querySelector("img")?.getAttribute("src")),
+    ).toEqual(photos);
 
     const pompadour = within(cards).getByRole("button", { name: /Pompadour/ });
     expect(pompadour).toHaveTextContent("No photo yet");
     await userEvent.click(pompadour);
-    expect(within(await builder("Pompadour")).queryByRole("img")).toBeNull();
+    expect(within(await builder("Pompadour")).queryByRole("list", { name: /Photos of/ })).toBeNull();
   });
 
-  it("plays the picked card's video muted on a loop, and shows its still otherwise", async () => {
+  it("opens the photos up close from the builder, and closes back to where it was", async () => {
+    const photos = ["/style-photos/french_crop/a.jpg", "/style-photos/french_crop/b.jpg"];
+    fetchMock.mockImplementation(
+      async () => new Response(JSON.stringify([{ ...FRENCH_CROP, photos }, POMPADOUR]), { status: 200 }),
+    );
+    render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} />);
+    const build = await builder("French crop");
+    const user = userEvent.setup();
+    const second = within(build).getByRole("button", { name: "See photo 2 of 2 up close" });
+    await user.click(second);
+
+    const viewer = screen.getByRole("dialog", { name: "French crop, photos and videos" });
+    expect(
+      within(viewer)
+        .getAllByRole("img")
+        .map((img) => img.getAttribute("src")),
+    ).toEqual(photos);
+    expect(within(viewer).getByRole("button", { name: "Close" })).toHaveFocus();
+    expect(within(viewer).getByText("2 of 2")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(second).toHaveFocus();
+
+    await user.click(second);
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("plays the picked tile's video muted on a loop, and shows its still otherwise", async () => {
     const media = [
       { kind: "video", url: "/style-photos/french_crop/v.mp4", poster: "/style-photos/french_crop/v.jpg" },
       { kind: "photo", url: "/style-photos/french_crop/a.jpg", poster: null },
@@ -143,12 +208,19 @@ describe("StylePicks", () => {
     expect(video).toHaveAttribute("poster", "/style-photos/french_crop/v.jpg");
     expect(video.muted && video.loop && video.autoplay).toBe(true);
     expect(video).toHaveAttribute("playsinline");
-    expect(within(build).getByAltText("French crop cut at the shop, photo 2")).toHaveAttribute(
-      "src",
-      "/style-photos/french_crop/a.jpg",
-    );
 
-    await userEvent.click(within(cards).getByRole("button", { name: /Pompadour/ }));
+    // In the builder's row, the video shows its still; up close, it plays with a sound button.
+    const user = userEvent.setup();
+    await user.click(within(build).getByRole("button", { name: "See video 1 of 2 up close" }));
+    const viewer = screen.getByRole("dialog");
+    expect(within(viewer).getByLabelText("French crop cut at the shop, video 1").tagName).toBe("VIDEO");
+    await user.click(within(viewer).getByRole("button", { name: "Turn sound on" }));
+    expect((within(viewer).getByLabelText("French crop cut at the shop, video 1") as HTMLVideoElement).muted).toBe(
+      false,
+    );
+    await user.keyboard("{Escape}");
+
+    await user.click(within(cards).getByRole("button", { name: /Pompadour/ }));
     await builder("Pompadour");
     expect(within(cards).getByAltText("French crop cut at the shop")).toHaveAttribute(
       "src",
@@ -224,6 +296,23 @@ describe("StylePicks", () => {
   });
 });
 
+describe("backFor", () => {
+  it("asks about the back only when the sides leave it open", () => {
+    expect(backFor({ kind: "fade", level: "mid" })).toEqual({
+      options: ["faded"],
+      fixed: "Faded all the way round, with the sides.",
+    });
+    expect(backFor({ kind: "fade", level: "drop" }).options).toEqual(["faded"]);
+    expect(backFor({ kind: "fade", level: "burst" })).toEqual({
+      options: ["natural"],
+      fixed: "Left longer: a burst fade curves around the ear.",
+    });
+    expect(backFor({ kind: "taper", level: "low" })).toEqual({ options: ["tapered", "natural", "blocked"] });
+    expect(backFor({ kind: "undercut", level: null })).toEqual({ options: ["tapered", "blocked"] });
+    expect(backFor({ kind: "scissor", level: null })).toEqual({ options: ["natural", "tapered", "blocked"] });
+  });
+});
+
 describe("bookingNote", () => {
   it("names the build and gives the barber the spec, within the note limit", () => {
     expect(bookingNote(POMPADOUR)).toBe(
@@ -231,7 +320,7 @@ describe("bookingNote", () => {
         "Consult pick: Pompadour + High fade + Full beard",
         'Top: Front 4–6" graduating to 2" at the crown.',
         "Sides: Skin up to just below the parietal ridge, blended tight through #1–#2 into the top.",
-        "Neckline: tapered short into the nape",
+        "Back: faded with the sides, all the way round",
         'Beard: 1–2" at the chin, sides kept to ½–¾".',
       ].join("\n"),
     );
