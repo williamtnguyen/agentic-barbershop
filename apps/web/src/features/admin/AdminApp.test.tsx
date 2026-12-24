@@ -56,6 +56,7 @@ async function signIn(password = "correct horse battery") {
 describe("AdminApp", () => {
   beforeEach(() => {
     localStorage.clear();
+    localStorage.setItem("admin-schedule-view-2", "day"); // most tests here are about a day
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 10, 19, 9, 0)); // Thu Nov 19, 2026
   });
@@ -340,6 +341,75 @@ describe("AdminApp", () => {
     // A tapped day opens in the day view.
     expect(await screen.findByText("Today, Thursday, Nov 19")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Day" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("opens on a list of the last 30 days, with who's paid, and the next 30", async () => {
+    localStorage.removeItem("admin-schedule-view-2");
+    const PAID = {
+      ...SAM,
+      id: "BK_KAI",
+      reference: "KAI123",
+      start: "2026-11-10T10:00",
+      time: "10:00 AM – 10:55 AM",
+      client: "Kai",
+      payment: { method: "Venmo", amount_cents: 3000, undoable: true },
+    };
+    const LATER = {
+      ...SAM,
+      id: "BK_LEE",
+      reference: "LEE123",
+      start: "2026-11-25T15:00",
+      time: "3:00 PM – 3:55 PM",
+      client: "Lee",
+    };
+    const on: Record<string, unknown[]> = {
+      "2026-11-10": [PAID],
+      "2026-11-19": [JO, SAM],
+      "2026-11-25": [LATER],
+    };
+    const fetchMock = mockApi({
+      "/admin/session": session,
+      "/admin/schedule": (url) => {
+        const start = url.searchParams.get("start")!;
+        const count = Number(url.searchParams.get("days"));
+        const days = Array.from({ length: count }, (_, i) => {
+          const d = new Date(`${start}T12:00:00`);
+          d.setDate(d.getDate() + i);
+          const date = d.toISOString().slice(0, 10);
+          return { date, bookings: on[date] ?? [] };
+        });
+        return { body: { days, payments_tracked: true } };
+      },
+    });
+    render(<AdminApp />);
+    const user = await signIn();
+
+    const ahead = await screen.findByRole("region", { name: "Coming up" });
+    const urls = fetchMock.mock.calls.slice(1).map(([u]) => String(u));
+    expect(urls.some((u) => u.includes("start=2026-10-20&days=30"))).toBe(true);
+    expect(urls.some((u) => u.includes("start=2026-11-19&days=31"))).toBe(true);
+    expect(screen.getByRole("radio", { name: "List" })).toHaveAttribute("aria-checked", "true");
+
+    const stat = (label: string) => screen.getByText(label).nextElementSibling?.textContent;
+    expect(stat("Cuts, last 30 days")).toBe("2");
+    expect(stat("Paid")).toBe("$30.00");
+    expect(stat("Not paid yet")).toBe("1");
+
+    const names = (region: HTMLElement) =>
+      within(region)
+        .getAllByRole("button", { expanded: false })
+        .map((b) => b.textContent);
+    expect(names(ahead)).toEqual([expect.stringContaining("Sam"), expect.stringContaining("Lee")]);
+    const past = screen.getByRole("region", { name: "Last 30 days" });
+    expect(names(past)).toEqual([expect.stringMatching(/Jo.*Not paid/), expect.stringMatching(/Kai.*\$30\.00 Venmo/)]);
+
+    await user.click(within(past).getByRole("button", { name: "Not paid only" }));
+    expect(names(past)).toEqual([expect.stringContaining("Jo")]);
+
+    await user.click(within(past).getByRole("button", { name: /Jo/ }));
+    expect(within(past).getByRole("button", { name: /Mark paid/ })).toBeInTheDocument();
+    await user.click(within(past).getByRole("button", { name: "Open Thu, Nov 19" }));
+    expect(await screen.findByText("Today, Thursday, Nov 19")).toBeInTheDocument();
   });
 
   it("returns to sign-in when the session has ended", async () => {
