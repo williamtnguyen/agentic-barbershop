@@ -44,6 +44,19 @@
   --ring: #6a615a;
   --success: #4ade80;
 }
+/* The page behind a photo opened up close (MediaViewer.tsx) blurs, and sharpens as it closes. */
+#root {
+  transition: filter 0.18s ease;
+}
+.viewer-open #root {
+  filter: blur(14px) saturate(1.15);
+}
+@media (prefers-reduced-motion: reduce) {
+  #root {
+    transition: none;
+  }
+}
+
 /* A tap area at least 44px each way on touch screens, around a control that looks smaller:
    compact chips and buttons stay easy to hit. The control needs no other ::after. */
 @utility tap {

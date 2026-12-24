@@ -2,6 +2,7 @@ import { Volume2, VolumeX, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { config } from "@/config";
 import type { StyleRecommendation } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -14,12 +15,22 @@ export function atTheShop(cut: string) {
 
 /** How far down a swipe has to go to close the viewer, in pixels. */
 const CLOSE_DRAG = 90;
+/** Space between photos, so the next and previous don't show at the edges. */
+const GAP = 32;
+/** How long closing takes, in ms (it zooms back out). */
+export const CLOSE_MS = 160;
+
+/** Whether to skip animations: asked for, or no way to tell (tests). */
+function still() {
+  return !window.matchMedia || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
 
 /**
- * A cut's photos and videos up close: zoomed to about 80% of the screen over the dimmed,
- * blurred page. Swipe sideways between them; swipe down, tap outside, the close button or
- * Escape to go back. Only the one in view plays; videos start muted, with a button for
- * sound. Pinch zooms the page.
+ * A cut's photos and videos up close: zoomed to about 80% of the screen over the blurred
+ * page, which still shows through, under the shop's name, the cut and which photo this is.
+ * Swipe sideways between them; swipe down, tap outside, the close button or Escape to go
+ * back. Opening and closing zoom quickly in and out. Only the one in view plays; videos
+ * start muted, with a button for sound. Pinch zooms the page.
  */
 export function MediaViewer({
   cut,
@@ -37,13 +48,34 @@ export function MediaViewer({
   const [at, setAt] = useState(start);
   const [muted, setMuted] = useState(true);
   const [drag, setDrag] = useState(0);
+  const [closing, setClosing] = useState(false);
+  const closed = useRef(false);
+
+  // Zoom back out, then close.
+  const close = useRef(() => {});
+  close.current = () => {
+    if (closed.current) return;
+    closed.current = true;
+    if (still()) return onClose();
+    setClosing(true);
+    setTimeout(onClose, CLOSE_MS);
+  };
+  const shut = () => close.current();
   const touch = useRef<{ x: number; y: number; down: boolean | null } | null>(null);
 
   // Open on the item that was tapped, without a scroll animation.
   useLayoutEffect(() => {
     const el = strip.current;
-    if (el) el.scrollLeft = start * el.clientWidth;
+    if (el) el.scrollLeft = start * (el.clientWidth + GAP);
   }, [start]);
+
+  // Blur the page behind (index.css): the page itself, so every part of it blurs, and
+  // sharpen it again as the viewer starts closing.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle("viewer-open", !closing);
+    return () => root.classList.remove("viewer-open");
+  }, [closing]);
 
   // Focus the close button while open, and give focus back to what opened the viewer.
   useEffect(() => {
@@ -54,15 +86,16 @@ export function MediaViewer({
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") close.current();
       const el = strip.current;
       if (!el) return;
-      if (event.key === "ArrowRight") el.scrollBy({ left: el.clientWidth, behavior: "smooth" });
-      if (event.key === "ArrowLeft") el.scrollBy({ left: -el.clientWidth, behavior: "smooth" });
+      const stride = el.clientWidth + GAP;
+      if (event.key === "ArrowRight") el.scrollBy({ left: stride, behavior: "smooth" });
+      if (event.key === "ArrowLeft") el.scrollBy({ left: -stride, behavior: "smooth" });
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
 
   // Play the video in view; pause the rest.
   useEffect(() => {
@@ -74,7 +107,7 @@ export function MediaViewer({
 
   function onScroll() {
     const el = strip.current;
-    if (el && el.clientWidth) setAt(Math.round(el.scrollLeft / el.clientWidth));
+    if (el && el.clientWidth) setAt(Math.round(el.scrollLeft / (el.clientWidth + GAP)));
   }
 
   function onTouchStart(event: React.TouchEvent) {
@@ -96,7 +129,7 @@ export function MediaViewer({
     if (start.down) setDrag(Math.max(0, dy));
   }
   function onTouchEnd() {
-    if (touch.current?.down && drag > CLOSE_DRAG) onClose();
+    if (touch.current?.down && drag > CLOSE_DRAG) shut();
     else setDrag(0);
     touch.current = null;
   }
@@ -109,29 +142,46 @@ export function MediaViewer({
       role="dialog"
       aria-modal="true"
       aria-label={`${cut}, photos and videos`}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 text-white backdrop-blur-md motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200"
+      className={cn(
+        "fixed inset-0 z-50 flex items-center justify-center text-foreground",
+        closing
+          ? "animate-out fade-out-0 duration-150 fill-mode-forwards"
+          : "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150",
+      )}
       style={drag ? { opacity: fade } : undefined}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose(); // a tap outside the picture
+        if (event.target === event.currentTarget) shut(); // a tap outside the picture
       }}
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
     >
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-background/30" />
       <div
-        className="w-[80vw] max-w-md motion-safe:animate-in motion-safe:zoom-in-90 motion-safe:duration-200"
+        className={cn(
+          "relative w-[80vw] max-w-md",
+          closing
+            ? "animate-out fade-out-0 zoom-out-90 duration-150 ease-in fill-mode-forwards"
+            : "motion-safe:animate-in motion-safe:zoom-in-90 motion-safe:duration-200 motion-safe:ease-out",
+        )}
         style={drag ? { transform: `translateY(${drag}px) scale(${1 - drag / 1500})` } : undefined}
       >
-        <div className="flex items-center justify-between pb-1">
-          <p className="text-sm font-medium tabular-nums" aria-live="polite">
-            {media.length > 1 ? `${at + 1} of ${media.length}` : cut}
-          </p>
+        <div className="flex items-start justify-between gap-3 pb-3">
+          <div className="min-w-0">
+            <p className="truncate text-xs text-muted-foreground">{config.businessName}</p>
+            <h2 className="truncate text-xl leading-tight font-semibold tracking-tight">{cut}</h2>
+            {media.length > 1 && (
+              <p className="mt-0.5 text-xs text-muted-foreground tabular-nums" aria-live="polite">
+                {at + 1} of {media.length}
+              </p>
+            )}
+          </div>
           <button
             ref={closeButton}
             type="button"
-            onClick={onClose}
+            onClick={shut}
             aria-label="Close"
-            className="-mr-2.5 flex size-11 items-center justify-center rounded-full hover:bg-white/10"
+            className="-mt-1.5 -mr-2.5 flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-foreground/10"
           >
             <X className="size-6" aria-hidden />
           </button>
@@ -140,7 +190,8 @@ export function MediaViewer({
         <div
           ref={strip}
           onScroll={onScroll}
-          className="flex h-[min(72vh,120vw)] snap-x snap-mandatory overflow-x-auto overscroll-contain [scrollbar-width:none] [touch-action:pan-x_pinch-zoom] [&::-webkit-scrollbar]:hidden"
+          style={{ columnGap: GAP }}
+          className="flex h-[min(66vh,120vw)] snap-x snap-mandatory overflow-x-auto overscroll-contain [scrollbar-width:none] [touch-action:pan-x_pinch-zoom] [&::-webkit-scrollbar]:hidden"
         >
           {media.map((m, i) => (
             <div key={m.url} className="flex w-full shrink-0 snap-center items-center justify-center">
@@ -162,6 +213,8 @@ export function MediaViewer({
                   src={m.url}
                   alt={`${atTheShop(cut)}, photo ${i + 1}`}
                   draggable={false}
+                  decoding="async"
+                  loading={Math.abs(i - start) <= 1 ? "eager" : "lazy"}
                   className="max-h-full max-w-full rounded-2xl shadow-2xl select-none"
                 />
               )}
@@ -175,7 +228,10 @@ export function MediaViewer({
               <span
                 key={m.url}
                 aria-hidden
-                className={cn("size-1.5 rounded-full transition-colors", i === at ? "bg-white" : "bg-white/35")}
+                className={cn(
+                  "size-1.5 rounded-full transition-colors",
+                  i === at ? "bg-foreground" : "bg-foreground/30",
+                )}
               />
             ))}
           {current?.kind === "video" && (
@@ -183,7 +239,7 @@ export function MediaViewer({
               type="button"
               onClick={() => setMuted((m) => !m)}
               aria-label={muted ? "Turn sound on" : "Turn sound off"}
-              className="absolute -right-2.5 flex size-11 items-center justify-center rounded-full hover:bg-white/10"
+              className="absolute -right-2.5 flex size-11 items-center justify-center rounded-full hover:bg-foreground/10"
             >
               {muted ? <VolumeX className="size-5" aria-hidden /> : <Volume2 className="size-5" aria-hidden />}
             </button>

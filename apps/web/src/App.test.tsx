@@ -390,7 +390,7 @@ describe("Visits tab", () => {
     render(<App />);
     expect(screen.getByRole("tab", { name: "Visits" })).toHaveAttribute("aria-selected", "true");
 
-    await userEvent.click(screen.getByRole("tab", { name: "Your visits" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Your visits" }));
     await userEvent.click(await screen.findByRole("button", { name: "Book this again" }));
     expect(screen.getByRole("tab", { name: "Book" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("Clipper Cut, like your Nov 12 visit")).toBeInTheDocument();

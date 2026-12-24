@@ -289,6 +289,7 @@ function Shot({ cut, item, n, className }: { cut: string; item: Media; n?: numbe
       src={item.url}
       alt={n ? `${label}, photo ${n}` : label}
       loading="lazy"
+      decoding="async"
       className={cn("object-cover", className)}
     />
   );
