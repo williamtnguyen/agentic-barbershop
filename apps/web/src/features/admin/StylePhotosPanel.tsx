@@ -1,4 +1,4 @@
-import { AtSign, Film, ImagePlus, Play, Plus, X } from "lucide-react";
+import { AtSign, ChevronLeft, ChevronRight, Film, ImagePlus, Play, Plus, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Spinner } from "@/components/spinner";
@@ -18,8 +18,11 @@ import {
   getStylePhotos,
   type InstagramPost,
   type InstagramStatus,
+  type DeletedStyle,
   removeStyle,
   removeStylePhoto,
+  resetStyle,
+  type StyleCatalog,
   type StylePhotos,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -34,9 +37,10 @@ const BLANK = { on: true, name: "", ask_for: "", barber_notes: "", effects: {} }
 
 /**
  * The shop's styles: the catalog the consult picks from. Every style is listed with its
- * first photo or an empty slot; opening one edits it (on or off, its words, how it's matched
- * to faces) and its photos (added only with the client's OK). The owner can add styles of
- * their own, starting from the closest built-in one.
+ * first photo or an empty slot, filtered or searched by name; opening one shows just that
+ * style, to edit its photos (added only with the client's OK) and details (on or off, its
+ * words, how it's matched to faces), or delete it. The owner can add styles of their own,
+ * starting from the closest built-in one, and bring back a built-in one they deleted.
  */
 /** How connecting Instagram went, as the API says on the way back from Meta. */
 export const INSTAGRAM_OUTCOMES = {
@@ -60,9 +64,12 @@ export function StylePhotosPanel({
   instagram?: InstagramOutcome | null;
 }) {
   const [styles, setStyles] = useState<StylePhotos[] | null>(null);
-  const [show, setShow] = useState<Show | null>(null); // null: missing ones first, if any
+  const [deleted, setDeleted] = useState<DeletedStyle[]>([]);
+  const [show, setShow] = useState<Show>("on");
+  const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   function failed(err: unknown) {
@@ -70,8 +77,14 @@ export function StylePhotosPanel({
     setError(messageOf(err));
   }
 
+  function take(catalog: StyleCatalog) {
+    setStyles(catalog.styles);
+    setDeleted(catalog.deleted);
+  }
+
   useEffect(() => {
-    getStylePhotos(token).then(setStyles).catch(failed);
+    getStylePhotos(token).then(take).catch(failed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
   if (!styles) {
@@ -86,15 +99,48 @@ export function StylePhotosPanel({
     );
   }
 
+  const replace = (style: StylePhotos) => setStyles((all) => all!.map((s) => (s.id === style.id ? style : s)));
+  const editing = styles.find((s) => s.id === open);
+
+  if (editing) {
+    return (
+      <StyleScreen
+        token={token}
+        style={editing}
+        onChange={replace}
+        onBack={() => setOpen(null)}
+        onDeleted={(catalog) => {
+          take(catalog);
+          setOpen(null);
+          setNotice(
+            editing.custom
+              ? `Deleted ${editing.name}.`
+              : `Deleted ${editing.name}. You can bring it back under Deleted styles.`,
+          );
+        }}
+        onReset={take}
+        onSignedOut={onSignedOut}
+      />
+    );
+  }
+
   const on = styles.filter((s) => s.on).length;
   const missing = styles.filter((s) => s.on && s.photos.length === 0).length;
-  const showing: Show = show ?? "on";
-  // The open style stays put while it's open, even once it no longer fits the filter (say,
-  // its first photo just went up under "Missing a photo").
-  const shown = styles.filter(
-    (s) => s.id === open || (showing === "on" ? s.on : showing === "off" ? !s.on : s.on && !s.photos.length),
-  );
-  const replace = (style: StylePhotos) => setStyles((all) => all!.map((s) => (s.id === style.id ? style : s)));
+  const words = query.trim().toLowerCase();
+  // A search looks through every style; otherwise the chips filter.
+  const shown = words
+    ? styles.filter((s) => s.name.toLowerCase().includes(words))
+    : styles.filter((s) => (show === "on" ? s.on : show === "off" ? !s.on : s.on && !s.photos.length));
+
+  async function bringBack(style: DeletedStyle) {
+    setError(null);
+    try {
+      take(await resetStyle(token, style.id));
+      setNotice(`${style.name} is back, as it was.`);
+    } catch (err) {
+      failed(err);
+    }
+  }
 
   return (
     <div className="space-y-4 px-4 py-5">
@@ -115,6 +161,11 @@ export function StylePhotosPanel({
           {INSTAGRAM_OUTCOMES[instagram]}
         </p>
       )}
+      {notice && (
+        <p role="status" className="rounded-xl bg-muted px-3 py-2.5 text-sm">
+          {notice}
+        </p>
+      )}
       {adding ? (
         <section aria-label="Add a style" className="space-y-3 rounded-[20px] border p-4">
           <h3 className="font-semibold">Add a style</h3>
@@ -129,6 +180,7 @@ export function StylePhotosPanel({
                 setStyles((all) => [...all!, added]);
                 setAdding(false);
                 setShow("on");
+                setNotice(null);
                 setOpen(added.id);
               } catch (err) {
                 if (err instanceof ApiError && err.status === 401) onSignedOut();
@@ -138,124 +190,195 @@ export function StylePhotosPanel({
           />
         </section>
       ) : (
-        <Button variant="outline" className="w-full pointer-coarse:h-11" onClick={() => setAdding(true)}>
+        <Button variant="outline" className="w-full" onClick={() => setAdding(true)}>
           <Plus />
           Add a style
         </Button>
       )}
-      <div role="radiogroup" aria-label="Show" className="flex flex-wrap gap-1.5">
-        {(
-          [
-            ["on", `On ${on}`],
-            ["off", `Off ${styles.length - on}`],
-            ["missing", `Missing a photo ${missing}`],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="radio"
-            aria-checked={showing === id}
-            onClick={() => setShow(id)}
-            className={cn(
-              "h-9 rounded-full border px-3.5 text-sm pointer-coarse:h-11",
-              showing === id ? "border-foreground bg-foreground text-background" : "text-muted-foreground",
-            )}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <label className="relative block">
+        <span className="sr-only">Find a style</span>
+        <Search
+          aria-hidden
+          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Find a style"
+          className="h-10 w-full rounded-full border bg-background pr-3 pl-9 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
+        />
+      </label>
+      {!words && (
+        <div role="radiogroup" aria-label="Show" className="flex flex-wrap gap-1.5">
+          {(
+            [
+              ["on", `On ${on}`],
+              ["off", `Off ${styles.length - on}`],
+              ["missing", `Missing a photo ${missing}`],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={show === id}
+              onClick={() => setShow(id)}
+              className={cn(
+                "tap h-8 rounded-full border px-3 text-sm",
+                show === id ? "border-foreground bg-foreground text-background" : "text-muted-foreground",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       {shown.length === 0 ? (
         <p className="rounded-2xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-          {showing === "missing"
-            ? "Every style that's on has a photo."
-            : showing === "off"
-              ? "Every style is on."
-              : "No styles are on."}
+          {words
+            ? "No style has that name."
+            : show === "missing"
+              ? "Every style that's on has a photo."
+              : show === "off"
+                ? "Every style is on."
+                : "No styles are on."}
         </p>
       ) : (
         <ul aria-label="Styles" className="divide-y border-t">
           {shown.map((style) => (
-            <li key={style.id} className="py-2.5">
-              <div className="flex items-center gap-3">
+            <li key={style.id}>
+              <button
+                type="button"
+                aria-label={`Edit ${style.name}`}
+                onClick={() => {
+                  setNotice(null);
+                  setOpen(style.id);
+                }}
+                className="flex w-full items-center gap-3 py-2.5 text-left transition-colors hover:bg-muted/50"
+              >
                 <Thumb style={style} />
-                <div className="min-w-0 flex-1">
+                <span className="min-w-0 flex-1">
                   <p className={cn("line-clamp-2 font-medium", !style.on && "text-muted-foreground line-through")}>
                     {style.name}
                   </p>
-                  <p className="text-sm text-muted-foreground">
-                    {[
-                      !style.on && "Off",
-                      style.custom && "Yours",
-                      style.edited && "Edited",
-                      style.photos.length === 0
-                        ? "no photo yet"
-                        : `${style.photos.length} ${style.photos.length === 1 ? "photo" : "photos"}`,
-                    ]
-                      .filter(Boolean)
-                      .join(", ")
-                      .replace(/^./, (c) => c.toUpperCase())}
-                  </p>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="pointer-coarse:h-11"
-                  aria-expanded={open === style.id}
-                  aria-label={open === style.id ? `Close ${style.name}` : `Edit ${style.name}`}
-                  onClick={() => setOpen(open === style.id ? null : style.id)}
-                >
-                  {open === style.id ? "Close" : "Edit"}
-                </Button>
-              </div>
-              {open === style.id && (
-                <StyleDetails
-                  key={style.id}
-                  token={token}
-                  style={style}
-                  onChange={replace}
-                  onRemoved={(all) => {
-                    setStyles(all);
-                    setOpen(null);
-                  }}
-                  onSignedOut={onSignedOut}
-                />
-              )}
-              {open === style.id && (
-                <StyleEditor
-                  key={style.id}
-                  token={token}
-                  style={style}
-                  onChange={replace}
-                  onDone={() => setOpen(null)}
-                  onSignedOut={onSignedOut}
-                />
-              )}
+                  <span className="block text-sm text-muted-foreground">{summary(style)}</span>
+                </span>
+                <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              </button>
             </li>
           ))}
         </ul>
+      )}
+      {deleted.length > 0 && (
+        <details className="group rounded-2xl border px-4 py-1">
+          <summary className="flex h-11 cursor-pointer list-none items-center justify-between text-sm font-medium">
+            Deleted styles {deleted.length}
+            <ChevronRight
+              aria-hidden
+              className="size-4 text-muted-foreground transition-transform group-open:rotate-90"
+            />
+          </summary>
+          <ul aria-label="Deleted styles" className="divide-y border-t">
+            {deleted.map((style) => (
+              <li key={style.id} className="flex items-center justify-between gap-3 py-2">
+                <span className="text-sm">{style.name}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => bringBack(style)}
+                  aria-label={`Bring back ${style.name}`}
+                >
+                  Bring back
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {error && <p className="text-sm text-destructive">{error}</p>}
     </div>
   );
 }
 
-/** A style's words, on/off and face-matching numbers; reset (built-in) or delete (yours). */
-function StyleDetails({
+/** A style's line in the list: off, yours, edited, and how many photos. */
+function summary(style: StylePhotos) {
+  return [
+    !style.on && "Off",
+    style.custom && "Yours",
+    style.edited && "Edited",
+    style.photos.length === 0
+      ? "no photo yet"
+      : `${style.photos.length} ${style.photos.length === 1 ? "photo" : "photos"}`,
+  ]
+    .filter(Boolean)
+    .join(", ")
+    .replace(/^./, (c) => c.toUpperCase());
+}
+
+/** One style on its own, the rest of the list out of the way: its photos, then its details. */
+function StyleScreen({
   token,
   style,
   onChange,
-  onRemoved,
+  onBack,
+  onDeleted,
+  onReset,
   onSignedOut,
 }: {
   token: string;
   style: StylePhotos;
   onChange: (s: StylePhotos) => void;
-  onRemoved: (all: StylePhotos[]) => void;
+  onBack: () => void;
+  onDeleted: (catalog: StyleCatalog) => void;
+  onReset: (catalog: StyleCatalog) => void;
   onSignedOut: () => void;
 }) {
-  const [asked, setAsked] = useState(false);
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => top.current?.scrollIntoView?.({ block: "start" }), []);
+  return (
+    <div className="px-4 pb-5">
+      {/* Opens at the top, wherever the list was scrolled to. */}
+      <div ref={top} aria-hidden className="scroll-mt-0" />
+      <div className="sticky top-0 z-10 -mx-4 flex items-center gap-1 border-b bg-background/90 px-2 py-1 backdrop-blur">
+        <Button variant="ghost" size="sm" onClick={onBack} aria-label="Back to all styles">
+          <ChevronLeft />
+          Styles
+        </Button>
+        <h2 className="min-w-0 truncate text-base font-semibold">{style.name}</h2>
+      </div>
+      <StyleEditor token={token} style={style} onChange={onChange} onDone={onBack} onSignedOut={onSignedOut} />
+      <StyleDetails
+        key={style.id}
+        token={token}
+        style={style}
+        onChange={onChange}
+        onDeleted={onDeleted}
+        onReset={onReset}
+        onSignedOut={onSignedOut}
+      />
+    </div>
+  );
+}
+
+/** A style's words, on/off and face-matching numbers; put back as it was (an edited
+ * built-in one), or delete it. */
+function StyleDetails({
+  token,
+  style,
+  onChange,
+  onDeleted,
+  onReset,
+  onSignedOut,
+}: {
+  token: string;
+  style: StylePhotos;
+  onChange: (s: StylePhotos) => void;
+  onDeleted: (catalog: StyleCatalog) => void;
+  onReset: (catalog: StyleCatalog) => void;
+  onSignedOut: () => void;
+}) {
+  const [asked, setAsked] = useState<"reset" | "delete" | null>(null);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0); // remounts the form with fresh values after a reset
@@ -265,20 +388,26 @@ function StyleDetails({
     setError(messageOf(err));
   }
 
-  async function remove() {
-    if (!asked) return setAsked(true);
+  async function reset() {
+    if (asked !== "reset") return setAsked("reset");
     try {
-      const all = await removeStyle(token, style.id);
-      if (style.custom) return onRemoved(all);
-      onChange(all.find((s) => s.id === style.id)!);
+      onReset(await resetStyle(token, style.id));
       setVersion((v) => v + 1);
-      setAsked(false);
+      setAsked(null);
     } catch (err) {
       failed(err);
     }
   }
 
-  const removable = style.custom || style.edited;
+  async function remove() {
+    if (asked !== "delete") return setAsked("delete");
+    try {
+      onDeleted(await removeStyle(token, style.id));
+    } catch (err) {
+      failed(err);
+    }
+  }
+
   return (
     <section aria-label={`Edit ${style.name}`} className="mt-3 rounded-[20px] border p-4">
       <StyleForm
@@ -296,22 +425,26 @@ function StyleDetails({
           }
         }}
         extra={
-          removable && (
+          <div className="space-y-1">
+            {!style.custom && style.edited && (
+              <Button
+                type="button"
+                variant={asked === "reset" ? "destructive" : "ghost"}
+                className="w-full"
+                onClick={reset}
+              >
+                {asked === "reset" ? "Tap again to put it back" : "Put back as it was"}
+              </Button>
+            )}
             <Button
               type="button"
-              variant={asked ? "destructive" : "ghost"}
-              className="w-full pointer-coarse:h-11"
+              variant={asked === "delete" ? "destructive" : "ghost"}
+              className={cn("w-full", asked !== "delete" && "text-destructive hover:text-destructive")}
               onClick={remove}
             >
-              {style.custom
-                ? asked
-                  ? "Tap again to delete it and its photos"
-                  : "Delete this style"
-                : asked
-                  ? "Tap again to put it back"
-                  : "Put back as it was"}
+              {asked === "delete" ? "Tap again to delete it and its photos" : "Delete this style"}
             </Button>
-          )
+          </div>
         }
       />
       {error && <p className="mt-2 text-sm text-destructive">{error}</p>}

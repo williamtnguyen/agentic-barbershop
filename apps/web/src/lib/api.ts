@@ -905,18 +905,36 @@ export function addStyle(token: string, like: string, edit: StyleEdit): Promise<
   });
 }
 
-/** Delete one of the shop's own styles, or put a built-in one back as it was. */
-export async function removeStyle(token: string, styleId: string): Promise<StylePhotos[]> {
-  const body = await request<{ styles: StylePhotos[] }>(`/admin/styles/${encodeURIComponent(styleId)}`, {
+/** A built-in style the owner deleted, there to bring back. */
+export interface DeletedStyle {
+  id: string;
+  name: string;
+}
+
+/** The shop's styles, and the built-in ones it deleted. */
+export interface StyleCatalog {
+  styles: StylePhotos[];
+  deleted: DeletedStyle[];
+}
+
+/** Delete a style and its photos (a built-in one can be brought back with resetStyle). */
+export function removeStyle(token: string, styleId: string): Promise<StyleCatalog> {
+  return request<StyleCatalog>(`/admin/styles/${encodeURIComponent(styleId)}`, {
     method: "DELETE",
     headers: bearer(token),
   });
-  return body.styles;
 }
 
-export async function getStylePhotos(token: string): Promise<StylePhotos[]> {
-  const body = await request<{ styles: StylePhotos[] }>("/admin/styles", { headers: bearer(token) });
-  return body.styles;
+/** Put a built-in style back as it was; brings back one that was deleted. */
+export function resetStyle(token: string, styleId: string): Promise<StyleCatalog> {
+  return request<StyleCatalog>(`/admin/styles/${encodeURIComponent(styleId)}/reset`, {
+    method: "POST",
+    headers: bearer(token),
+  });
+}
+
+export function getStylePhotos(token: string): Promise<StyleCatalog> {
+  return request<StyleCatalog>("/admin/styles", { headers: bearer(token) });
 }
 
 /** Add a photo of a cut (a base64 JPEG), only with the client's OK. Returns the style. */

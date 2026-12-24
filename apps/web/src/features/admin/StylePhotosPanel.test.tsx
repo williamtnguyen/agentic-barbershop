@@ -53,6 +53,7 @@ function cut(id: string, name: string, more: Partial<StylePhotos> = {}): StylePh
 
 describe("StylePhotosPanel", () => {
   let styles: StylePhotos[];
+  let deleted: { id: string; name: string }[];
   let instagram: { ready: boolean; connected: boolean; username: string | null };
   let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -62,6 +63,7 @@ describe("StylePhotosPanel", () => {
       cut("quiff", "Quiff", { photos: [{ id: "q1", url: "/style-photos/quiff/q1.jpg" }], effects: { height: 1.5 } }),
       cut("buzz_cut", "Buzz cut", { on: false }),
     ];
+    deleted = [];
     fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
       const path = new URL(input, "http://test").pathname;
       const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -75,7 +77,7 @@ describe("StylePhotosPanel", () => {
           styles = [...styles, added];
           return json(added, 201);
         }
-        return json({ styles });
+        return json({ styles, deleted });
       }
       if (path.endsWith("/admin/instagram")) {
         if (init?.method === "DELETE") instagram = { ...instagram, connected: false, username: null };
@@ -139,6 +141,17 @@ describe("StylePhotosPanel", () => {
         if (init?.method === "DELETE") style.photos = style.photos.filter((p) => p.id !== photoId);
         return json(style, init?.method === "POST" ? 201 : 200);
       }
+      const reset = path.match(/\/admin\/styles\/([^/]+)\/reset$/);
+      if (reset) {
+        const back = deleted.find((d) => d.id === reset[1]);
+        if (back) {
+          deleted = deleted.filter((d) => d !== back);
+          styles = [...styles, cut(back.id, back.name)];
+        } else {
+          styles = styles.map((s) => (s.id === reset[1] ? cut(s.id, "Quiff", { photos: s.photos }) : s));
+        }
+        return json({ styles, deleted });
+      }
       const styleId = path.split("/").at(-1)!;
       if (init?.method === "PUT") {
         styles = styles.map((s) => (s.id === styleId ? { ...s, ...body, edited: true } : s));
@@ -146,10 +159,9 @@ describe("StylePhotosPanel", () => {
       }
       if (init?.method === "DELETE") {
         const style = styles.find((s) => s.id === styleId)!;
-        styles = style.custom
-          ? styles.filter((s) => s.id !== styleId)
-          : styles.map((s) => (s.id === styleId ? cut(s.id, "Quiff", { photos: s.photos }) : s));
-        return json({ styles });
+        styles = styles.filter((s) => s.id !== styleId);
+        if (!style.custom) deleted = [...deleted, { id: style.id, name: style.name }];
+        return json({ styles, deleted });
       }
       return json({ detail: "?" }, 404);
     });
@@ -192,7 +204,10 @@ describe("StylePhotosPanel", () => {
     await user.type(within(editor).getByLabelText("Name"), "Textured quiff");
     await user.click(within(editor).getByRole("button", { name: "Save" }));
 
-    expect(await screen.findByText("Off, Edited, 1 photo")).toBeInTheDocument();
+    expect(await within(editor).findByRole("button", { name: "Saved" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back to all styles" }));
+    await user.click(screen.getByRole("radio", { name: "Off 2" })); // buzz cut and now quiff
+    expect(screen.getByText("Off, Edited, 1 photo")).toBeInTheDocument();
     const [, init] = calls("PUT")[0];
     expect(JSON.parse(String(init.body))).toEqual({
       on: false,
@@ -201,7 +216,6 @@ describe("StylePhotosPanel", () => {
       barber_notes: "Quiff notes.",
       effects: { height: 1.5 },
     });
-    expect(screen.getByRole("radio", { name: "Off 2" })).toBeInTheDocument(); // buzz cut and now quiff
   });
 
   it("puts an edited built-in style back on a second tap", async () => {
@@ -210,7 +224,7 @@ describe("StylePhotosPanel", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Edit Textured quiff" }));
     await user.click(screen.getByRole("button", { name: "Put back as it was" }));
-    expect(calls("DELETE")).toHaveLength(0); // asks first
+    expect(calls("POST")).toHaveLength(0); // asks first
     await user.click(screen.getByRole("button", { name: "Tap again to put it back" }));
     expect(await screen.findByRole("region", { name: "Edit Quiff" })).toBeInTheDocument();
     expect(screen.getByLabelText("Name")).toHaveValue("Quiff");
@@ -233,7 +247,7 @@ describe("StylePhotosPanel", () => {
     await user.click(within(form).getByRole("button", { name: "Add style" }));
 
     const editor = await screen.findByRole("region", { name: "Edit Heavy fringe crop" });
-    expect(names()).toEqual(["French crop", "Quiff", "Heavy fringe crop"]);
+    expect(screen.queryByRole("list", { name: "Styles" })).toBeNull(); // just this style, on its own
     expect(JSON.parse(String(calls("POST")[0][1].body))).toEqual({
       like: "french_crop",
       on: true,
@@ -246,6 +260,41 @@ describe("StylePhotosPanel", () => {
     await user.click(within(editor).getByRole("button", { name: "Delete this style" }));
     await user.click(within(editor).getByRole("button", { name: "Tap again to delete it and its photos" }));
     await vi.waitFor(() => expect(names()).toEqual(["French crop", "Quiff"]));
+    expect(screen.getByRole("status")).toHaveTextContent("Deleted Heavy fringe crop.");
+    expect(screen.queryByText(/Deleted styles/)).toBeNull(); // yours is gone for good
+  });
+
+  it("deletes a built-in style on a second tap, and brings it back", async () => {
+    render(<StylePhotosPanel token="tok" onSignedOut={() => {}} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Edit French crop" }));
+    await user.click(screen.getByRole("button", { name: "Delete this style" }));
+    expect(calls("DELETE")).toHaveLength(0); // asks first
+    await user.click(screen.getByRole("button", { name: "Tap again to delete it and its photos" }));
+
+    await vi.waitFor(() => expect(names()).toEqual(["Quiff"]));
+    expect(screen.getByRole("status")).toHaveTextContent("Deleted French crop. You can bring it back");
+    await user.click(screen.getByText("Deleted styles 1"));
+    await user.click(screen.getByRole("button", { name: "Bring back French crop" }));
+    await vi.waitFor(() => expect(names()).toEqual(["Quiff", "French crop"]));
+    expect(screen.queryByText(/Deleted styles/)).toBeNull();
+  });
+
+  it("finds a style by name among those on and off, and goes back to the list", async () => {
+    render(<StylePhotosPanel token="tok" onSignedOut={() => {}} />);
+    const user = userEvent.setup();
+    await user.type(await screen.findByRole("searchbox", { name: "Find a style" }), "cut");
+    expect(names()).toEqual(["Buzz cut"]);
+    expect(screen.queryByRole("radiogroup", { name: "Show" })).toBeNull();
+    await user.clear(screen.getByRole("searchbox"));
+    await user.type(screen.getByRole("searchbox"), "zzz");
+    expect(screen.getByText("No style has that name.")).toBeInTheDocument();
+
+    await user.clear(screen.getByRole("searchbox"));
+    await user.click(screen.getByRole("button", { name: "Edit Quiff" }));
+    expect(screen.getByRole("heading", { name: "Quiff" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(names()).toEqual(["French crop", "Quiff"]);
   });
 
   it("adds a photo only once the client's OK is ticked", async () => {
@@ -278,7 +327,9 @@ describe("StylePhotosPanel", () => {
     await user.click(within(editor).getByRole("button", { name: "Remove photo 1" }));
     expect(calls("DELETE")).toHaveLength(0); // asks first
     await user.click(within(editor).getByRole("button", { name: "Tap again to remove photo 1" }));
-    expect(await screen.findAllByText("No photo yet")).toHaveLength(2); // French crop's and now Quiff's
+    await vi.waitFor(() => expect(within(editor).queryByRole("button", { name: /Remove photo/ })).toBeNull());
+    await user.click(screen.getByRole("button", { name: "Back to all styles" }));
+    expect(screen.getAllByText("No photo yet")).toHaveLength(2); // French crop's and now Quiff's
   });
 
   it("sends a video from the phone straight to storage, with a still, once the client's OK is ticked", async () => {

@@ -78,8 +78,8 @@ def test_a_style_turned_off_is_never_picked_and_an_edit_shows_on_the_picks(owner
     )
 
     # Put back as it was: on, and the built-in words.
-    assert owner.delete(f"/admin/styles/{first}").status_code == 200
-    assert owner.delete(f"/admin/styles/{second}").status_code == 200
+    assert owner.post(f"/admin/styles/{first}/reset").status_code == 200
+    assert owner.post(f"/admin/styles/{second}/reset").status_code == 200
     assert picks(owner)[0]["cut_id"] == first
     assert style(owner, second)["name"] != "House crop" and not style(owner, second)["edited"]
 
@@ -90,8 +90,57 @@ def test_a_style_that_starts_off_can_be_turned_on_and_put_back(owner):
     turned_on = edit(owner, "afro", on=True).json()
     assert (turned_on["on"], turned_on["edited"]) == (True, False)
     assert "afro" in [p["cut_id"] for p in picks(owner, coily)]
-    owner.delete("/admin/styles/afro")
+    owner.post("/admin/styles/afro/reset")
     assert style(owner, "afro")["on"] is False
+
+
+def test_a_deleted_built_in_style_is_gone_until_brought_back_without_its_photos(owner):
+    first = picks(owner)[0]["cut_id"]
+    owner.post(
+        f"/admin/styles/{first}/photos",
+        json={"photo": base64.b64encode(JPEG).decode(), "consent": True},
+    )
+    edit(owner, first, name="House cut")
+
+    listing = owner.delete(f"/admin/styles/{first}").json()
+    assert first not in [s["id"] for s in listing["styles"]]
+    assert listing["deleted"] == [
+        {"id": first, "name": next(c.name for c in BASE_CUTS if c.id == first)}
+    ]
+    assert first not in [p["cut_id"] for p in picks(owner)]
+    assert edit_raw(owner, first).status_code == 404  # can't be edited while deleted
+    photo = {"photo": base64.b64encode(JPEG).decode(), "consent": True}
+    assert (
+        owner.post(f"/admin/styles/{first}/photos", json=photo).status_code == 422
+    )  # not in the catalog
+    assert owner.delete(f"/admin/styles/{first}").status_code == 404
+
+    back = owner.post(f"/admin/styles/{first}/reset").json()
+    assert back["deleted"] == []
+    restored = style(owner, first)
+    assert (restored["on"], restored["edited"], restored["photos"]) == (True, False, [])
+    assert picks(owner)[0]["cut_id"] == first
+
+
+def test_only_built_in_styles_can_be_put_back(owner):
+    added = owner.post(
+        "/admin/styles",
+        json={
+            "like": "quiff",
+            "name": "Low quiff",
+            "ask_for": "",
+            "barber_notes": "",
+            "effects": {},
+        },
+    ).json()
+    assert owner.post(f"/admin/styles/{added['id']}/reset").status_code == 404
+    assert owner.delete(f"/admin/styles/{added['id']}").json()["deleted"] == []
+    assert added["id"] not in [s["id"] for s in owner.get("/admin/styles").json()["styles"]]
+
+
+def edit_raw(client, cut_id):
+    body = {"on": True, "name": "X", "ask_for": "", "barber_notes": "", "effects": {}}
+    return client.put(f"/admin/styles/{cut_id}", json=body)
 
 
 def test_editing_a_field_back_by_hand_is_the_same_as_unedited(owner):
