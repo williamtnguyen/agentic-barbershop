@@ -19,10 +19,39 @@ permissions:
   id-token: write # exchange GitHub's token for the AWS role; no stored keys
 
 jobs:
-  deploy:
+  # Ship the newest commit on main that CI passed on, not the one whose CI finished last.
+  # Two merges seconds apart queue two deploys, and only the latest queued one runs (the
+  # other is cancelled while waiting), which may be for the older commit. Whichever runs
+  # ships main's newest commit; if that one's CI hasn't passed yet, nothing ships now and
+  # its own CI run brings a deploy when it does.
+  pick:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      sha: ${{ steps.newest.outputs.sha }}
+    steps:
+      - id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          tip=$(gh api "repos/$REPO/commits/main" --jq .sha)
+          passed=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$tip&event=push&status=success" --jq .total_count)
+          if [ "$passed" -gt 0 ]; then
+            echo "Deploying main at $tip"
+            echo "sha=$tip" >> "$GITHUB_OUTPUT"
+          else
+            echo "CI hasn't passed on main's newest commit ($tip) yet; its own run will deploy it."
+          fi
+
+  deploy:
+    needs: pick
+    if: needs.pick.outputs.sha != ''
     runs-on: ubuntu-latest
     # No environment URL: this repo is public, and so are its deployments and run logs.
     environment: prod
@@ -58,8 +87,8 @@ jobs:
           true
       - uses: actions/checkout@v4
         with:
-          # The commit CI passed on, not whatever main is by now.
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          # main's newest commit, which CI passed on (the pick job above).
+          ref: ${{ needs.pick.outputs.sha }}
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.13"
