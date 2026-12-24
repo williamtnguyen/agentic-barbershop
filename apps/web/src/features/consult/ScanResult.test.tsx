@@ -29,8 +29,8 @@ describe("measuredLines", () => {
   it("explains each line in the face's own terms", () => {
     expect(measuredLines(MEASUREMENTS, REGIONS)).toEqual([
       { label: "Face length", value: "1.52×", of: "your cheekbone width", meaning: "Long for its width." },
-      { label: "Cheekbones", value: "1.00×", of: "", meaning: "The widest line. The others are compared to it." },
       { label: "Forehead", value: "0.93×", of: "cheekbones", meaning: "Nearly as wide as your cheekbones." },
+      { label: "Cheekbones", value: "1.00×", of: "", meaning: "The widest line. The others are compared to it." },
       {
         label: "Jaw",
         value: "0.90×",
@@ -68,7 +68,7 @@ describe("placeLabels", () => {
     spot("foreheadRight", 250, 234);
     spot("jawLeft", 260, 520);
     spot("jawRight", 460, 520);
-    const [length, cheeks, forehead, jaw] = placeLabels((i) => points[i], [150, 150, 150, 120]);
+    const [length, forehead, cheeks, jaw] = placeLabels((i) => points[i], [150, 150, 150, 120]);
     expect(length.anchor).toEqual({ x: 360, y: 200 });
     expect(cheeks.anchor).toEqual({ x: 500, y: 380 });
     expect(forehead.anchor).toEqual({ x: 470, y: 230 });
@@ -85,14 +85,14 @@ describe("placeLabels", () => {
 });
 
 describe("scanCrop", () => {
-  it("shows the live camera's height, 70% as wide, centred on the face", () => {
-    expect(scanCrop(960, 1280)).toEqual({ x: 144, y: 160, width: 672, height: 960 });
-    expect(scanCrop(1280, 960)).toEqual({ x: 304, y: 0, width: 672, height: 960 });
-    expect(scanCrop(1280, 960, 0.4).x).toBe(176);
+  it("shows the live camera's height, 7/8 as wide, centred on the face", () => {
+    expect(scanCrop(960, 1280)).toEqual({ x: 60, y: 160, width: 840, height: 960 });
+    expect(scanCrop(1280, 960)).toEqual({ x: 220, y: 0, width: 840, height: 960 });
+    expect(scanCrop(1280, 960, 0.4).x).toBe(92);
     // Not past the photo's edges.
     expect(scanCrop(960, 1280, 0.1).x).toBe(0);
-    expect(scanCrop(960, 1280, 0.95).x).toBe(288);
-    expect(PHOTO_WIDTH).toBe(504);
+    expect(scanCrop(960, 1280, 0.95).x).toBe(120);
+    expect(PHOTO_WIDTH).toBe(630);
   });
 
   it("mirrors points like the live camera, into the photo's part of the picture", () => {
@@ -120,8 +120,8 @@ describe("ScanResult", () => {
     const items = within(screen.getByRole("list")).getAllByRole("listitem");
     expect(items.map((li) => li.textContent)).toEqual([
       "Face length1.52× your cheekbone widthLong for its width.",
-      "Cheekbones1.00×The widest line. The others are compared to it.",
       "Forehead0.93× cheekbonesNearly as wide as your cheekbones.",
+      "Cheekbones1.00×The widest line. The others are compared to it.",
       "Jaw0.90× cheekbonesNearly as wide as your cheekbones, with soft corners (128°).",
     ]);
   });
