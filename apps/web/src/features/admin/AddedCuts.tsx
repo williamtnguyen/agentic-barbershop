@@ -6,20 +6,25 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { messageOf, validPhone } from "@/features/booking/shared";
-import { type AddedClient, ApiError, getAddedCuts, setAddedCuts } from "@/lib/api";
+import { type AddedClient, ApiError, getAddedCuts, type NewClient, setAddedCuts } from "@/lib/api";
 
 import { displayPhone } from "./SchedulePanel";
 
 /**
  * Cuts booked outside the app (by text or in person), added by hand per client so they count on the
  * leaderboard and in the shop's numbers. The server spreads them over the months since the
- * client's first booked visit, in step with how busy the shop was. Loads when opened.
+ * client's first booked visit, in step with how busy the shop was. Someone who never booked
+ * through the app is added by name too (and, if known, the year they started). Loads when opened.
  */
 export function AddedCuts({ token, onSignedOut }: { token: string; onSignedOut: () => void }) {
   const [clients, setClients] = useState<AddedClient[] | null>(null);
   const [phone, setPhone] = useState("");
   const [cuts, setCuts] = useState("");
   const [note, setNote] = useState("");
+  // The number has no booked visit: ask who they are.
+  const [isNew, setIsNew] = useState(false);
+  const [name, setName] = useState("");
+  const [since, setSince] = useState("");
   const [busy, setBusy] = useState<string | null>(null); // the phone being saved, or "form"
   const [error, setError] = useState<string | null>(null);
 
@@ -33,13 +38,18 @@ export function AddedCuts({ token, onSignedOut }: { token: string; onSignedOut: 
     getAddedCuts(token).then(setClients).catch(failed);
   }
 
-  async function save(target: string, count: number, text: string, key: string) {
+  async function save(target: string, count: number, text: string, key: string, newClient: NewClient | null = null) {
     setBusy(key);
     setError(null);
     try {
-      setClients(await setAddedCuts(token, target, count, text));
+      setClients(await setAddedCuts(token, target, count, text, newClient));
       return true;
     } catch (err) {
+      if (key === "form" && err instanceof ApiError && err.status === 404) {
+        setIsNew(true); // never booked through the app: the form asks for their name
+        setError(null);
+        return false;
+      }
       failed(err);
       return false;
     } finally {
@@ -54,10 +64,22 @@ export function AddedCuts({ token, onSignedOut }: { token: string; onSignedOut: 
       setError("Enter the number they book with and 1 to 999 cuts.");
       return;
     }
-    if (await save(phone, count, note.trim(), "form")) {
+    const year = since ? Number(since) : null;
+    if (isNew && !name.trim()) {
+      setError("Add their name: it's how the leaderboard shows them.");
+      return;
+    }
+    if (isNew && year !== null && (!Number.isInteger(year) || year < 2000 || year > new Date().getFullYear())) {
+      setError(`Enter the year they started, 2000 to ${new Date().getFullYear()}, or leave it blank.`);
+      return;
+    }
+    if (await save(phone, count, note.trim(), "form", isNew ? { name: name.trim(), sinceYear: year } : null)) {
       setPhone("");
       setCuts("");
       setNote("");
+      setIsNew(false);
+      setName("");
+      setSince("");
     }
   }
 
@@ -91,9 +113,46 @@ export function AddedCuts({ token, onSignedOut }: { token: string; onSignedOut: 
               inputMode="tel"
               autoComplete="off"
               value={phone}
-              onChange={(e) => setPhone(e.target.value)}
+              onChange={(e) => {
+                setPhone(e.target.value);
+                setIsNew(false);
+              }}
             />
           </div>
+          {isNew && (
+            <div className="space-y-2 rounded-xl bg-muted/60 p-3">
+              <p className="text-muted-foreground">
+                They haven't booked through the app yet. Add their name to put them on the leaderboard; they get a
+                client profile in Square too.
+              </p>
+              <div className="flex gap-2">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <Label htmlFor="added-name">Their name</Label>
+                  <Input
+                    id="added-name"
+                    autoComplete="off"
+                    maxLength={60}
+                    placeholder="First and last"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </div>
+                <div className="w-28 space-y-1">
+                  <Label htmlFor="added-since">Since (year)</Label>
+                  <Input
+                    id="added-since"
+                    type="number"
+                    inputMode="numeric"
+                    min={2000}
+                    max={new Date().getFullYear()}
+                    placeholder="Optional"
+                    value={since}
+                    onChange={(e) => setSince(e.target.value)}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
           <div className="flex gap-2">
             <div className="w-24 space-y-1">
               <Label htmlFor="added-cuts">Cuts</Label>
@@ -118,9 +177,9 @@ export function AddedCuts({ token, onSignedOut }: { token: string; onSignedOut: 
               />
             </div>
           </div>
-          <Button type="submit" className="w-full pointer-coarse:h-11" disabled={busy !== null || !phone || !cuts}>
+          <Button type="submit" className="w-full" disabled={busy !== null || !phone || !cuts}>
             {busy === "form" && <Spinner />}
-            Add cuts
+            {isNew ? "Add them and their cuts" : "Add cuts"}
           </Button>
         </form>
         {error && <p className="text-destructive">{error}</p>}

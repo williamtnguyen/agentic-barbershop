@@ -448,9 +448,15 @@ def _count(backend: BookingBackend, store: Store, at: datetime) -> Counted:
 # numbers, spread over the months from the client's first booked visit to now in step with
 # how busy the shop was each month. They don't count toward streaks or the week grid, and
 # don't move anyone's first visit. Kept in their own file (Store.added), never rebuilt.
+#
+# A client who has never booked through the app can be added too, with the name to show
+# (they get a Square profile, admin_api.py) and, if known, when they started coming: their
+# cuts are spread from then (or from the shop's first booked month) and they're on the
+# boards like anyone else.
 
 MAX_ADDED = 999
 NOTE_LENGTH = 120
+NAME_LENGTH = 40
 
 
 def spread(cuts: int, weights: list[int]) -> list[int]:
@@ -484,8 +490,8 @@ def months_from(first: date, today: date) -> list[str]:
 
 
 def _added(store: Store) -> dict[str, dict]:
-    """The cuts added by hand, by phone number ({"cuts": 20, "note": "..."}), anything
-    unreadable left out."""
+    """The cuts added by hand, by phone number ({"cuts": 20, "note": "..."}, and for someone
+    who never booked, "name" and maybe "since"), anything unreadable left out."""
     raw = store.added().load() or {}
     clients = raw.get("clients") if isinstance(raw.get("clients"), dict) else {}
     added = {}
@@ -494,6 +500,15 @@ def _added(store: Store) -> dict[str, dict]:
         if isinstance(cuts, int) and not isinstance(cuts, bool) and 0 < cuts <= MAX_ADDED:
             note = entry.get("note")
             added[phone] = {"cuts": cuts, "note": note if isinstance(note, str) else ""}
+            name, since = entry.get("name"), entry.get("since")
+            if isinstance(name, str) and name.strip():
+                added[phone]["name"] = name.strip()[:NAME_LENGTH]
+                try:
+                    added[phone]["since"] = (
+                        date.fromisoformat(since) if isinstance(since, str) else None
+                    )
+                except ValueError:
+                    added[phone]["since"] = None
     return added
 
 
@@ -508,9 +523,20 @@ def _add_by_hand(
     shop_months: dict[str, int] = defaultdict(int)
     for day, cuts in (days or {}).items():
         shop_months[day[:7]] += cuts
+    opened = date.fromisoformat(min(days)) if days else today
     all_added: dict[str, int] = defaultdict(int)
     for phone in sorted(added):  # sorted: the same result whatever order they were saved in
         client = stats.get(phone)
+        if client is None and "name" in added[phone]:
+            # Never booked through the app: on the boards from when they started coming.
+            first = added[phone].get("since") or opened
+            client = ClientStats(
+                name=added[phone]["name"],
+                visits=0,
+                first=min(first, today),
+                streak=0,
+                by_month={} if days is not None else None,
+            )
         if client is None:
             continue  # no booked visit to spread from (or no profile any more)
         cuts = added[phone]["cuts"]
@@ -534,15 +560,34 @@ def added_by_hand(store: Store) -> dict[str, dict]:
     return _added(store)
 
 
-def set_added(store: Store, phone: str, cuts: int, note: str, at: datetime) -> None:
-    """Add `cuts` by hand for a client, replacing what was added before; 0 takes them off."""
+def set_added(
+    store: Store,
+    phone: str,
+    cuts: int,
+    note: str,
+    at: datetime,
+    *,
+    name: str | None = None,
+    since: date | None = None,
+) -> None:
+    """Add `cuts` by hand for a client, replacing what was added before; 0 takes them off.
+    For someone who never booked through the app, `name` is how the boards show them and
+    `since` when they started coming (kept from before if not given again)."""
     if not 0 <= cuts <= MAX_ADDED:
         raise ValueError(f"cuts must be 0 to {MAX_ADDED}")
     target = store.added()
     raw = target.load() or {}
     clients = dict(raw.get("clients") or {}) if isinstance(raw.get("clients"), dict) else {}
     if cuts:
-        clients[phone] = {"cuts": cuts, "note": note.strip()[:NOTE_LENGTH], "at": _stamp(at)}
+        before = clients.get(phone) if isinstance(clients.get(phone), dict) else {}
+        entry = {"cuts": cuts, "note": note.strip()[:NOTE_LENGTH], "at": _stamp(at)}
+        name = name or before.get("name")
+        if isinstance(name, str) and name.strip():
+            entry["name"] = name.strip()[:NAME_LENGTH]
+            kept = since.isoformat() if since else before.get("since")
+            if kept:
+                entry["since"] = kept
+        clients[phone] = entry
     else:
         clients.pop(phone, None)
     target.save({"version": 1, "clients": clients})

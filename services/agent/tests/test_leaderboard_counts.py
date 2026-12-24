@@ -736,11 +736,63 @@ def test_the_owner_adds_cuts_for_a_client_from_before_booking_online(shop, clock
     stranger = client.put(
         "/admin/leaderboard/added", json={"phone": "(408) 555-0999", "cuts": 3}, headers=owner
     )
-    assert stranger.status_code == 404 and "booked visit" in stranger.json()["detail"]
+    assert stranger.status_code == 404 and "Add their name" in stranger.json()["detail"]
     too_many = client.put(
         "/admin/leaderboard/added", json={"phone": DEVON, "cuts": 1000}, headers=owner
     )
     assert too_many.status_code == 422
+
+
+def test_the_owner_adds_someone_who_never_booked_by_name_and_phone(shop, clock):
+    store = Saved()
+    freeze(shop, store, clock)
+    client = TestClient(
+        create_app(
+            backend=shop,
+            clock=clock,
+            admin_password="correct horse battery",
+            leaderboard_store=store,
+        )
+    )
+    token = client.post("/admin/session", json={"password": "correct horse battery"}).json()[
+        "token"
+    ]
+    owner = {"Authorization": f"Bearer {token}"}
+    new = {"phone": "(408) 555-0999", "cuts": 6, "note": "Texts me", "name": "jamie rivera"}
+
+    ahead = client.put(
+        "/admin/leaderboard/added", json=new | {"since_year": clock().year + 1}, headers=owner
+    )
+    assert ahead.status_code == 422
+    saved = client.put("/admin/leaderboard/added", json=new | {"since_year": 2025}, headers=owner)
+    assert saved.status_code == 200
+    assert saved.json()["clients"] == [
+        {"phone": "+14085550999", "name": "Jamie R.", "booked": 0, "added": 6, "note": "Texts me"}
+    ]
+    # Square keeps them: a profile with that number and name.
+    profile = shop.find_customer_by_phone("+14085550999")
+    assert (profile.given_name, profile.family_name) == ("jamie", "rivera")
+
+    jamie = client_stats(shop, store, clock)["+14085550999"]
+    assert (jamie.visits, jamie.added, jamie.streak) == (6, 6, 0)
+    assert jamie.first == date(2025, 1, 1)
+    assert sum(jamie.by_month.values()) == 6 and min(jamie.by_month) >= "2025-01"
+    board = client.get("/visits/leaderboard").json()["boards"][0]["entries"]
+    assert ("Jamie R.", 6) in [(e["name"], e["visits"]) for e in board]
+
+    # Changing the number keeps who they are and when they started; no second profile.
+    again = client.put(
+        "/admin/leaderboard/added", json={"phone": "(408) 555-0999", "cuts": 9}, headers=owner
+    )
+    assert [(c["name"], c["added"]) for c in again.json()["clients"]] == [("Jamie R.", 9)]
+    assert client_stats(shop, store, clock)["+14085550999"].first == date(2025, 1, 1)
+    assert len(shop.find_customers_by_phone("+14085550999")) == 1
+
+    # Taken off, they're off the boards; Square keeps the profile.
+    client.put(
+        "/admin/leaderboard/added", json={"phone": "(408) 555-0999", "cuts": 0}, headers=owner
+    )
+    assert "+14085550999" not in client_stats(shop, store, clock)
 
 
 def test_added_cuts_survive_a_recount_and_ignore_anything_unreadable(shop, clock):

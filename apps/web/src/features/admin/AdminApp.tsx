@@ -20,6 +20,7 @@ import { DuplicateClients } from "./DuplicateClients";
 import { AddedCuts } from "./AddedCuts";
 import { BoardClients } from "./BoardClients";
 import { LeaderboardCounts } from "./LeaderboardCounts";
+import { InstagramConnection } from "./InstagramConnection";
 import { INSTAGRAM_OUTCOMES, type InstagramOutcome, StylePhotosPanel } from "./StylePhotosPanel";
 import { SchedulePanel } from "./SchedulePanel";
 import { loadSession, saveSession, timeLeft, useNow } from "@/lib/adminSession";
@@ -141,20 +142,31 @@ function Signed({ session, onSignOut }: { session: AdminSession; onSignOut: (exp
       />
       <Sheet>
         <Headline>
-          {tab === "schedule" ? "Your schedule" : tab === "photos" ? "Your styles" : "Ask the assistant"}
+          {tab === "schedule"
+            ? "Your schedule"
+            : tab === "photos"
+              ? "Your styles"
+              : tab === "manage"
+                ? "Clients and connections"
+                : "Ask the assistant"}
         </Headline>
         <TabsList>
           <TabIndicator active={tab} />
           <TabsTrigger value="schedule">Schedule</TabsTrigger>
-          <TabsTrigger value="assistant">Assistant</TabsTrigger>
           <TabsTrigger value="photos">Styles</TabsTrigger>
+          <TabsTrigger value="manage">Manage</TabsTrigger>
+          <TabsTrigger value="assistant">Assistant</TabsTrigger>
         </TabsList>
         <TabsContent value="schedule" className="min-h-0 overflow-y-auto overscroll-contain">
           <SchedulePanel token={session.token} onSignedOut={signedOut} />
-          <DuplicateClients token={session.token} />
-          <LeaderboardCounts token={session.token} onSignedOut={signedOut} />
-          <BoardClients token={session.token} onSignedOut={signedOut} />
+        </TabsContent>
+        {/* The leaderboard and client tools, and the Instagram connection: set up once, checked now and then. */}
+        <TabsContent value="manage" className="min-h-0 overflow-y-auto overscroll-contain pt-4">
+          <InstagramConnection token={session.token} onSignedOut={signedOut} />
           <AddedCuts token={session.token} onSignedOut={signedOut} />
+          <BoardClients token={session.token} onSignedOut={signedOut} />
+          <LeaderboardCounts token={session.token} onSignedOut={signedOut} />
+          <DuplicateClients token={session.token} />
         </TabsContent>
         <TabsContent value="photos" className="min-h-0 overflow-y-auto overscroll-contain">
           <StylePhotosPanel token={session.token} onSignedOut={signedOut} instagram={instagram} />

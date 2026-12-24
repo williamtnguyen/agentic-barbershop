@@ -708,11 +708,28 @@ export async function getAddedCuts(token: string): Promise<AddedClient[]> {
 }
 
 /** Set a client's added cuts (replacing what was there; 0 takes them off). */
-export async function setAddedCuts(token: string, phone: string, cuts: number, note: string): Promise<AddedClient[]> {
+/** For someone who never booked through the app: their name, and maybe the year they started. */
+export interface NewClient {
+  name: string;
+  sinceYear: number | null;
+}
+
+export async function setAddedCuts(
+  token: string,
+  phone: string,
+  cuts: number,
+  note: string,
+  newClient: NewClient | null = null,
+): Promise<AddedClient[]> {
   const body = await request<{ clients: AddedClient[] }>("/admin/leaderboard/added", {
     method: "PUT",
     headers: { "content-type": "application/json", ...bearer(token) },
-    body: JSON.stringify({ phone, cuts, note }),
+    body: JSON.stringify({
+      phone,
+      cuts,
+      note,
+      ...(newClient ? { name: newClient.name, since_year: newClient.sinceYear } : {}),
+    }),
   });
   return body.clients;
 }
@@ -1002,6 +1019,18 @@ export interface InstagramPost {
   taken_at: string | null;
   /** False when Instagram doesn't share the file (often a reel with licensed music). */
   can_add: boolean;
+}
+
+/** Whether Instagram still accepts the saved connection. */
+export interface InstagramCheck {
+  connected: boolean;
+  working: boolean;
+  /** What Instagram said, when it doesn't. */
+  problem: string | null;
+}
+
+export function checkInstagram(token: string): Promise<InstagramCheck> {
+  return request("/admin/instagram/check", { headers: bearer(token) });
 }
 
 export interface InstagramStatus {
