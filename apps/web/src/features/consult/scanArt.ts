@@ -1,14 +1,18 @@
 /**
- * The result screen's picture: the photo taken when the face was measured, framed exactly
- * like the live camera (the same square from the middle, mirrored), with the mesh and the
- * four measured lines drawn over it, each with its ratio (ScanResult.tsx explains them).
- * It looks like the scan the client just watched. Drawn on their device; nothing is uploaded.
+ * The result screen's picture: the photo taken when the face was measured, mirrored like
+ * the live camera, with the mesh and the four measured lines drawn over it. The photo fills
+ * the left of the picture (cropped to the face's height, centred on the face) and the
+ * ratios stand in a dark strip on the right, off the face, each with a pointer to the point
+ * it measures (ScanResult.tsx explains them). Drawn on the device; nothing is uploaded.
  */
 import { type Landmarks, LANDMARKS, type Point } from "./geometry";
 import type { FaceConnections } from "./overlay";
 
-/** The picture's size in canvas pixels: square like the live camera, sharp on phones. */
+/** The picture's size in canvas pixels: square, sharp on phones. */
 export const SCAN_SIZE = { width: 720, height: 720 };
+/** The photo's share of the picture's width; the strip to its right holds the ratios. */
+const PHOTO_SHARE = 0.7;
+export const PHOTO_WIDTH = Math.round(SCAN_SIZE.width * PHOTO_SHARE);
 /** Lines and labels drawn this much bolder than at 1 canvas pixel per 2 screen pixels: the
  * picture shows at a little under half the screen's width, beside its explanations. */
 const BOLD = 2.2;
@@ -33,31 +37,75 @@ export interface Crop {
 }
 
 /**
- * The part of the photo (in its pixels) to show: the square from its middle, which is what
- * the live camera showed (it fills a square box, cropping the photo's longer side evenly).
+ * The part of the photo (in its pixels) to show: as tall as the square the live camera
+ * showed (from the photo's middle), and PHOTO_SHARE as wide, centred on the face (`faceX`,
+ * a share of the photo's width) as far as the photo allows.
  */
-export function scanCrop(photoWidth: number, photoHeight: number): Crop {
+export function scanCrop(photoWidth: number, photoHeight: number, faceX = 0.5): Crop {
   const side = Math.min(photoWidth, photoHeight);
-  return { x: (photoWidth - side) / 2, y: (photoHeight - side) / 2, width: side, height: side };
+  const width = side * PHOTO_SHARE;
+  const x = Math.min(photoWidth - width, Math.max(0, faceX * photoWidth - width / 2));
+  return { x, y: (photoHeight - side) / 2, width, height: side };
 }
 
-/** Where a face point lands on the picture: cropped, scaled and mirrored. */
+/** Where a face point lands on the picture: cropped, scaled and mirrored into the photo's part. */
 export function toScan(p: Point, crop: Crop, photoWidth: number, photoHeight: number): Point {
   const x = (p.x * photoWidth - crop.x) / crop.width;
   const y = (p.y * photoHeight - crop.y) / crop.height;
-  return { x: (1 - x) * SCAN_SIZE.width, y: y * SCAN_SIZE.height };
+  return { x: (1 - x) * PHOTO_WIDTH, y: y * SCAN_SIZE.height };
 }
 
-/** Where each line's label goes: above the forehead for the length, on the middle of each
- * width (down the face's centre line, so the four read top to bottom). */
-export function labelSpots(at: (i: number) => Point): Point[] {
-  return SCAN_LINES.map(({ from, to }, i) => {
+/** Gap between stacked labels, and from the picture's edge. */
+const LABEL_GAP = 14;
+const EDGE = 12;
+
+export interface PlacedLabel {
+  /** The point the label points to: the length line's top, or a width line's right end. */
+  anchor: Point;
+  /** The label's centre. */
+  x: number;
+  y: number;
+  width: number;
+}
+
+/**
+ * Stack centres at least `gap` apart, each as close to where it wants to be as it can,
+ * within [top, bottom]: push down past the one above, then back up if the last ran over.
+ */
+export function stack(wanted: number[], gap: number, top: number, bottom: number): number[] {
+  const order = wanted.map((y, i) => [y, i]).sort((a, b) => a[0] - b[0]);
+  const placed: number[] = [];
+  order.forEach(([y], k) => placed.push(Math.max(y, top, k ? placed[k - 1] + gap : top)));
+  for (let k = placed.length - 1; k >= 0; k--) {
+    placed[k] = Math.min(placed[k], k === placed.length - 1 ? bottom : placed[k + 1] - gap);
+  }
+  const out: number[] = [];
+  order.forEach(([, i], k) => (out[i] = placed[k]));
+  return out;
+}
+
+/** Where each line's label goes: right-aligned in the strip right of the photo, at the
+ * height of the point it measures, moved apart where two would overlap. */
+export function placeLabels(at: (i: number) => Point, widths: number[]): PlacedLabel[] {
+  const anchors = SCAN_LINES.map(({ from, to }, i) => {
     const a = at(LANDMARKS[from]);
     const b = at(LANDMARKS[to]);
-    return i === 0
-      ? { x: a.x, y: Math.max(LABEL_HEIGHT / 2 + 8, a.y - LABEL_HEIGHT / 2 - 14 * BOLD) }
-      : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    if (i === 0) return a.y <= b.y ? a : b; // the length: its top
+    return a.x >= b.x ? a : b; // a width: its right end
   });
+  const half = LABEL_HEIGHT / 2;
+  const ys = stack(
+    anchors.map((p) => p.y),
+    LABEL_HEIGHT + LABEL_GAP,
+    half + EDGE,
+    SCAN_SIZE.height - half - EDGE,
+  );
+  return anchors.map((anchor, i) => ({
+    anchor,
+    x: SCAN_SIZE.width - EDGE - widths[i] / 2,
+    y: ys[i],
+    width: widths[i],
+  }));
 }
 
 /** Draw the scan picture on a SCAN_SIZE canvas, with `labels` (one per SCAN_LINES) on the lines. */
@@ -69,18 +117,30 @@ export function drawScan(
   labels: string[],
 ) {
   const { width: W, height: H } = SCAN_SIZE;
-  const crop = scanCrop(photo.width, photo.height);
+  const faceX = (landmarks[LANDMARKS.cheekLeft].x + landmarks[LANDMARKS.cheekRight].x) / 2;
+  const crop = scanCrop(photo.width, photo.height, faceX);
   const at = (i: number) => toScan(landmarks[i], crop, photo.width, photo.height);
 
   ctx.clearRect(0, 0, W, H);
-  ctx.save();
-  ctx.translate(W, 0);
-  ctx.scale(-1, 1);
-  ctx.drawImage(photo, crop.x, crop.y, crop.width, crop.height, 0, 0, W, H);
-  ctx.restore();
-  // Darken a little so the lines read on any skin tone and light.
-  ctx.fillStyle = "rgb(0 0 0 / 0.28)";
+  ctx.fillStyle = "rgb(12 12 12)";
   ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, PHOTO_WIDTH, H); // the face's drawing stays on the photo
+  ctx.clip();
+  ctx.save();
+  ctx.translate(PHOTO_WIDTH, 0);
+  ctx.scale(-1, 1);
+  ctx.drawImage(photo, crop.x, crop.y, crop.width, crop.height, 0, 0, PHOTO_WIDTH, H);
+  ctx.restore();
+  // Darken a little so the lines read on any skin tone and light, and ease into the strip.
+  ctx.fillStyle = "rgb(0 0 0 / 0.28)";
+  ctx.fillRect(0, 0, PHOTO_WIDTH, H);
+  const edge = ctx.createLinearGradient(PHOTO_WIDTH - 90, 0, PHOTO_WIDTH, 0);
+  edge.addColorStop(0, "rgb(12 12 12 / 0)");
+  edge.addColorStop(1, "rgb(12 12 12 / 1)");
+  ctx.fillStyle = edge;
+  ctx.fillRect(PHOTO_WIDTH - 90, 0, 90, H);
 
   ctx.lineCap = "round";
   if (connections) {
@@ -128,18 +188,33 @@ export function drawScan(
     }
   });
 
-  // Each ratio on its line, in a green pill that keeps it inside the picture.
+  ctx.restore(); // the clip
+
+  // The ratios in the strip, each pointing to the point it measures.
+
   ctx.font = `600 ${LABEL_FONT}px ui-sans-serif, system-ui, sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  labelSpots(at).forEach((spot, i) => {
+  const widths = labels.map((text) => (text ? ctx.measureText(text).width + 34 : 0));
+  placeLabels(at, widths).forEach(({ anchor, x, y, width }, i) => {
     const text = labels[i];
     if (!text) return;
-    const w = ctx.measureText(text).width + 34;
-    const x = Math.min(W - w / 2 - 8, Math.max(w / 2 + 8, spot.x));
-    const y = Math.min(H - LABEL_HEIGHT / 2 - 8, Math.max(LABEL_HEIGHT / 2 + 8, spot.y));
+    const left = x - width / 2;
+    // The pointer: out to the right from the point, then over to the label.
+    if (anchor.x < left - 16) {
+      ctx.strokeStyle = GREEN;
+      ctx.lineWidth = 1.2 * BOLD;
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(anchor.x, anchor.y);
+      const elbow = Math.max(anchor.x + 10, left - 26);
+      ctx.lineTo(elbow, y);
+      ctx.lineTo(left, y);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
     ctx.fillStyle = GREEN;
-    pill(ctx, x - w / 2, y - LABEL_HEIGHT / 2, w, LABEL_HEIGHT);
+    pill(ctx, left, y - LABEL_HEIGHT / 2, width, LABEL_HEIGHT);
     ctx.fill();
     ctx.fillStyle = "rgb(5 46 22)";
     ctx.fillText(text, x, y + 2);

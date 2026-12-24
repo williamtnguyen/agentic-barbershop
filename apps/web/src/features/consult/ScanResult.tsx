@@ -110,10 +110,7 @@ export function ScanResult({
   const showPicture = Boolean(photoUrl && landmarks);
 
   return (
-    <section
-      aria-label="What we measured"
-      className={cn("grid items-start gap-3", showPicture && "grid-cols-[minmax(0,9fr)_minmax(0,11fr)]")}
-    >
+    <section aria-label="What we measured" className={cn("grid items-start gap-3", showPicture && "grid-cols-2")}>
       {showPicture && (
         <figure className="space-y-1">
           <canvas

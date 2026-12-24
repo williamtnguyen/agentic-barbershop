@@ -160,6 +160,7 @@ Each line is roughly one small PR.
 - [x] Build your cut: the consult's picks are bases to choose from photo cards, each with one line on why it suits the face; the client then builds it (sides, how high the fade or taper starts, neckline, top length, beard), with our pick for their face marked, and books it with the full spec in the note
 - [x] Compact consult and booking: slimmer buttons and chips (still 44px to tap on phones), tighter service rows, the face scan with each ratio on the picture and what it means beside it, style cards split words left and picture right (the picked card plays its video; a tile with the cut's initials until there's a photo), and the camera stays behind a spinner until face and hair tracking are set up, so it no longer freezes in view
 - [x] Style videos and Instagram: the owner adds photos or short videos from the phone's camera roll (videos go straight to storage), or copies posts from the shop's Instagram, connected once from the admin page ([docs/INSTAGRAM.md](docs/INSTAGRAM.md)); videos play muted on a loop on the consult's picks
+- [x] Face scan labels off the face: the photo takes the left of the scan picture and each ratio stands in a strip on the right, pointing to what it measures, moved apart where two would overlap
 - [ ] Front desk hands style questions to the consult ("what cut suits me?" over chat or text)
 - [ ] Client profile memory; feedback after the cut ("clients with a similar face loved this")
 
