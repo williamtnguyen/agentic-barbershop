@@ -31,6 +31,15 @@ def test_lists_services(client):
     }
 
 
+def test_lists_services_priciest_first(fake_square, clock):
+    full, clipper, beard = fake_square.services
+    no_price = beard.model_copy(update={"variation_id": "SV_ASK", "price_cents": None})
+    fake_square.services = [beard, no_price, clipper, full]
+    client = TestClient(create_app(backend=fake_square, clock=clock))
+    ids = [s["id"] for s in client.get("/services").json()]
+    assert ids == ["SV_FULL", "SV_CLIPPER", "SV_BEARD", "SV_ASK"]
+
+
 def test_records_text_consent_on_the_client(client, fake_square):
     client.post("/bookings", json={**BOOKING, "sms_consent": True})
     customer = fake_square.find_customer_by_phone(BOOKING["phone"])

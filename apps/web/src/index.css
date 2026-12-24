@@ -25,22 +25,23 @@
 
 /* Dark, when chosen on the shop card (lib/theme.ts); light otherwise, whatever the phone says. */
 :root[data-theme="dark"] {
-  --background: #0b0b0c;
-  --foreground: #f2f2f2;
-  --card: #121214;
-  --card-foreground: #f2f2f2;
-  --primary: #f2f2f2;
-  --primary-foreground: #0b0b0c;
-  --secondary: #1b1b1d;
-  --secondary-foreground: #f2f2f2;
-  --muted: #1b1b1d;
-  --muted-foreground: #8f8f94;
-  --accent: #27272a;
-  --accent-foreground: #fafafa;
+  /* Ember: a warm charcoal a couple of tones up from black, so it reads soft, not pitch. */
+  --background: #1a1715;
+  --foreground: #f4f0ec;
+  --card: #221e1b;
+  --card-foreground: #f4f0ec;
+  --primary: #f4f0ec;
+  --primary-foreground: #1a1715;
+  --secondary: #2b2623;
+  --secondary-foreground: #f4f0ec;
+  --muted: #2b2623;
+  --muted-foreground: #a39a93;
+  --accent: #35302c;
+  --accent-foreground: #f8f5f2;
   --destructive: #f87171;
-  --border: #232326;
-  --input: #333337;
-  --ring: #55555b;
+  --border: #332d29;
+  --input: #433c37;
+  --ring: #6a615a;
   --success: #4ade80;
 }
 /* Tailwind's dark: follows it too. */

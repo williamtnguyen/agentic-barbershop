@@ -9,7 +9,7 @@ export type Theme = "light" | "dark";
 export const THEME_KEY = "theme";
 
 /** The browser bar's color for each (index.html's theme-color tag starts light). */
-const BAR = { light: "#f8f8f9", dark: "#09090b" };
+const BAR = { light: "#f8f8f9", dark: "#1a1715" };
 
 export function loadTheme(): Theme {
   try {

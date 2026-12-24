@@ -41,7 +41,7 @@ describe("ShopCard", () => {
     expect(toggle).toBeChecked();
     expect(root.dataset.theme).toBe("dark");
     expect(localStorage.getItem("theme")).toBe("dark");
-    expect(bar()).toBe("#09090b");
+    expect(bar()).toBe("#1a1715");
     fireEvent.click(toggle);
     expect(toggle).not.toBeChecked();
     expect(root.dataset.theme).toBeUndefined();
