@@ -80,6 +80,40 @@ class BarberNotes(BaseModel):
     beard: str | None = None
 
 
+SideKind = Literal["scissor", "even", "taper", "fade", "undercut"]
+
+
+class SideOption(BaseModel):
+    """One way to cut the sides of a pick, for the client to choose while building it."""
+
+    id: str
+    name: str
+    kind: SideKind
+    level: Literal["low", "mid", "high", "drop", "burst"] | None
+    weeks_between_cuts: int
+    ask_for: str
+    barber_notes: str
+    recommended: bool
+    # Why the recommended one suits this face, in a few words; None for the others.
+    why: str | None = None
+
+
+class BeardOption(BaseModel):
+    id: str
+    name: str
+    ask_for: str
+    barber_notes: str
+    recommended: bool
+
+
+def side_kind(side_id: str) -> tuple[SideKind, str | None]:
+    """ "mid_fade" -> ("fade", "mid"); "scissor" -> ("scissor", None)."""
+    if side_id in ("scissor", "even", "undercut"):
+        return side_id, None  # type: ignore[return-value]
+    level, _, kind = side_id.partition("_")
+    return kind, level  # type: ignore[return-value]
+
+
 class Recommendation(BaseModel):
     cut_id: str
     cut: str
@@ -92,11 +126,17 @@ class Recommendation(BaseModel):
     # Months to grow the top out first: 0 means it can be cut today; None means the current
     # length isn't known.
     months_to_grow: int | None = None
-    # Plain words the client can say in the chair.
+    # Plain words the client can say in the chair: for the whole pick, and for the top alone
+    # (to go with the sides and beard the client builds).
     ask_for: str
+    cut_ask_for: str = ""
     barber_notes: BarberNotes
     reasons: list[Reason]
     cautions: list[str]
+    # Every way this cut's sides can go, the recommended one marked, in catalog order; and
+    # beards, when the client is open to one. For building the cut (consult page).
+    side_options: list[SideOption] = Field(default_factory=list)
+    beard_options: list[BeardOption] = Field(default_factory=list)
 
 
 # Leanings weaker than this aren't acted on. It's subtracted rather than used as a cutoff,
@@ -233,6 +273,13 @@ def _penalties(
     return penalty, cautions
 
 
+def _why(goals: list[Goal], item: SideTreatment | Beard) -> str | None:
+    """The reason the item's own effects help this face most, if any do."""
+    helps = [(g.weight * _effect(g.dimension, item), g) for g in goals]
+    best = max(helps, key=lambda pair: pair[0], default=(0.0, None))
+    return best[1].reason if best[1] is not None and best[0] > 0.1 else None
+
+
 def _best_beard(goals: list[Goal], prefs: Preferences) -> Beard | None:
     if prefs.beard == "no":
         return None
@@ -258,6 +305,20 @@ def recommend(
     hair, prefs = hair or Hair(), prefs or Preferences()
     goals = goals_for(m, prefs)
     beard = _best_beard(goals, prefs)
+    beard_options = (
+        []
+        if prefs.beard == "no"
+        else [
+            BeardOption(
+                id=b.id,
+                name="No beard" if b.id == "clean" else b.name,
+                ask_for=b.ask_for,
+                barber_notes=b.barber_notes,
+                recommended=b.id == (beard.id if beard else "clean"),
+            )
+            for b in BEARDS
+        ]
+    )
     hair_goals = [g for g in goals if g.dimension not in {"jaw_fullness", "chin_length"}]
 
     best: dict[str, tuple[float, SideTreatment, list[str]]] = {}
@@ -303,6 +364,7 @@ def recommend(
                 score=round(score, 3),
                 weeks_between_cuts=side.weeks_between_cuts,
                 months_to_grow=months_to_grow(cut, hair),
+                cut_ask_for=cut.ask_for,
                 ask_for=f"{cut.ask_for} {side.ask_for}"
                 + (f" Beard: {beard.ask_for}" if beard else ""),
                 barber_notes=BarberNotes(
@@ -312,6 +374,21 @@ def recommend(
                 ),
                 reasons=reasons[:3],
                 cautions=cautions,
+                side_options=[
+                    SideOption(
+                        id=option.id,
+                        name=option.name,
+                        kind=side_kind(option.id)[0],
+                        level=side_kind(option.id)[1],  # type: ignore[arg-type]
+                        weeks_between_cuts=option.weeks_between_cuts,
+                        ask_for=option.ask_for,
+                        barber_notes=option.barber_notes,
+                        recommended=option.id == side.id,
+                        why=_why(hair_goals, option) if option.id == side.id else None,
+                    )
+                    for option in (SIDES_BY_ID[i] for i in cut.sides)
+                ],
+                beard_options=beard_options,
             )
         )
     return out

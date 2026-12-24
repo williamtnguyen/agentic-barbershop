@@ -39,137 +39,166 @@ describe("StylePicks", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("shows the top pick in full and the rest as names to open", async () => {
+  const builder = (cut: string) => screen.findByRole("region", { name: `Build your ${cut}` });
+  const choice = (group: string) =>
+    within(screen.getByRole("radiogroup", { name: group }))
+      .getAllByRole("radio")
+      .find((r) => r.getAttribute("aria-checked") === "true")?.textContent;
+
+  it("shows the picks as bases to choose, and builds the top one as we'd suggest", async () => {
     render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} />);
-
-    const top = await screen.findByRole("article", { name: "French crop" });
-    expect(within(top).getByRole("heading", { name: "French crop" })).toBeInTheDocument();
-    expect(within(top).getByText("Top pick")).toBeInTheDocument();
-    expect(within(top).getByText(/Short textured top pushed forward/)).toBeInTheDocument();
+    const build = await builder("French crop");
+    const cards = screen.getByRole("list", { name: "Styles for you" });
+    expect(within(cards).getByRole("button", { name: /French crop/ })).toHaveAttribute("aria-pressed", "true");
     // Plain reasons for the client: no principle IDs.
-    expect(within(top).getByText("Bringing hair forward softens a higher or receding hairline.")).toBeInTheDocument();
-    expect(within(top).getByText(/blended #1–#2 up to #3/)).toBeInTheDocument();
+    expect(within(cards).getByText("Bringing hair forward softens a higher or receding hairline")).toBeInTheDocument();
 
-    expect(screen.queryByRole("article", { name: "Pompadour" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /Pompadour/ }));
-    const second = screen.getByRole("article", { name: "Pompadour" });
-    expect(within(second).getByText("Heads up: needs thicker hair to hold its shape.")).toBeInTheDocument();
+    expect(choice("Sides")).toBe("Fade");
+    expect(choice("Fade starts")).toBe("Low");
+    expect(within(build).getByText(/Low fade: close sides keep a shorter face/)).toBeInTheDocument();
+    expect(choice("Neckline")).toBe("Tapered");
+    expect(choice("Top")).toBe("As pictured");
+    expect(screen.queryByRole("radiogroup", { name: "Beard" })).toBeNull(); // none offered
+    expect(within(build).getByText("Low fade, tapered neckline")).toBeInTheDocument();
+    expect(within(build).getByText("Every 3 weeks")).toBeInTheDocument();
   });
 
-  it("shows the shop's photos of a pick, and nothing in their place when there are none", async () => {
+  it("lets the client change the sides, neckline and top, and books what they built", async () => {
+    const onBook = vi.fn();
+    render(<StylePicks face={FACE} profile={profile()} onBook={onBook} />);
+    const build = await builder("French crop");
+    const user = userEvent.setup();
+
+    await user.click(within(build).getByRole("radio", { name: "Taper" }));
+    expect(choice("Taper starts")).toBe("Mid"); // no taper recommended: mid to start
+    expect(within(build).getByText("Every 4 weeks")).toBeInTheDocument();
+    await user.click(within(build).getByRole("radio", { name: "Low" }));
+    await user.click(within(build).getByRole("radio", { name: "Blocked" }));
+    await user.click(within(build).getByRole("radio", { name: "Shorter" }));
+    expect(within(build).getByText("Low taper, blocked neckline")).toBeInTheDocument();
+
+    await user.click(within(build).getByText("What to tell the barber"));
+    expect(
+      within(build).getByText("“Short textured top pushed forward to a blunt, straight fringe. Low taper please.”"),
+    ).toBeInTheDocument();
+    await user.click(within(build).getByRole("button", { name: "Book this cut" }));
+    expect(onBook).toHaveBeenCalledWith({
+      style: "French crop + Low taper",
+      note: [
+        "Consult pick: French crop + Low taper",
+        'Top: 1–2", point-cut, pushed forward to a blunt fringe at mid-forehead. (a little shorter than the spec)',
+        "Sides: Low taper spec.",
+        "Neckline: squared off straight across",
+      ].join("\n"),
+    });
+  });
+
+  it("builds another base when the client picks it, with its own beard and cautions", async () => {
+    render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} />);
+    await builder("French crop");
+    await userEvent.click(screen.getByRole("button", { name: /Pompadour/ }));
+    const build = await builder("Pompadour");
+    expect(choice("Beard")).toBe("Full beard");
+    expect(within(build).getByText("Heads up: needs thicker hair to hold its shape.")).toBeInTheDocument();
+    expect(within(build).getByText("Grow it out about 4 months first")).toBeInTheDocument();
+    expect(within(build).getByText("High fade, tapered neckline, Full beard")).toBeInTheDocument();
+  });
+
+  it("shows the shop's photos on the cards and in the builder, and nothing when there are none", async () => {
     const photos = ["/style-photos/french_crop/a.jpg", "/style-photos/french_crop/b.jpg"];
     fetchMock.mockImplementation(
       async () => new Response(JSON.stringify([{ ...FRENCH_CROP, photos }, POMPADOUR]), { status: 200 }),
     );
     render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} />);
-
-    const top = await screen.findByRole("article", { name: "French crop" });
-    const strip = within(top).getByRole("list", { name: "Photos of French crop" });
+    const build = await builder("French crop");
+    const cards = screen.getByRole("list", { name: "Styles for you" });
+    expect(within(cards).getByAltText("French crop cut at the shop")).toHaveAttribute("src", photos[0]);
+    const strip = within(build).getByRole("list", { name: "Photos of French crop" });
     expect(
       within(strip)
         .getAllByRole("img")
         .map((img) => img.getAttribute("src")),
     ).toEqual(photos);
-    expect(within(strip).getByAltText("French crop cut at the shop, photo 1")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: /Pompadour/ }));
-    const second = screen.getByRole("article", { name: "Pompadour" });
-    expect(within(second).queryByRole("list", { name: /Photos of/ })).toBeNull();
-    expect(within(second).queryByRole("img")).toBeNull();
+    await userEvent.click(within(cards).getByRole("button", { name: /Pompadour/ }));
+    expect(within(await builder("Pompadour")).queryByRole("img")).toBeNull();
   });
 
-  it("shows a pick from an older server, which sends no photos, without them", async () => {
-    const { photos: _none, ...older } = FRENCH_CROP;
+  it("works with a pick from an older server, which sends no photos or options", async () => {
+    const { photos: _p, side_options: _s, beard_options: _b, cut_ask_for: _a, ...older } = POMPADOUR;
+    const onBook = vi.fn();
     fetchMock.mockImplementation(async () => new Response(JSON.stringify([older]), { status: 200 }));
-    render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} />);
-    const top = await screen.findByRole("article", { name: "French crop" });
-    expect(within(top).queryByRole("img")).toBeNull();
+    render(<StylePicks face={FACE} profile={profile()} onBook={onBook} />);
+    const build = await builder("Pompadour");
+    expect(within(build).queryByRole("img")).toBeNull();
+    await userEvent.click(within(build).getByRole("button", { name: "Book this cut" }));
+    expect(onBook.mock.calls[0][0].style).toBe("Pompadour + High fade + Full beard");
   });
 
-  it("re-ranks as the client answers, and a second tap clears the answer", async () => {
+  it("re-ranks as the client answers about their hair, and a second tap clears the answer", async () => {
     render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} />);
-    await screen.findByRole("article", { name: "French crop" });
-    expect(sent()[0]).toEqual({ face: FACE, hair: {}, preferences: {} });
+    await builder("French crop");
+    expect(sent()[0]).toEqual({ face: FACE, hair: {}, preferences: { beard: "maybe" } });
 
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Curly" }));
     await user.click(screen.getByRole("button", { name: "Thinning" }));
     await user.click(screen.getByRole("button", { name: "Something bold" }));
-    await user.click(screen.getByRole("button", { name: "5+ weeks" }));
-    await user.click(screen.getByRole("button", { name: "No" }));
     expect(sent().at(-1)).toEqual({
       face: FACE,
       hair: { texture: "curly", thinning: true },
-      preferences: { maintenance: "low", beard: "no", look: "bold" },
+      preferences: { beard: "maybe", look: "bold" },
     });
-    expect(screen.getByRole("button", { name: "Curly" })).toHaveAttribute("aria-pressed", "true");
-
+    expect(screen.getByText("Thinning, curly hair.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Curly" }));
     expect(sent().at(-1).hair).toEqual({ thinning: true });
   });
 
-  it("starts from what the photo shows, and the client can change it", async () => {
+  it("starts from what the photo shows, tucked away until the client wants to change it", async () => {
     render(<StylePicks face={FACE} profile={profile()} hairRead={HAIR_READ} onBook={() => {}} />);
-    expect(await screen.findByText(HAIR_READ.note)).toBeInTheDocument();
+    expect(await screen.findByText("Thick, wavy hair.")).toBeInTheDocument();
     expect(screen.getByText("About 2 inches on top now.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Wavy" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "Thick" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: "Wavy" })).toBeNull();
     expect(sent()[0]).toEqual({
       face: FACE,
       hair: { texture: "wavy", density: "thick", current_top_inches: 2 },
       preferences: { beard: "yes" },
     });
 
-    const hairType = screen.getByText(/^Hair type/);
-    expect(hairType).toHaveTextContent("Hair type · from your photo");
+    await userEvent.click(screen.getByRole("button", { name: "Change" }));
+    expect(screen.getByRole("button", { name: "Wavy" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(/^Hair type/)).toHaveTextContent("Hair type · from your photo");
     await userEvent.click(screen.getByRole("button", { name: "Curly" }));
-    expect(hairType).toHaveTextContent(/^Hair type$/);
     expect(sent().at(-1).hair).toEqual({ texture: "curly", density: "thick", current_top_inches: 2 });
-  });
-
-  it("says when a pick can be cut today and when it needs growing out", async () => {
-    render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} />);
-    const top = await screen.findByRole("article", { name: "French crop" });
-    expect(within(top).getByText("Ready today")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Pompadour/ })).toHaveTextContent("grow 4 mo first");
-    await userEvent.click(screen.getByRole("button", { name: /Pompadour/ }));
-    expect(screen.getByText("Grow it out about 4 months first")).toBeInTheDocument();
   });
 
   it("asks about the jaw only when it's angular", async () => {
     const { unmount } = render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} />);
-    await screen.findByRole("article", { name: "French crop" });
+    await builder("French crop");
     expect(screen.queryByRole("group", { name: "Your jaw" })).not.toBeInTheDocument();
     unmount();
 
     render(<StylePicks face={FACE} profile={profile("angular")} onBook={() => {}} />);
     await userEvent.click(await screen.findByRole("button", { name: "Show it off" }));
-    expect(sent().at(-1).preferences).toEqual({ jaw: "emphasize" });
-  });
-
-  it("books the pick with the barber notes", async () => {
-    const onBook = vi.fn();
-    render(<StylePicks face={FACE} profile={profile()} onBook={onBook} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Book this" }));
-    expect(onBook).toHaveBeenCalledWith({ style: "French crop + Low fade", note: bookingNote(FRENCH_CROP) });
+    expect(sent().at(-1).preferences).toEqual({ beard: "maybe", jaw: "emphasize" });
   });
 
   it("offers a retry when the styles don't load", async () => {
     fetchMock.mockResolvedValueOnce(new Response("{}", { status: 500 }));
     render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} />);
     await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("article", { name: "French crop" })).toBeInTheDocument();
+    expect(await builder("French crop")).toBeInTheDocument();
   });
 });
 
 describe("bookingNote", () => {
-  it("names the pick and gives the barber the spec, within the note limit", () => {
+  it("names the build and gives the barber the spec, within the note limit", () => {
     expect(bookingNote(POMPADOUR)).toBe(
       [
         "Consult pick: Pompadour + High fade + Full beard",
         'Top: Front 4–6" graduating to 2" at the crown.',
         "Sides: Skin up to just below the parietal ridge, blended tight through #1–#2 into the top.",
+        "Neckline: tapered short into the nape",
         'Beard: 1–2" at the chin, sides kept to ½–¾".',
       ].join("\n"),
     );

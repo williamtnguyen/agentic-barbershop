@@ -249,8 +249,8 @@ describe("ConsultPanel", () => {
 
     await screen.findByRole("heading", { name: "oval" });
     await userEvent.setup().click(screen.getByRole("button", { name: "See styles for you" }));
-    expect(await screen.findByText(HAIR_READ.note)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Wavy" })).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findByText("Thick, wavy hair.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Wavy" })).toBeNull(); // tucked under "Change"
     const read = fetchMock.mock.calls.find(([input]) => String(input).endsWith("/consult/read"))!;
     expect(JSON.parse(String(read[1]?.body))).toEqual({ photo: "/9j/4A==" });
     // The scan photo shows on the result as a local URL (null where the browser has none).
