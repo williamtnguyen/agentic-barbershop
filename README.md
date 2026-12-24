@@ -162,6 +162,7 @@ Each line is roughly one small PR.
 - [x] Style tiles and a close-up viewer: two and a half picture tiles show across (the cut's name on its photo; the top pick marked), and the builder's row of the shop's photos and videos opens them up close, zoomed to about 80% of the screen over the dimmed page, swiped through like a post and closed with a swipe down or a tap outside, with sound on videos at a tap
 - [x] The back follows the sides: a fade goes all the way round, so its back isn't asked (a burst fade leaves it longer); a taper can take the back with it, stop at the sides with the back grown out, or block it; an undercut's back is tapered or blocked. Changing the sides keeps the back if it still fits, and the note and what to tell the barber say it
 - [x] Style videos and Instagram: the owner adds photos or short videos from the phone's camera roll (videos go straight to storage), or copies posts from the shop's Instagram, connected once from the admin page ([docs/INSTAGRAM.md](docs/INSTAGRAM.md)); videos play muted on a loop on the consult's picks
+- [x] Face scan labels off the face: the photo takes the left of the scan picture and each ratio stands in a strip on the right, pointing to what it measures, moved apart where two would overlap
 - [ ] Front desk hands style questions to the consult ("what cut suits me?" over chat or text)
 - [ ] Client profile memory; feedback after the cut ("clients with a similar face loved this")
 

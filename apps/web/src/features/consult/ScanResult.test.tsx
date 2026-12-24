@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { LANDMARKS } from "./geometry";
-import { labelSpots, SCAN_SIZE, scanCrop, toScan } from "./scanArt";
+import { PHOTO_WIDTH, placeLabels, SCAN_SIZE, scanCrop, stack, toScan } from "./scanArt";
 import { measuredLines, ScanResult } from "./ScanResult";
 
 const MEASUREMENTS = {
@@ -41,8 +41,21 @@ describe("measuredLines", () => {
   });
 });
 
-describe("labelSpots", () => {
-  it("puts the length above the forehead and each width on its middle", () => {
+describe("stack", () => {
+  it("leaves labels that fit where they want to be", () => {
+    expect(stack([100, 300, 500], 80, 40, 680)).toEqual([100, 300, 500]);
+  });
+
+  it("moves close ones apart, keeping their order, and inside the picture", () => {
+    expect(stack([200, 210, 400], 80, 40, 680)).toEqual([200, 280, 400]);
+    expect(stack([210, 200], 80, 40, 680)).toEqual([280, 200]); // given out of order
+    expect(stack([660, 670, 675], 80, 40, 680)).toEqual([520, 600, 680]); // pushed back up from the bottom
+    expect(stack([10], 80, 40, 680)).toEqual([40]);
+  });
+});
+
+describe("placeLabels", () => {
+  it("puts each ratio in a right-hand column, pointing to the top of the length and the right end of each width", () => {
     const points: Record<number, { x: number; y: number }> = {};
     const spot = (key: keyof typeof LANDMARKS, x: number, y: number) => {
       points[LANDMARKS[key]] = { x, y };
@@ -51,30 +64,41 @@ describe("labelSpots", () => {
     spot("chin", 360, 600);
     spot("cheekLeft", 220, 380);
     spot("cheekRight", 500, 380);
-    spot("foreheadLeft", 250, 260);
-    spot("foreheadRight", 470, 264);
+    spot("foreheadLeft", 470, 230); // mirrored: the left point can be the right end
+    spot("foreheadRight", 250, 234);
     spot("jawLeft", 260, 520);
     spot("jawRight", 460, 520);
-    const [length, cheeks, forehead, jaw] = labelSpots((i) => points[i]);
-    expect(length.x).toBe(360);
-    expect(length.y).toBeLessThan(200);
-    expect(cheeks).toEqual({ x: 360, y: 380 });
-    expect(forehead).toEqual({ x: 360, y: 262 });
-    expect(jaw).toEqual({ x: 360, y: 520 });
+    const [length, cheeks, forehead, jaw] = placeLabels((i) => points[i], [150, 150, 150, 120]);
+    expect(length.anchor).toEqual({ x: 360, y: 200 });
+    expect(cheeks.anchor).toEqual({ x: 500, y: 380 });
+    expect(forehead.anchor).toEqual({ x: 470, y: 230 });
+    expect(jaw.anchor).toEqual({ x: 460, y: 520 });
+    // Right-aligned 12px in from the edge.
+    expect(length.x + 75).toBe(SCAN_SIZE.width - 12);
+    expect(jaw.x + 60).toBe(SCAN_SIZE.width - 12);
+    // The length and forehead want nearly the same height: they move apart, in order.
+    expect(length.y).toBe(200);
+    expect(forehead.y).toBe(284);
+    expect(cheeks.y).toBe(380);
+    expect(jaw.y).toBe(520);
   });
 });
 
 describe("scanCrop", () => {
-  it("shows the square from the middle of the photo, like the live camera", () => {
-    expect(scanCrop(960, 1280)).toEqual({ x: 0, y: 160, width: 960, height: 960 });
-    expect(scanCrop(1280, 960)).toEqual({ x: 160, y: 0, width: 960, height: 960 });
-    expect(SCAN_SIZE.width).toBe(SCAN_SIZE.height);
+  it("shows the live camera's height, 70% as wide, centred on the face", () => {
+    expect(scanCrop(960, 1280)).toEqual({ x: 144, y: 160, width: 672, height: 960 });
+    expect(scanCrop(1280, 960)).toEqual({ x: 304, y: 0, width: 672, height: 960 });
+    expect(scanCrop(1280, 960, 0.4).x).toBe(176);
+    // Not past the photo's edges.
+    expect(scanCrop(960, 1280, 0.1).x).toBe(0);
+    expect(scanCrop(960, 1280, 0.95).x).toBe(288);
+    expect(PHOTO_WIDTH).toBe(504);
   });
 
-  it("mirrors points like the live camera", () => {
+  it("mirrors points like the live camera, into the photo's part of the picture", () => {
     const crop = { x: 0, y: 0, width: 100, height: 100 };
     expect(toScan({ x: 0.1, y: 0.2 }, crop, 100, 100)).toEqual({
-      x: 0.9 * SCAN_SIZE.width,
+      x: 0.9 * PHOTO_WIDTH,
       y: 0.2 * SCAN_SIZE.height,
     });
   });
