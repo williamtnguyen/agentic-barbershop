@@ -55,13 +55,16 @@ from agent_service.square.models import Customer, Payment
 from agent_service.square.profiles import duplicate_groups, main_profile
 from agent_service.style_catalog import (
     ASK_FOR_LENGTH,
+    BUILT_IN,
     NAME_LENGTH,
     NOTES_LENGTH,
     CatalogError,
     add_cut,
     catalog,
     cut_ids,
-    remove_cut,
+    delete_cut,
+    deleted_cuts,
+    reset_cut,
     update_cut,
 )
 from agent_service.style_photos import (
@@ -597,8 +600,14 @@ class StylePhotos(BaseModel):
     effects: dict[str, float]  # on each face dimension, -2 to 2 (style_catalog.DIMENSIONS)
 
 
+class DeletedStyle(BaseModel):
+    id: str
+    name: str
+
+
 class AdminStyles(BaseModel):
     styles: list[StylePhotos]  # the built-in cuts in catalog order, then the owner's
+    deleted: list[DeletedStyle]  # built-in cuts the owner deleted, to bring back
 
 
 class NewVideo(BaseModel):
@@ -674,7 +683,8 @@ def _styles(store: PhotoStore) -> AdminStyles:
                 effects={d: float(v) for d, v in c.cut.effects.items() if v},
             )
             for c in catalog(store)
-        ]
+        ],
+        deleted=[DeletedStyle(id=c.id, name=c.name) for c in deleted_cuts(store)],
     )
 
 
@@ -727,16 +737,33 @@ def edit_style(cut_id: str, body: StyleEdit, request: Request) -> StylePhotos:
 
 @router.delete("/styles/{cut_id}", dependencies=[Admin])
 def remove_style(cut_id: str, request: Request) -> AdminStyles:
-    """Delete one of the shop's own styles (and its photos), or put a built-in one back as
-    it was."""
+    """Delete a style and its photos. One of the shop's own is gone; a built-in one can be
+    brought back (POST /styles/{cut_id}/reset), without its photos."""
     store = request.app.state.get_photo_store()
     if cut_id not in cut_ids(store):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That style isn't in the catalog.")
     try:
-        if remove_cut(store, cut_id):
-            remove_all(store, cut_id)
+        delete_cut(store, cut_id)
     except CatalogError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    remove_all(store, cut_id)
+    return _styles(store)
+
+
+@router.post("/styles/{cut_id}/reset", dependencies=[Admin])
+def reset_style(cut_id: str, request: Request) -> AdminStyles:
+    """Put a built-in style back as it was: its own words and numbers, on or off as it
+    started. Brings back one that was deleted."""
+    store = request.app.state.get_photo_store()
+    try:
+        reset_cut(store, cut_id)
+    except CatalogError as error:
+        code = (
+            status.HTTP_404_NOT_FOUND
+            if cut_id not in BUILT_IN
+            else status.HTTP_422_UNPROCESSABLE_CONTENT
+        )
+        raise HTTPException(code, str(error)) from error
     return _styles(store)
 
 

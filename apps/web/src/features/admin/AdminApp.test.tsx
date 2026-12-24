@@ -496,7 +496,7 @@ describe("AdminApp", () => {
     mockApi({
       "/admin/session": session,
       "/admin/schedule": () => ({ body: { days: [{ date: "x", bookings: [] }] } }),
-      "/admin/styles": () => ({ body: { styles: [] } }),
+      "/admin/styles": () => ({ body: { styles: [], deleted: [] } }),
     });
     render(<AdminApp />);
     await signIn();

@@ -8,6 +8,9 @@ from the built-in catalog, so improvements to the built-in cuts still come throu
      "cuts": {"crew_cut": {"off": true}, "afro": {"on": true}, "quiff": {"name": "Textured quiff"}},
      "added": {"custom_low_crop": {"like": "french_crop", "name": "Low crop", ...}}}
 
+A built-in cut the owner deleted is kept as {"deleted": true}: it's gone from the consult and
+the admin list, and can be brought back as it was. A deleted cut of the owner's is gone.
+
 The built-in catalog is long, so only the shop's own short list starts on (BaseCut.default_on);
 the rest are there to turn on or to start a new cut from. A cut can be turned off (the
 consult never picks it) or on, renamed, given new "Ask for" and
@@ -111,12 +114,14 @@ def _on(base: BaseCut, entry: dict) -> bool:
 
 
 def catalog(store: CatalogStore) -> list[CatalogCut]:
-    """Every cut, on or off: the built-in ones in catalog order, then the added ones in the
-    order they were added."""
+    """Every cut, on or off, but not deleted: the built-in ones in catalog order, then the
+    added ones in the order they were added."""
     data = _load(store)
     out = []
     for base in BASE_CUTS:
         entry = data["cuts"].get(base.id, {})
+        if entry.get("deleted") is True:
+            continue
         out.append(
             CatalogCut(
                 cut=_apply(base, entry),
@@ -137,6 +142,12 @@ def catalog(store: CatalogStore) -> list[CatalogCut]:
             )
         )
     return out
+
+
+def deleted_cuts(store: CatalogStore) -> list[BaseCut]:
+    """The built-in cuts the owner deleted, in catalog order: there to bring back."""
+    data = _load(store)
+    return [base for base in BASE_CUTS if data["cuts"].get(base.id, {}).get("deleted") is True]
 
 
 def active_cuts(store: CatalogStore) -> tuple[BaseCut, ...]:
@@ -196,7 +207,7 @@ def update_cut(
     if not fields["name"]:
         raise CatalogError("A style needs a name.")
     clean = _effects(effects) or {}
-    if cut_id in BUILT_IN:
+    if cut_id in BUILT_IN and data["cuts"].get(cut_id, {}).get("deleted") is not True:
         base = BUILT_IN[cut_id]
         entry: dict = {k: v for k, v in fields.items() if v and v != getattr(base, k)}
         if clean != {d: float(v) for d, v in base.effects.items() if v}:
@@ -260,18 +271,26 @@ def add_cut(
     return cut_id
 
 
-def remove_cut(store: CatalogStore, cut_id: str) -> bool:
-    """Delete an added cut, or put a built-in one back as it was (on or off as it started).
-    Returns whether the cut was an added one, which is gone now."""
+def delete_cut(store: CatalogStore, cut_id: str) -> None:
+    """Delete a cut: one of the owner's is gone; a built-in one is gone from the consult and
+    the list until it's brought back (reset_cut)."""
     data = _load(store)
     if cut_id in data["added"]:
         data["added"].pop(cut_id)
-        custom = True
-    elif cut_id in BUILT_IN:
-        data["cuts"].pop(cut_id, None)
-        custom = False
+    elif cut_id in BUILT_IN and data["cuts"].get(cut_id, {}).get("deleted") is not True:
+        data["cuts"][cut_id] = {"deleted": True}
     else:
         raise CatalogError("That style isn't in the catalog.")
     _check(store, data, cut_id, None)
     store.save_catalog(data)
-    return custom
+
+
+def reset_cut(store: CatalogStore, cut_id: str) -> None:
+    """Put a built-in cut back as it was (on or off as it started), deleted or not."""
+    if cut_id not in BUILT_IN:
+        raise CatalogError("Only a built-in style can be put back.")
+    data = _load(store)
+    data["cuts"].pop(cut_id, None)
+    name = BUILT_IN[cut_id].name
+    _check(store, data, cut_id, name)
+    store.save_catalog(data)
