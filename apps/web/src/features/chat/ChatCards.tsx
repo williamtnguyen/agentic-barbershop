@@ -69,7 +69,7 @@ function Times({ card, onPick }: { card: Extract<ChatCard, { type: "times" }>; o
                 disabled={!onPick}
                 onClick={() => onPick?.(`${day.label} at ${slot.label}, please`)}
                 aria-label={`${day.label} at ${slot.label}`}
-                className="h-8 rounded-full border px-3 text-xs tabular-nums transition-colors hover:border-foreground disabled:opacity-45 disabled:hover:border-border pointer-coarse:h-11 pointer-coarse:px-3.5"
+                className="tap h-8 rounded-full border px-3 text-xs tabular-nums transition-colors hover:border-foreground disabled:opacity-45 disabled:hover:border-border"
               >
                 {slot.label}
               </button>

@@ -104,7 +104,7 @@ describe("StylePicks", () => {
     expect(within(build).getByText("High fade, tapered neckline, Full beard")).toBeInTheDocument();
   });
 
-  it("shows the shop's photos on the cards and in the builder, and nothing when there are none", async () => {
+  it("shows the first photo on the card and the rest in the builder, and a tile when there are none", async () => {
     const photos = ["/style-photos/french_crop/a.jpg", "/style-photos/french_crop/b.jpg"];
     fetchMock.mockImplementation(
       async () => new Response(JSON.stringify([{ ...FRENCH_CROP, photos }, POMPADOUR]), { status: 200 }),
@@ -113,37 +113,48 @@ describe("StylePicks", () => {
     const build = await builder("French crop");
     const cards = screen.getByRole("list", { name: "Styles for you" });
     expect(within(cards).getByAltText("French crop cut at the shop")).toHaveAttribute("src", photos[0]);
-    const strip = within(build).getByRole("list", { name: "Photos of French crop" });
+    const more = within(build).getByRole("list", { name: "More of French crop" });
     expect(
-      within(strip)
+      within(more)
         .getAllByRole("img")
         .map((img) => img.getAttribute("src")),
-    ).toEqual(photos);
+    ).toEqual([photos[1]]);
 
-    await userEvent.click(within(cards).getByRole("button", { name: /Pompadour/ }));
+    const pompadour = within(cards).getByRole("button", { name: /Pompadour/ });
+    expect(pompadour).toHaveTextContent("No photo yet");
+    await userEvent.click(pompadour);
     expect(within(await builder("Pompadour")).queryByRole("img")).toBeNull();
   });
 
-  it("plays the shop's videos muted on a loop beside the cut's name", async () => {
+  it("plays the picked card's video muted on a loop, and shows its still otherwise", async () => {
     const media = [
       { kind: "video", url: "/style-photos/french_crop/v.mp4", poster: "/style-photos/french_crop/v.jpg" },
       { kind: "photo", url: "/style-photos/french_crop/a.jpg", poster: null },
     ];
     const photos = ["/style-photos/french_crop/v.jpg", "/style-photos/french_crop/a.jpg"];
     fetchMock.mockImplementation(
-      async () => new Response(JSON.stringify([{ ...FRENCH_CROP, photos, media }]), { status: 200 }),
+      async () => new Response(JSON.stringify([{ ...FRENCH_CROP, photos, media }, POMPADOUR]), { status: 200 }),
     );
     render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} />);
     const build = await builder("French crop");
-    const video = within(build).getByLabelText("French crop cut at the shop, video 1") as HTMLVideoElement;
+    const cards = screen.getByRole("list", { name: "Styles for you" });
+    const video = within(cards).getByLabelText("French crop cut at the shop, video") as HTMLVideoElement;
     expect(video.tagName).toBe("VIDEO");
     expect(video).toHaveAttribute("poster", "/style-photos/french_crop/v.jpg");
     expect(video.muted && video.loop && video.autoplay).toBe(true);
     expect(video).toHaveAttribute("playsinline");
-    // The card shows the still.
-    expect(
-      within(screen.getByRole("list", { name: "Styles for you" })).getByAltText("French crop cut at the shop"),
-    ).toHaveAttribute("src", "/style-photos/french_crop/v.jpg");
+    expect(within(build).getByAltText("French crop cut at the shop, photo 2")).toHaveAttribute(
+      "src",
+      "/style-photos/french_crop/a.jpg",
+    );
+
+    await userEvent.click(within(cards).getByRole("button", { name: /Pompadour/ }));
+    await builder("Pompadour");
+    expect(within(cards).getByAltText("French crop cut at the shop")).toHaveAttribute(
+      "src",
+      "/style-photos/french_crop/v.jpg",
+    );
+    expect(within(cards).queryByLabelText("French crop cut at the shop, video")).toBeNull();
   });
 
   it("works with a pick from an older server, which sends no photos or options", async () => {

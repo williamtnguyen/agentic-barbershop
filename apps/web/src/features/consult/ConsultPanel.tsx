@@ -1,4 +1,4 @@
-import { Camera, Check, ChevronDown, ClipboardCopy, RotateCcw } from "lucide-react";
+import { Camera, Check, ChevronDown, ClipboardCopy, LoaderCircle, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Loading } from "@/components/loading";
@@ -187,8 +187,7 @@ export function ConsultPanel({
   // Each scan gets a number, so a slow read from an earlier scan can't land on a newer one.
   const attempt = useRef(0);
   const [copied, setCopied] = useState(false);
-  const [tracking, setTracking] = useState(false);
-  // Development only: how long the client waited for face tracking after the camera showed.
+  // Development only: how long the client waited for face tracking after the camera started.
   const [waited, setWaited] = useState<number | null>(null);
 
   const video = useRef<HTMLVideoElement>(null);
@@ -290,13 +289,13 @@ export function ConsultPanel({
     setNudge("");
     setProgress(0);
 
-    // Set up face tracking now, while the camera asks for permission and starts: it holds
-    // the page for a moment on a phone, which is hidden here but would freeze the tab's
-    // animations if it ran on opening (faceTracking.ts).
+    // Set up face tracking now, while the camera asks for permission and starts. It holds
+    // the page for a moment on a phone, so the picture stays hidden behind a spinner until
+    // it's done: setting it up in view froze the picture (analyzer.ts).
     const tracking = loadFaceTracking();
     tracking.catch(() => {}); // handled below; the camera may fail first
 
-    // 1. The camera first, so the client sees themselves straight away.
+    // 1. The camera.
     let media: MediaStream;
     try {
       media = await navigator.mediaDevices.getUserMedia({
@@ -317,21 +316,18 @@ export function ConsultPanel({
       await el.play();
       sizeOverlay();
       // Phones often send a few frames at another size first, which looks like a zoom: wait
-      // until the size holds, then fade the picture in.
+      // until the size holds.
       await settled(el);
-      setPictureReady(true);
     } catch (err) {
       stopCamera();
       setError(cameraError(err));
       setStep("error");
       return;
     }
-    setStep("live");
-    setTracking(false);
     setWaited(null);
-    const liveAt = performance.now();
+    const cameraAt = performance.now();
 
-    // 2. Face tracking, set up since Start camera was tapped.
+    // 2. Face tracking, set up since Start camera was tapped; then fade the picture in.
     let loaded;
     try {
       loaded = await withTimeout(tracking, LOAD_TIMEOUT_MS);
@@ -342,8 +338,9 @@ export function ConsultPanel({
       return;
     }
     if (stream.current !== media) return; // the client left or restarted meanwhile
-    setTracking(true);
-    setWaited(performance.now() - liveAt);
+    setPictureReady(true);
+    setStep("live");
+    setWaited(performance.now() - cameraAt);
     const { analyzer, connections } = loaded;
     meshConnections = connections;
     stopTracking.current = analyzer.stop;
@@ -467,8 +464,13 @@ export function ConsultPanel({
         />
         <canvas ref={canvas} className="absolute inset-0 size-full -scale-x-100 object-cover" aria-hidden />
         {(step === "starting" || !pictureReady) && (
-          <p className="absolute inset-0 flex items-center justify-center text-sm text-white/80">
-            Starting the camera…
+          <p
+            role="status"
+            className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-sm text-white/80"
+          >
+            {/* A transform animation keeps turning while setup holds the page's thread. */}
+            <LoaderCircle className="size-7 motion-safe:animate-spin" aria-hidden />
+            Getting the camera ready…
           </p>
         )}
         {step === "live" && (
@@ -481,7 +483,7 @@ export function ConsultPanel({
                 steady ? "bg-success/90 text-white" : "bg-black/60 text-white",
               )}
             >
-              {!tracking ? "Starting face tracking…" : nudge || "Looking for your face"}
+              {nudge || "Looking for your face"}
             </div>
             <div className="mx-6 mt-2 h-1 overflow-hidden rounded-full bg-white/25" aria-hidden>
               <div

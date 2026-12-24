@@ -93,7 +93,7 @@ export function Waitlist({ serviceId }: { serviceId: string }) {
               setError(null);
             }}
             className={cn(
-              "h-8 rounded-full border px-3 text-xs transition-colors pointer-coarse:h-11 pointer-coarse:px-3.5",
+              "tap h-8 rounded-full border px-3 text-xs transition-colors",
               day?.date === d.date ? "border-foreground bg-foreground text-background" : "hover:border-foreground",
             )}
           >

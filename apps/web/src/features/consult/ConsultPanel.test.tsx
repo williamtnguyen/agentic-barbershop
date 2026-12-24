@@ -176,15 +176,18 @@ describe("ConsultPanel", () => {
     expect(tracking.create).not.toHaveBeenCalled();
   });
 
-  it("shows the camera while face tracking is still loading", async () => {
+  it("keeps the camera hidden behind a spinner until face tracking is set up", async () => {
     let ready!: (a: Analyzer) => void;
     tracking.create.mockReturnValue(new Promise<Analyzer>((r) => (ready = r)));
-    render(<ConsultPanel />);
+    const { container } = render(<ConsultPanel />);
     await userEvent.setup().click(screen.getByRole("button", { name: "Start camera" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent("Starting face tracking…");
+    expect(await screen.findByRole("status")).toHaveTextContent("Getting the camera ready…");
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(container.querySelector("video")).toHaveClass("opacity-0");
 
     await act(async () => ready(fakeAnalyzer));
+    expect(container.querySelector("video")).not.toHaveClass("opacity-0");
     act(() => frame({ check: { ok: false, nudge: "Move back a little" }, landmarks: null, progress: 0 }));
     expect(screen.getByRole("status")).toHaveTextContent("Move back a little");
   });

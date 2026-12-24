@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
+import { cn } from "@/lib/utils";
+
 import type { FaceMeasurements, Landmarks } from "./geometry";
 import type { FaceConnections } from "./overlay";
 import { drawScan, SCAN_SIZE } from "./scanArt";
@@ -29,42 +31,46 @@ const JAW_LINE: Record<string, string> = {
 };
 
 export interface Measured {
-  n: number;
   label: string;
+  /** The ratio, as drawn on the picture. */
   value: string;
+  /** What the ratio compares with, for screen readers (the picture shows only the ratio). */
+  of: string;
   meaning: string;
 }
 
-/** The four measured lines, numbered as on the picture (scanArt.ts SCAN_LINES). */
+/** The four measured lines, in the order of the picture's lines (scanArt.ts SCAN_LINES). */
 export function measuredLines(m: FaceMeasurements, regions: Record<string, string>): Measured[] {
   const jaw = JAW_WIDTH[regions.jaw_width] ?? "";
   const corners = JAW_LINE[regions.jaw_line];
+  const angle = `${Math.round(m.jawAngleDeg)}°`;
   return [
     {
-      n: 1,
       label: "Face length",
-      value: `${ratio(m.lengthToCheekWidth)} your cheekbone width`,
+      value: ratio(m.lengthToCheekWidth),
+      of: "your cheekbone width",
       meaning: LENGTH[regions.length] ?? "",
     },
-    { n: 2, label: "Cheekbones", value: "the widest line", meaning: "Everything else is compared to this." },
+    { label: "Cheekbones", value: ratio(1), of: "", meaning: "The widest line. The others are compared to it." },
     {
-      n: 3,
       label: "Forehead",
-      value: `${ratio(m.foreheadToCheekWidth)} cheekbones`,
+      value: ratio(m.foreheadToCheekWidth),
+      of: "cheekbones",
       meaning: FOREHEAD[regions.forehead] ?? "",
     },
     {
-      n: 4,
       label: "Jaw",
-      value: `${ratio(m.jawToCheekWidth)} cheekbones, ${Math.round(m.jawAngleDeg)}° corners`,
-      meaning: corners && jaw ? `${jaw.slice(0, -1)}, ${corners}.` : jaw,
+      value: ratio(m.jawToCheekWidth),
+      of: "cheekbones",
+      meaning: corners && jaw ? `${jaw.slice(0, -1)}, ${corners} (${angle}).` : jaw || `${angle} corners.`,
     },
   ];
 }
 
 /**
- * The scan as it was measured: the photo with the mesh and numbered lines, then what each
- * line measured and what it says about the face. The photo stays on the device.
+ * The scan as it was measured: the photo with the mesh and each line's ratio on it, and
+ * beside it what each line measured and what it says about the face. The photo stays on
+ * the device.
  */
 export function ScanResult({
   photoUrl,
@@ -81,6 +87,8 @@ export function ScanResult({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [drawn, setDrawn] = useState(false);
+  const lines = measuredLines(measurements, regions);
+  const labels = lines.map((line) => line.value).join("|");
 
   useEffect(() => {
     setDrawn(false);
@@ -90,58 +98,50 @@ export function ScanResult({
     image.onload = () => {
       const ctx = canvas.current?.getContext("2d");
       if (!live || !ctx) return;
-      drawScan(ctx, image, landmarks, connections);
+      drawScan(ctx, image, landmarks, connections, labels.split("|"));
       setDrawn(true);
     };
     image.src = photoUrl;
     return () => {
       live = false;
     };
-  }, [photoUrl, landmarks, connections]);
+  }, [photoUrl, landmarks, connections, labels]);
 
-  const lines = measuredLines(measurements, regions);
   const showPicture = Boolean(photoUrl && landmarks);
 
   return (
-    <section aria-label="What we measured" className="space-y-4">
+    <section
+      aria-label="What we measured"
+      className={cn("grid items-start gap-3", showPicture && "grid-cols-[minmax(0,9fr)_minmax(0,11fr)]")}
+    >
       {showPicture && (
-        <figure className="mx-auto w-3/4 max-w-xs overflow-hidden rounded-2xl bg-black">
+        <figure className="space-y-1">
           <canvas
             ref={canvas}
             width={SCAN_SIZE.width}
             height={SCAN_SIZE.height}
             role="img"
-            aria-label="Your scan, with the four measured lines numbered 1 to 4"
-            className="block aspect-square w-full"
+            aria-label="Your scan, with each measured line and its ratio"
+            className="block aspect-square w-full rounded-xl bg-black"
             data-drawn={drawn || undefined}
           />
-          <figcaption className="px-3 py-2.5 text-xs text-white/75">
-            Your scan at the moment it was measured. This picture isn&apos;t saved.
-          </figcaption>
+          <figcaption className="text-[11px] text-muted-foreground">This picture isn&apos;t saved.</figcaption>
         </figure>
       )}
-      <div className="space-y-3">
-        <p className="text-xs text-muted-foreground">What we measured</p>
-        <ol className="space-y-3">
-          {lines.map((line) => (
-            <li key={line.n} className="grid grid-cols-[1.5rem_1fr] gap-3">
-              <span
-                aria-hidden
-                className="flex size-6 items-center justify-center rounded-full bg-success text-xs font-semibold text-white"
-              >
-                {line.n}
+      <ul className="space-y-2.5">
+        {lines.map((line) => (
+          <li key={line.label}>
+            <p className="flex items-baseline justify-between gap-2 text-sm">
+              <span className="font-medium">{line.label}</span>
+              <span className="font-mono text-xs text-success tabular-nums">
+                {line.value}
+                {line.of && <span className="sr-only"> {line.of}</span>}
               </span>
-              <div>
-                <p className="text-sm">
-                  <span className="font-medium">{line.label}</span>{" "}
-                  <span className="text-muted-foreground">{line.value}</span>
-                </p>
-                {line.meaning && <p className="mt-0.5 text-sm text-muted-foreground">{line.meaning}</p>}
-              </div>
-            </li>
-          ))}
-        </ol>
-      </div>
+            </p>
+            {line.meaning && <p className="text-xs leading-snug text-muted-foreground">{line.meaning}</p>}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

@@ -109,7 +109,7 @@ export function LeaderboardView({
             aria-checked={board === b.id}
             onClick={() => setBoard(b.id)}
             className={cn(
-              "h-9 rounded-full border px-3.5 text-sm transition-colors pointer-coarse:h-11",
+              "tap h-9 rounded-full border px-3.5 text-sm transition-colors",
               board === b.id
                 ? "border-foreground bg-foreground text-background"
                 : "text-muted-foreground hover:text-foreground",
