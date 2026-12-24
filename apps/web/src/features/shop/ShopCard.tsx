@@ -1,8 +1,9 @@
-import { AtSign, Clock, MapPin, Moon, Phone, SunMedium } from "lucide-react";
+import { AtSign, Clock, LockKeyhole, MapPin, Moon, Phone, SunMedium } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { SlotText } from "@/components/slot-text";
 import { config } from "@/config";
+import { loadSession, saveSession, timeLeft, useNow } from "@/lib/adminSession";
 import { loadTheme, saveTheme, type Theme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -75,6 +76,38 @@ function ThemeSwitch({ i }: { i: number }) {
         {dark ? <Moon /> : <SunMedium />}
       </span>
     </button>
+  );
+}
+
+/**
+ * For the owner, when signed in on this device: the way back to the admin page, how long
+ * the session has left, and signing out. Clients never see it.
+ */
+function OwnerRow({ i }: { i: number }) {
+  const [session, setSession] = useState(loadSession);
+  const now = useNow();
+  if (!session || session.expiresAt * 1000 <= now) return null;
+  return (
+    <div className="pull-reveal flex items-center justify-between gap-3 text-sm" style={order(i)}>
+      <a
+        href="/admin"
+        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/15 px-3.5 backdrop-blur-sm pointer-coarse:h-11 [&_svg]:size-4"
+      >
+        <LockKeyhole aria-hidden />
+        Owner page
+        <span className="text-white/70">· {timeLeft(session, now)}</span>
+      </a>
+      <button
+        type="button"
+        onClick={() => {
+          saveSession(null);
+          setSession(null);
+        }}
+        className="h-9 px-1 text-white/85 underline decoration-white/40 underline-offset-4 hover:text-white pointer-coarse:h-11"
+      >
+        Sign out
+      </button>
+    </div>
   );
 }
 
@@ -152,6 +185,7 @@ export function ShopCard({ open }: { open: boolean }) {
         )}
         <ThemeSwitch i={i} />
       </div>
+      {open && <OwnerRow i={i + 1} />}
     </div>
   );
 }
