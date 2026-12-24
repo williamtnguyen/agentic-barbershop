@@ -75,7 +75,13 @@ function SignIn({ onSignedIn }: { onSignedIn: (session: AdminSession) => void })
 }
 
 function Signed({ session, onSignOut }: { session: AdminSession; onSignOut: (expired?: boolean) => void }) {
-  const [tab, setTab] = useState("schedule");
+  // Back from connecting Instagram (instagram.py): open on Styles, saying how it went.
+  const [instagram] = useState<"connected" | "not-connected" | null>(() => {
+    const said = new URLSearchParams(window.location.search).get("instagram");
+    if (said) window.history.replaceState(null, "", window.location.pathname);
+    return said === "connected" ? "connected" : said ? "not-connected" : null;
+  });
+  const [tab, setTab] = useState(instagram ? "photos" : "schedule");
   const [draft, setDraft] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const signedOut = useCallback(() => onSignOut(true), [onSignOut]);
@@ -151,7 +157,7 @@ function Signed({ session, onSignOut }: { session: AdminSession; onSignOut: (exp
           <AddedCuts token={session.token} onSignedOut={signedOut} />
         </TabsContent>
         <TabsContent value="photos" className="min-h-0 overflow-y-auto overscroll-contain">
-          <StylePhotosPanel token={session.token} onSignedOut={signedOut} />
+          <StylePhotosPanel token={session.token} onSignedOut={signedOut} instagram={instagram} />
         </TabsContent>
         <TabsContent value="assistant" forceMount className="min-h-0 data-[state=inactive]:hidden">
           <ChatPanel chat={chat} draft={draft} setDraft={setDraft} inputRef={input} voice={OWNER_VOICE} />

@@ -124,6 +124,28 @@ describe("StylePicks", () => {
     expect(within(await builder("Pompadour")).queryByRole("img")).toBeNull();
   });
 
+  it("plays the shop's videos muted on a loop beside the cut's name", async () => {
+    const media = [
+      { kind: "video", url: "/style-photos/french_crop/v.mp4", poster: "/style-photos/french_crop/v.jpg" },
+      { kind: "photo", url: "/style-photos/french_crop/a.jpg", poster: null },
+    ];
+    const photos = ["/style-photos/french_crop/v.jpg", "/style-photos/french_crop/a.jpg"];
+    fetchMock.mockImplementation(
+      async () => new Response(JSON.stringify([{ ...FRENCH_CROP, photos, media }]), { status: 200 }),
+    );
+    render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} />);
+    const build = await builder("French crop");
+    const video = within(build).getByLabelText("French crop cut at the shop, video 1") as HTMLVideoElement;
+    expect(video.tagName).toBe("VIDEO");
+    expect(video).toHaveAttribute("poster", "/style-photos/french_crop/v.jpg");
+    expect(video.muted && video.loop && video.autoplay).toBe(true);
+    expect(video).toHaveAttribute("playsinline");
+    // The card shows the still.
+    expect(
+      within(screen.getByRole("list", { name: "Styles for you" })).getByAltText("French crop cut at the shop"),
+    ).toHaveAttribute("src", "/style-photos/french_crop/v.jpg");
+  });
+
   it("works with a pick from an older server, which sends no photos or options", async () => {
     const { photos: _p, side_options: _s, beard_options: _b, cut_ask_for: _a, ...older } = POMPADOUR;
     const onBook = vi.fn();

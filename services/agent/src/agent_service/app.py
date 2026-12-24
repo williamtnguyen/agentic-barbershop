@@ -23,6 +23,14 @@ from agent_service.consult_api import photos_router as consult_photos_router
 from agent_service.consult_api import router as consult_router
 from agent_service.human import FAILED as HUMAN_FAILED
 from agent_service.human import PASS_TTL, Verifier, issue_pass, siteverify
+from agent_service.instagram import (
+    Http,
+    MemoryTokenStore,
+    MetaApp,
+    S3TokenStore,
+    TokenStore,
+    UrllibHttp,
+)
 from agent_service.leaderboard import freeze
 from agent_service.leaderboard_store import MemoryStore, S3Store, Store
 from agent_service.payments import UnpaidPolicy
@@ -105,6 +113,8 @@ def create_app(
     turnstile_verify: Verifier = siteverify,
     leaderboard_store: Store | None = None,
     photo_store: PhotoStore | None = None,
+    meta_app: MetaApp | None = None,
+    instagram_http: Http | None = None,
     leaderboard_rebuild: Callable[[], None] | None = None,
 ) -> FastAPI:
     """Build the app. Anything not passed in is built from settings on first use.
@@ -199,6 +209,31 @@ def create_app(
 
     app.state.photo_store = photo_store
     app.state.get_photo_store = get_photo_store
+
+    app.state.instagram_tokens = None
+    app.state.instagram_http = instagram_http or UrllibHttp()
+
+    def get_meta_app() -> MetaApp:
+        if meta_app is not None:
+            return meta_app
+        settings = get_settings()
+        return MetaApp(
+            settings.meta_app_id,
+            settings.meta_app_secret,
+            settings.instagram_config_id,
+            settings.site_url,
+        )
+
+    app.state.get_meta_app = get_meta_app
+
+    def get_instagram_tokens() -> TokenStore:
+        """Where the Instagram connection is kept: the data bucket, else memory."""
+        if app.state.instagram_tokens is None:
+            bucket = get_settings().data_bucket
+            app.state.instagram_tokens = S3TokenStore(bucket) if bucket else MemoryTokenStore()
+        return app.state.instagram_tokens
+
+    app.state.get_instagram_tokens = get_instagram_tokens
 
     def get_consult_model() -> Model:
         if app.state.consult_model is None:

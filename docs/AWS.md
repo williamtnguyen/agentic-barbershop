@@ -305,5 +305,10 @@ are the one thing Square doesn't have: they're kept beside the counts in
 site serves at the same path, cached at the edge; that path is the only one that reaches the
 bucket, and the list of which photos each style has is kept outside it
 (`styles/photos.json`), beside the shop's edits to the style catalog (`styles/catalog.json`;
-only what differs from the built-in catalog, so deleting it puts every style back as built). The API can write only those two prefixes.
+only what differs from the built-in catalog, so deleting it puts every style back as built).
+Style videos are MP4 or MOV files beside their JPEG stills; the admin page sends them
+straight to the bucket on 15-minute signed upload links (the bucket's CORS allows only
+that PUT), since they're too big for the API. The Instagram connection (a system-user token from
+connecting once on the admin page) lives at `instagram/token.json` ([INSTAGRAM.md](INSTAGRAM.md)). The API can write only those prefixes
+and the leaderboard's added cuts.
 Nothing to set up; the stack wires the bucket and the function into the app.

@@ -491,6 +491,20 @@ describe("AdminApp", () => {
     expect(screen.queryByRole("button", { name: "Mark paid" })).not.toBeInTheDocument();
   });
 
+  it("opens on Styles when back from connecting Instagram, and tidies the address", async () => {
+    window.history.replaceState(null, "", "/admin?instagram=connected");
+    mockApi({
+      "/admin/session": session,
+      "/admin/schedule": () => ({ body: { days: [{ date: "x", bookings: [] }] } }),
+      "/admin/styles": () => ({ body: { styles: [] } }),
+    });
+    render(<AdminApp />);
+    await signIn();
+    expect(await screen.findByRole("status")).toHaveTextContent("Instagram is connected.");
+    expect(screen.getByRole("tab", { name: "Styles" })).toHaveAttribute("aria-selected", "true");
+    expect(window.location.search).toBe("");
+  });
+
   it("signs out", async () => {
     mockApi({
       "/admin/session": session,

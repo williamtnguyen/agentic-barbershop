@@ -157,6 +157,7 @@ Each line is roughly one small PR.
 - [x] Photo hair read: one photo at the end of the scan, Claude reads hair type, thickness, current length and beard to pre-fill the questions; picks say whether they can be cut today
 - [x] Three steps with a step bar: Scan, Your face (the scan and what it measured), Styles; tap any step reached or use the back button, and answers are kept
 - [x] Build your cut: the consult's picks are bases to choose from photo cards, each with one line on why it suits the face; the client then builds it (sides, how high the fade or taper starts, neckline, top length, beard), with our pick for their face marked, and books it with the full spec in the note
+- [x] Style videos and Instagram: the owner adds photos or short videos from the phone's camera roll (videos go straight to storage), or copies posts from the shop's Instagram, connected once from the admin page ([docs/INSTAGRAM.md](docs/INSTAGRAM.md)); videos play muted on a loop on the consult's picks
 - [ ] Front desk hands style questions to the consult ("what cut suits me?" over chat or text)
 - [ ] Client profile memory; feedback after the cut ("clients with a similar face loved this")
 

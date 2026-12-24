@@ -187,6 +187,17 @@ export class ShopStack extends Stack {
       encryption: s3.BucketEncryption.S3_MANAGED,
       enforceSSL: true,
       removalPolicy: RemovalPolicy.RETAIN,
+      // The admin page sends style videos straight here, on short-lived signed links
+      // (style_photos.py): too big to pass through the API. A link allows one PUT to one
+      // key; this only lets a browser on another origin make it.
+      cors: [
+        {
+          allowedMethods: [s3.HttpMethods.PUT],
+          allowedOrigins: ["*"],
+          allowedHeaders: ["content-type", "cache-control"],
+          maxAge: 3600,
+        },
+      ],
     });
 
     // Daily, in the small hours: saves the counts for any month that has settled. The admin
@@ -208,6 +219,8 @@ export class ShopStack extends Stack {
     data.grantReadWrite(fn, "styles/*");
     // Cuts the owner adds by hand (leaderboard.py): the one leaderboard file the API writes.
     data.grantReadWrite(fn, "leaderboard/added.json");
+    // The Instagram connection (instagram.py), saved when the owner connects.
+    data.grantReadWrite(fn, "instagram/*");
     fn.addEnvironment("DATA_BUCKET", data.bucketName);
     fn.addEnvironment("LEADERBOARD_JOB_FUNCTION", leaderboardFn.functionName);
     leaderboardFn.grantInvoke(fn);
