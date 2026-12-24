@@ -12,7 +12,7 @@ import type { FaceConnections } from "./overlay";
 /** The picture's size in canvas pixels: square, sharp on phones. */
 export const SCAN_SIZE = { width: 720, height: 720 };
 /** The photo's share of the picture's width; the strip to its right holds the ratios. */
-const PHOTO_SHARE = 0.7;
+const PHOTO_SHARE = 0.875;
 export const PHOTO_WIDTH = Math.round(SCAN_SIZE.width * PHOTO_SHARE);
 /** Lines and labels drawn this much bolder than at 1 canvas pixel per 2 screen pixels: the
  * picture shows at a little under half the screen's width, beside its explanations. */
@@ -24,9 +24,10 @@ const LABEL_HEIGHT = 70;
 
 /** The measured lines, in the order ScanResult numbers them. */
 export const SCAN_LINES: { from: keyof typeof LANDMARKS; to: keyof typeof LANDMARKS }[] = [
+  // Top to bottom, like the face: the length (from the top), forehead, cheekbones, jaw.
   { from: "foreheadTop", to: "chin" }, // 1 face length
-  { from: "cheekLeft", to: "cheekRight" }, // 2 cheekbones
-  { from: "foreheadLeft", to: "foreheadRight" }, // 3 forehead
+  { from: "foreheadLeft", to: "foreheadRight" }, // 2 forehead
+  { from: "cheekLeft", to: "cheekRight" }, // 3 cheekbones
   { from: "jawLeft", to: "jawRight" }, // 4 jaw
 ];
 
@@ -118,7 +119,7 @@ export interface Ink {
 }
 
 /** How far the photo's right edge fades into the page, in canvas pixels. */
-const FADE = 200;
+const FADE = 220;
 /** The photo's rounded corners on the left, in canvas pixels (about 8px on a phone). */
 const CORNER = 38;
 

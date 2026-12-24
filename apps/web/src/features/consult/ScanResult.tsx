@@ -52,13 +52,13 @@ export function measuredLines(m: FaceMeasurements, regions: Record<string, strin
       of: "your cheekbone width",
       meaning: LENGTH[regions.length] ?? "",
     },
-    { label: "Cheekbones", value: ratio(1), of: "", meaning: "The widest line. The others are compared to it." },
     {
       label: "Forehead",
       value: ratio(m.foreheadToCheekWidth),
       of: "cheekbones",
       meaning: FOREHEAD[regions.forehead] ?? "",
     },
+    { label: "Cheekbones", value: ratio(1), of: "", meaning: "The widest line. The others are compared to it." },
     {
       label: "Jaw",
       value: ratio(m.jawToCheekWidth),
