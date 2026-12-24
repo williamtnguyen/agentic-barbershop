@@ -1,5 +1,5 @@
 import { AtSign, Clock, MapPin, Moon, Phone, SunMedium } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { SlotText } from "@/components/slot-text";
 import { config } from "@/config";
@@ -26,49 +26,63 @@ function Row({ icon, i, children }: { icon: ReactNode; i: number; children: Reac
   );
 }
 
-const LOOKS: { theme: Theme; label: string; icon: ReactNode }[] = [
-  { theme: "light", label: "Light", icon: <SunMedium /> },
-  { theme: "dark", label: "Dark", icon: <Moon /> },
-];
-
-/** Light or dark, kept on this device (lib/theme.ts): two icons, no words. */
-function Appearance({ i }: { i: number }) {
+/**
+ * Light or dark, kept on this device (lib/theme.ts): one switch, sun one end and moon the
+ * other. A tap flips it; a swipe sets it to the side swiped toward.
+ */
+function ThemeSwitch({ i }: { i: number }) {
   const [theme, setTheme] = useState<Theme>(loadTheme);
+  const start = useRef<number | null>(null);
+  const swiped = useRef(false);
+  const set = (next: Theme) => {
+    saveTheme(next);
+    setTheme(next);
+  };
+  const dark = theme === "dark";
   return (
-    <div
-      role="radiogroup"
-      aria-label="Appearance"
-      className="pull-reveal inline-flex rounded-full bg-white/15 p-[3px] backdrop-blur-sm"
+    <button
+      type="button"
+      role="switch"
+      aria-checked={dark}
+      aria-label="Dark mode"
+      className="pull-reveal relative flex h-9 w-[72px] shrink-0 touch-pan-y items-center justify-between rounded-full bg-white/15 px-2.5 backdrop-blur-sm pointer-coarse:h-11 pointer-coarse:w-[88px] [&_svg]:size-4"
       style={order(i)}
+      onPointerDown={(e) => {
+        start.current = e.clientX;
+        swiped.current = false;
+      }}
+      onPointerUp={(e) => {
+        const dx = start.current === null ? 0 : e.clientX - start.current;
+        start.current = null;
+        if (Math.abs(dx) < 12) return; // a tap: the click flips it
+        swiped.current = true;
+        set(dx > 0 ? "dark" : "light");
+      }}
+      onClick={() => {
+        if (swiped.current) return void (swiped.current = false);
+        set(dark ? "light" : "dark");
+      }}
     >
-      {LOOKS.map((look) => (
-        <button
-          key={look.theme}
-          type="button"
-          role="radio"
-          aria-checked={theme === look.theme}
-          aria-label={look.label}
-          title={look.label}
-          onClick={() => {
-            saveTheme(look.theme);
-            setTheme(look.theme);
-          }}
-          className={cn(
-            "flex size-8 items-center justify-center rounded-full transition-colors pointer-coarse:size-11 [&_svg]:size-4",
-            theme === look.theme ? "bg-white text-neutral-900" : "text-white/85 hover:text-white",
-          )}
-        >
-          {look.icon}
-        </button>
-      ))}
-    </div>
+      <SunMedium aria-hidden className="relative z-10 text-white/80" />
+      <Moon aria-hidden className="relative z-10 text-white/80" />
+      <span
+        aria-hidden
+        className={cn(
+          "absolute top-[3px] left-[3px] grid aspect-square h-[calc(100%-6px)] place-items-center rounded-full bg-white text-neutral-900 transition-transform duration-200 ease-out motion-reduce:transition-none",
+          dark && "translate-x-9 pointer-coarse:translate-x-11",
+        )}
+      >
+        {dark ? <Moon /> : <SunMedium />}
+      </span>
+    </button>
   );
 }
 
 /**
- * What's behind the sheet when it's pulled down: the shop's details (each shows only
- * when set, see config.shop) and a little note, which changes every few seconds while the
- * card is open and is picked fresh, out of sight, when it closes. Last, light or dark.
+ * What's behind the sheet when it's pulled down: a little note on top, which changes every
+ * few seconds while the card is open and is picked fresh, out of sight, when it closes;
+ * then the shop's details (each shows only when set, see config.shop), with the light/dark
+ * switch beside them.
  */
 export function ShopCard({ open }: { open: boolean }) {
   const [note, setNote] = useState(() => pickNote());
@@ -83,58 +97,61 @@ export function ShopCard({ open }: { open: boolean }) {
   }, [open]);
 
   const { hours, address, instagram, phone } = config.shop;
-  let i = 0;
+  let i = 1; // the note first
   const link = "underline decoration-white/40 underline-offset-4 hover:decoration-white";
+  const rows = hours || address || instagram || phone;
   return (
     <div className="space-y-5 px-5 pt-2 pb-6 text-white">
-      {(hours || address || instagram || phone) && (
-        <ul className="space-y-2 text-sm">
-          {hours && (
-            <Row icon={<Clock />} i={i++}>
-              {hours}
-            </Row>
-          )}
-          {address && (
-            <Row icon={<MapPin />} i={i++}>
-              <a
-                className={link}
-                href={`https://maps.apple.com/?q=${encodeURIComponent(address)}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {address}
-              </a>
-            </Row>
-          )}
-          {instagram && (
-            <Row icon={<AtSign />} i={i++}>
-              <a
-                className={link}
-                href={`https://instagram.com/${encodeURIComponent(instagram)}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {instagram}
-              </a>
-            </Row>
-          )}
-          {phone && (
-            <Row icon={<Phone />} i={i++}>
-              <a className={link} href={`tel:${phone.replace(/[^\d+]/g, "")}`}>
-                {phone}
-              </a>
-            </Row>
-          )}
-        </ul>
-      )}
       {/* Two lines tall whatever the note, so a new one never moves the sheet. */}
       <p
         className="pull-reveal text-[22px] leading-[1.1] font-light tracking-[-0.025em]"
-        style={{ ...order(i), ["--slot-line" as string]: "2.2em" }}
+        style={{ ...order(0), ["--slot-line" as string]: "2.2em" }}
       >
         <SlotText text={note} fillers={() => [pickNote(note), pickNote()]} />
       </p>
-      <Appearance i={i + 1} />
+      <div className={cn("flex items-end gap-4", rows ? "justify-between" : "justify-end")}>
+        {rows && (
+          <ul className="min-w-0 space-y-2 text-sm">
+            {hours && (
+              <Row icon={<Clock />} i={i++}>
+                {hours}
+              </Row>
+            )}
+            {address && (
+              <Row icon={<MapPin />} i={i++}>
+                <a
+                  className={link}
+                  href={`https://maps.apple.com/?q=${encodeURIComponent(address)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {address}
+                </a>
+              </Row>
+            )}
+            {instagram && (
+              <Row icon={<AtSign />} i={i++}>
+                <a
+                  className={link}
+                  href={`https://instagram.com/${encodeURIComponent(instagram)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {instagram}
+                </a>
+              </Row>
+            )}
+            {phone && (
+              <Row icon={<Phone />} i={i++}>
+                <a className={link} href={`tel:${phone.replace(/[^\d+]/g, "")}`}>
+                  {phone}
+                </a>
+              </Row>
+            )}
+          </ul>
+        )}
+        <ThemeSwitch i={i} />
+      </div>
     </div>
   );
 }

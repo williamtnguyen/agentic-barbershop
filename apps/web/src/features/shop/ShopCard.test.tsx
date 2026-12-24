@@ -29,22 +29,34 @@ describe("ShopCard", () => {
     expect(shownNote()).toBe(afterClose);
   });
 
-  it("is light unless dark is chosen, and keeps the choice on this device", () => {
+  it("is light unless dark is chosen; a tap flips it and a swipe sets it", () => {
     document.head.insertAdjacentHTML("beforeend", '<meta name="theme-color" content="#f8f8f9">');
     const bar = () => document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content;
     render(<ShopCard open />);
     const root = document.documentElement;
-    expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["", ""]); // icons only
-    expect(screen.getByRole("radio", { name: "Light" })).toBeChecked();
+    const toggle = screen.getByRole("switch", { name: "Dark mode" });
+    expect(toggle).not.toBeChecked();
 
-    fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
+    fireEvent.click(toggle); // a tap, whichever end
+    expect(toggle).toBeChecked();
     expect(root.dataset.theme).toBe("dark");
     expect(localStorage.getItem("theme")).toBe("dark");
-    expect(screen.getByRole("radio", { name: "Dark" })).toBeChecked();
     expect(bar()).toBe("#09090b");
-
-    fireEvent.click(screen.getByRole("radio", { name: "Light" }));
+    fireEvent.click(toggle);
+    expect(toggle).not.toBeChecked();
     expect(root.dataset.theme).toBeUndefined();
+
+    const swipe = (from: number, to: number) => {
+      fireEvent.pointerDown(toggle, { clientX: from });
+      fireEvent.pointerUp(toggle, { clientX: to });
+      fireEvent.click(toggle); // the click that follows a swipe doesn't flip it back
+    };
+    swipe(10, 60);
+    expect(toggle).toBeChecked();
+    swipe(10, 60); // already dark: stays dark
+    expect(toggle).toBeChecked();
+    swipe(60, 10);
+    expect(toggle).not.toBeChecked();
     expect(localStorage.getItem("theme")).toBe("light");
     expect(bar()).toBe("#f8f8f9");
   });
@@ -52,7 +64,7 @@ describe("ShopCard", () => {
   it("opens on dark when it was chosen before", () => {
     localStorage.setItem("theme", "dark");
     render(<ShopCard open={false} />);
-    expect(screen.getByRole("radio", { name: "Dark" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Dark mode" })).toBeChecked();
     localStorage.clear();
   });
 });
