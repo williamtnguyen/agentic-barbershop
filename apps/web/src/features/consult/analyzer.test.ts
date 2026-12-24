@@ -4,8 +4,10 @@ import { type Capture, type FrameState, MIN_SCAN_MS } from "./analyzer";
 import { HAIR_SAMPLES, HAIR_WAIT_MS } from "./hairGate";
 import { syntheticFace } from "./testFace";
 
-// MediaPipe, faked: the face model answers at once; the hair model loads when a test says so.
+// MediaPipe, faked: the face model answers at once; the hair model too, unless a test holds it
+// back ("held": it loads when the test says so) or makes it fail.
 const mp = vi.hoisted(() => ({
+  hairLoads: "now" as "now" | "held" | "fails",
   hair: null as null | { resolve: (segmenter: unknown) => void; reject: (error: Error) => void },
   landmarks: [] as unknown[],
   segments: 0,
@@ -29,19 +31,22 @@ vi.mock("@mediapipe/tasks-vision", () => ({
     FACE_LANDMARKS_RIGHT_IRIS: [],
   },
   ImageSegmenter: {
-    createFromOptions: () =>
-      new Promise((resolve, reject) => {
+    createFromOptions: () => {
+      if (mp.hairLoads === "now") return Promise.resolve(segmenter);
+      if (mp.hairLoads === "fails") return Promise.reject(new Error("no GPU"));
+      return new Promise((resolve, reject) => {
         mp.hair = { resolve, reject };
-      }),
+      });
+    },
   },
 }));
 
 const { createAnalyzer } = await import("./analyzer");
 
-/** Let the hair model's loading finish its promise steps. */
+/** Let setup finish its steps. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-const segmenter = {
+const segmenter = vi.hoisted(() => ({
   segmentForVideo: () => {
     mp.segments++;
     return {
@@ -50,7 +55,7 @@ const segmenter = {
     };
   },
   close: () => {},
-};
+}));
 
 describe("createAnalyzer", () => {
   let nextFrame: () => void;
@@ -76,6 +81,7 @@ describe("createAnalyzer", () => {
   }
 
   beforeEach(() => {
+    mp.hairLoads = "now";
     mp.hair = null;
     mp.segments = 0;
     mp.landmarks = syntheticFace();
@@ -93,59 +99,65 @@ describe("createAnalyzer", () => {
     vi.restoreAllMocks();
   });
 
-  it("is ready to track before the hair model has loaded", async () => {
-    const analyzer = await createAnalyzer();
-    expect(analyzer).toBeDefined();
-    expect(mp.hair).not.toBeNull(); // still loading
+  it("sets up the hair model too before tracking starts, and runs each model once", async () => {
+    mp.hairLoads = "held";
+    let ready = false;
+    const setup = createAnalyzer().then((a) => {
+      ready = true;
+      return a;
+    });
+    for (let i = 0; i < 5; i++) await settle();
+    expect(mp.hair).not.toBeNull();
+    expect(ready).toBe(false);
+    mp.hair!.resolve(segmenter);
+    expect(await setup).toBeDefined();
+    expect(mp.segments).toBe(1); // the warm-up on a blank frame
   });
 
-  it("samples the hairline while measuring when the hair model is already there", async () => {
+  it("reads the hairline only once the face is measured, from a few steady frames", async () => {
     const onCapture = await started();
-    mp.hair!.resolve(segmenter);
-    await settle();
-    frames(30, onCapture);
+    frames(29, onCapture);
+    expect(mp.segments).toBe(1); // only the warm-up while the face is measured
+    frames(1, onCapture); // measured
+    frames(HAIR_SAMPLES, onCapture);
     expect(onCapture).toHaveBeenCalledTimes(1);
-    expect(mp.segments).toBeGreaterThan(HAIR_SAMPLES); // a warm-up, then every third good frame
+    expect(mp.segments).toBe(1 + HAIR_SAMPLES);
+    expect(onCapture.mock.calls[0][0].measurements.lengthToCheekWidth).toBeGreaterThan(0);
   });
 
-  it("waits briefly for hairline samples when the hair model arrives late", async () => {
+  it("starts the hairline samples over when the client moves", async () => {
     const onCapture = await started();
-    frames(30, onCapture);
-    expect(onCapture).not.toHaveBeenCalled(); // face measured, hairline still to come
-
-    mp.hair!.resolve(segmenter);
-    await settle();
+    frames(32, onCapture); // measured, two samples
+    mp.landmarks = syntheticFace({ center: { x: 0.8, y: 0.5 } });
+    frames(1, onCapture);
+    mp.landmarks = syntheticFace();
     frames(HAIR_SAMPLES - 1, onCapture);
     expect(onCapture).not.toHaveBeenCalled();
     frames(1, onCapture);
     expect(onCapture).toHaveBeenCalledTimes(1);
-    expect(onCapture.mock.calls[0][0].measurements.lengthToCheekWidth).toBeGreaterThan(0);
   });
 
   it("skips the hairline rather than keep the client waiting", async () => {
     const onCapture = await started();
-    frames(30, onCapture);
+    frames(30, onCapture); // measured
+    mp.landmarks = syntheticFace({ center: { x: 0.8, y: 0.5 } }); // then they move away
+    frames(1, onCapture);
     clock += HAIR_WAIT_MS;
     frames(1, onCapture);
     expect(onCapture).toHaveBeenCalledWith(expect.objectContaining({ hairline: null, hairlineHidden: false }));
   });
 
   it("doesn't wait on a hair model that failed to load", async () => {
+    mp.hairLoads = "fails"; // on the GPU, then the CPU
     const onCapture = await started();
-    mp.hair!.reject(new Error("no GPU")); // then it tries the CPU
-    await settle();
-    mp.hair!.reject(new Error("offline"));
-    await settle();
     frames(30, onCapture);
     expect(onCapture).toHaveBeenCalledTimes(1);
+    expect(mp.segments).toBe(0);
   });
 
   it("takes at least the minimum scan time, filling the bar evenly", async () => {
-    mp.hair = null;
     const progress: number[] = [];
     const onCapture = await started(MIN_SCAN_MS, (state) => progress.push(state.progress));
-    mp.hair!.resolve(segmenter);
-    await settle();
 
     frames(30, onCapture); // face measured after ~1 s...
     expect(onCapture).not.toHaveBeenCalled(); // ...but the scan keeps going
@@ -158,8 +170,6 @@ describe("createAnalyzer", () => {
 
   it("starts the minimum over when the client moves before the face is measured", async () => {
     const onCapture = await started(MIN_SCAN_MS);
-    mp.hair!.resolve(segmenter);
-    await settle();
     frames(20, onCapture);
     mp.landmarks = syntheticFace({ center: { x: 0.8, y: 0.5 } }); // off-center: not a good frame
     frames(1, onCapture);

@@ -170,7 +170,7 @@ export function VisitsPanel({ onBook, onBookAgain }: { onBook: () => void; onBoo
               aria-selected={sub === s.id}
               onClick={() => setSub(s.id)}
               className={cn(
-                "h-9 rounded-full text-sm transition-colors pointer-coarse:h-11",
+                "tap h-9 rounded-full text-sm transition-colors",
                 sub === s.id ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
               )}
             >

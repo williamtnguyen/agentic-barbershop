@@ -207,51 +207,49 @@ function growth(months: number | null) {
 
 type Media = NonNullable<StyleRecommendation["media"]>[number];
 
-/** The shop's photos and videos of a cut, one at a time; swipe for the rest. Videos play
- * muted on a loop, like a reel. */
-function PhotoStrip({ cut, media }: { cut: string; media: Media[] }) {
-  const [at, setAt] = useState(0);
+/** One photo or video of a cut. Videos play muted on a loop, like a reel. */
+function Shot({ cut, item, n, className }: { cut: string; item: Media; n?: number; className?: string }) {
+  const label = `${cut} cut at the shop`;
+  return item.kind === "video" ? (
+    <video
+      src={item.url}
+      poster={item.poster ?? undefined}
+      autoPlay
+      muted
+      loop
+      playsInline
+      preload="metadata"
+      aria-label={n ? `${label}, video ${n}` : `${label}, video`}
+      className={cn("object-cover", className)}
+    />
+  ) : (
+    <img
+      src={item.url}
+      alt={n ? `${label}, photo ${n}` : label}
+      loading="lazy"
+      className={cn("object-cover", className)}
+    />
+  );
+}
+
+function mediaOf(rec: StyleRecommendation): Media[] {
+  if (rec.media?.length) return rec.media;
+  return (rec.photos ?? []).map((url) => ({ kind: "photo" as const, url, poster: null }));
+}
+
+/** The shop's other photos and videos of a cut (the card shows the first), in a row. */
+function MoreMedia({ cut, media }: { cut: string; media: Media[] }) {
   return (
-    <div className="relative w-32 shrink-0">
-      <ul
-        aria-label={`Photos of ${cut}`}
-        className="flex snap-x snap-mandatory overflow-x-auto rounded-2xl bg-muted [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
-      >
-        {media.map((m, i) => (
-          <li key={m.url} className="w-full shrink-0 snap-center">
-            {m.kind === "video" ? (
-              <video
-                src={m.url}
-                poster={m.poster ?? undefined}
-                autoPlay
-                muted
-                loop
-                playsInline
-                preload="metadata"
-                aria-label={`${cut} cut at the shop, video ${i + 1}`}
-                className="aspect-[4/5] w-full object-cover"
-              />
-            ) : (
-              <img
-                src={m.url}
-                alt={`${cut} cut at the shop, photo ${i + 1}`}
-                loading="lazy"
-                className="aspect-[4/5] w-full object-cover"
-              />
-            )}
-          </li>
-        ))}
-      </ul>
-      {media.length > 1 && (
-        <span
-          aria-hidden
-          className="pointer-events-none absolute right-1.5 bottom-1.5 rounded-full bg-black/55 px-1.5 py-0.5 text-[11px] font-medium text-white tabular-nums"
-        >
-          {Math.min(at, media.length - 1) + 1}/{media.length}
-        </span>
-      )}
-    </div>
+    <ul
+      aria-label={`More of ${cut}`}
+      className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      {media.map((m, i) => (
+        <li key={m.url} className="w-20 shrink-0">
+          <Shot cut={cut} item={m} n={i + 2} className="aspect-[4/5] w-full rounded-xl bg-muted" />
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -281,7 +279,7 @@ function Chips<T extends string>({
             aria-checked={value === key}
             onClick={() => onChange(key)}
             className={cn(
-              "flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-sm transition-colors pointer-coarse:h-11",
+              "tap flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors",
               value === key ? "border-transparent bg-foreground text-background" : "hover:bg-accent",
             )}
           >
@@ -299,45 +297,67 @@ function Chips<T extends string>({
   );
 }
 
-function Picture({ rec, className }: { rec: StyleRecommendation; className?: string }) {
-  const photo = rec.photos?.[0];
-  return photo ? (
-    <img src={photo} alt={`${rec.cut} cut at the shop`} loading="lazy" className={cn("object-cover", className)} />
-  ) : (
-    <div aria-hidden className={cn("grid place-items-center bg-muted text-muted-foreground", className)}>
-      <Scissors className="size-6" />
-    </div>
+/** Up to two initials: "Warrior cut" is WC. */
+function initials(name: string) {
+  return name
+    .split(/[\s-]+/)
+    .filter((w) => /^[A-Za-z0-9]/.test(w))
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join("");
+}
+
+/** A card's picture: the first photo, or the first video playing while its card is picked
+ * (its still otherwise). With none yet, a tile in the page's colour with the cut's initials. */
+function CardPicture({ rec, playing }: { rec: StyleRecommendation; playing: boolean }) {
+  const first = mediaOf(rec)[0];
+  const frame = "aspect-[4/5] h-full w-full";
+  if (first?.kind === "video" && playing) return <Shot cut={rec.cut} item={first} className={frame} />;
+  const still = first?.kind === "video" ? first.poster : first?.url;
+  if (still) return <Shot cut={rec.cut} item={{ kind: "photo", url: still, poster: null }} className={frame} />;
+  return (
+    <span
+      className={cn(
+        frame,
+        "relative flex flex-col justify-between bg-[color-mix(in_oklab,var(--chart)_14%,transparent)] p-3",
+      )}
+    >
+      <span aria-hidden className="text-5xl leading-none font-light tracking-tight text-[var(--chart)]">
+        {initials(rec.cut)}
+      </span>
+      <span className="text-[11px] text-muted-foreground">No photo yet</span>
+    </span>
   );
 }
 
-/** Step 1: a base to build on, as photo cards in a row; swipe for more. */
+/** Step 1: a base to build on, as cards in a row (words left, picture right); swipe for more. */
 function BaseCards({ picks, at, onPick }: { picks: StyleRecommendation[]; at: number; onPick: (i: number) => void }) {
   return (
     <ul
       aria-label="Styles for you"
-      className="-mx-4 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 pt-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {picks.map((rec, i) => (
-        <li key={rec.cut_id} className="w-40 shrink-0 snap-start">
-          <button type="button" aria-pressed={i === at} onClick={() => onPick(i)} className="block w-full text-left">
-            <span className="relative block">
-              <Picture
-                rec={rec}
-                className={cn(
-                  "aspect-[4/5] w-full rounded-2xl ring-offset-2 ring-offset-background transition-shadow",
-                  i === at && "ring-2 ring-foreground",
-                )}
-              />
-              {i === 0 && (
-                <span className="absolute top-2 left-2 rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium text-foreground">
-                  Top pick
+        <li key={rec.cut_id} className="w-[86%] max-w-sm shrink-0 snap-start">
+          <button
+            type="button"
+            aria-pressed={i === at}
+            onClick={() => onPick(i)}
+            className={cn(
+              "grid w-full grid-cols-2 overflow-hidden rounded-2xl border bg-card text-left transition-shadow",
+              i === at && "border-foreground ring-1 ring-foreground",
+            )}
+          >
+            <span className="flex min-w-0 flex-col p-3">
+              {i === 0 && <span className="mb-1.5 text-[11px] font-medium text-[var(--chart)]">Top pick</span>}
+              <span className="text-lg leading-tight font-semibold tracking-tight">{rec.cut}</span>
+              {rec.reasons[0] && (
+                <span className="mt-1 line-clamp-4 text-xs leading-snug text-muted-foreground">
+                  {sentence(rec.reasons[0].text)}
                 </span>
               )}
             </span>
-            <span className="mt-2 block leading-tight font-semibold">{rec.cut}</span>
-            {rec.reasons[0] && (
-              <span className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{sentence(rec.reasons[0].text)}</span>
-            )}
+            <CardPicture rec={rec} playing={i === at} />
           </button>
         </li>
       ))}
@@ -355,7 +375,7 @@ function Builder({ rec, onBook }: { rec: StyleRecommendation; onBook: (pick: Sty
   const bestSide = options.find((o) => o.recommended);
   const kinds = [...new Set(options.map((o) => o.kind))];
   const levels = options.filter((o) => o.kind === side.kind && o.level);
-  const photos = rec.photos ?? [];
+  const more = mediaOf(rec).slice(1);
 
   function pickKind(kind: SideOption["kind"]) {
     if (kind === side.kind) return;
@@ -367,35 +387,28 @@ function Builder({ rec, onBook }: { rec: StyleRecommendation; onBook: (pick: Sty
   }
 
   return (
-    <section aria-label={`Build your ${rec.cut}`} className="rise-in space-y-4 rounded-[20px] border bg-card p-4">
-      <div className="flex items-start gap-3">
-        {photos.length > 0 ? (
-          <PhotoStrip
-            cut={rec.cut}
-            media={rec.media?.length ? rec.media : photos.map((url) => ({ kind: "photo", url, poster: null }))}
-          />
-        ) : (
-          <Picture rec={rec} className="aspect-[4/5] w-20 shrink-0 rounded-xl" />
-        )}
-        <div className="min-w-0 flex-1">
-          <h3 className="text-xl leading-tight font-semibold tracking-tight">{rec.cut}</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {[side.name, `${NECKLINES[build.neckline].name.toLowerCase()} neckline`, beard?.name]
-              .filter(Boolean)
-              .join(", ")}
-          </p>
-          <p className="mt-2 flex items-center gap-1.5 text-sm">
+    <section aria-label={`Build your ${rec.cut}`} className="rise-in space-y-3.5 rounded-[20px] border bg-card p-4">
+      <div>
+        <h3 className="text-xl leading-tight font-semibold tracking-tight">{rec.cut}</h3>
+        <p className="mt-0.5 text-sm text-muted-foreground">
+          {[side.name, `${NECKLINES[build.neckline].name.toLowerCase()} neckline`, beard?.name]
+            .filter(Boolean)
+            .join(", ")}
+        </p>
+        <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <span className="flex items-center gap-1.5">
             <Clock className="size-4 shrink-0 text-muted-foreground" aria-hidden />
             Every {side.weeks_between_cuts} weeks
-          </p>
+          </span>
           {rec.months_to_grow ? (
-            <p className="mt-1 flex items-center gap-1.5 text-sm">
+            <span className="flex items-center gap-1.5">
               <Sprout className="size-4 shrink-0 text-muted-foreground" aria-hidden />
               {growth(rec.months_to_grow)}
-            </p>
+            </span>
           ) : null}
-        </div>
+        </p>
       </div>
+      {more.length > 0 && <MoreMedia cut={rec.cut} media={more} />}
 
       {kinds.length > 1 && (
         <Chips
@@ -457,7 +470,7 @@ function Builder({ rec, onBook }: { rec: StyleRecommendation; onBook: (pick: Sty
         </p>
       </details>
       <Button
-        className="w-full pointer-coarse:h-11"
+        className="w-full"
         onClick={() => onBook({ style: styleName(rec, build), note: bookingNote(rec, build) })}
       >
         <CalendarDays />
@@ -517,7 +530,7 @@ export function StylePicks({
   }, [face, texture, thickness, currentTop, fromPhoto.beard, jaw, angularJaw, look, retry]);
 
   return (
-    <section className="space-y-5" aria-labelledby="styles-heading">
+    <section className="space-y-4" aria-labelledby="styles-heading">
       <div>
         <h2 id="styles-heading" className="text-lg font-semibold">
           Styles for you
@@ -608,7 +621,7 @@ export function StylePicks({
       {!picks && loading && <Loading>Finding styles for you…</Loading>}
 
       {picks && picks.length > 0 && (
-        <div className={cn("space-y-4 transition-opacity", loading && "opacity-60")} aria-busy={loading}>
+        <div className={cn("space-y-3 transition-opacity", loading && "opacity-60")} aria-busy={loading}>
           <BaseCards picks={picks} at={Math.min(open, picks.length - 1)} onPick={setOpen} />
           <Builder
             key={picks[Math.min(open, picks.length - 1)].cut_id}

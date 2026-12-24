@@ -43,6 +43,23 @@
   --ring: #55555b;
   --success: #4ade80;
 }
+/* A tap area at least 44px each way on touch screens, around a control that looks smaller:
+   compact chips and buttons stay easy to hit. The control needs no other ::after. */
+@utility tap {
+  position: relative;
+  @media (pointer: coarse) {
+    &::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
+  }
+}
+
 /* Tailwind's dark: follows it too. */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 

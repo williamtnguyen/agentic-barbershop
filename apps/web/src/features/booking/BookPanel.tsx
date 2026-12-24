@@ -348,7 +348,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
   const day = time?.start.slice(0, 10);
 
   return (
-    <div className="space-y-8 px-4 py-5">
+    <div className="space-y-6 px-4 py-4">
       {style && (
         <div className="rise-in flex items-start gap-3 rounded-[20px] border px-4 py-3">
           <Scissors className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -411,7 +411,7 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
                   aria-checked={selected}
                   onClick={() => chooseService(s)}
                   className={cn(
-                    "flex w-full items-center gap-4 px-4 py-3.5 text-left transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset",
+                    "flex w-full items-center gap-4 px-4 py-3 text-left transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset",
                     i > 0 && "border-t",
                     selected ? "bg-foreground text-background" : "hover:bg-accent",
                   )}
@@ -430,15 +430,16 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
                     {s.description && (
                       <span
                         className={cn(
-                          "mt-1.5 block text-sm",
-                          selected ? "text-background/70" : "text-muted-foreground",
+                          // Two lines until picked; the picked one shows it all.
+                          "mt-1 text-sm",
+                          selected ? "block text-background/70" : "line-clamp-2 text-muted-foreground",
                         )}
                       >
                         {s.description}
                       </span>
                     )}
                   </span>
-                  <span className="text-xl font-light tracking-[-0.02em] tabular-nums">{s.price}</span>
+                  <span className="text-lg font-light tracking-[-0.02em] tabular-nums">{s.price}</span>
                 </button>
               );
             })}
