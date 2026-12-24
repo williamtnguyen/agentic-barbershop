@@ -263,8 +263,15 @@ def _time_label(slot_start) -> str:
     return slot_start.strftime("%-I:%M %p")
 
 
+def by_price(services: list[Service]) -> list[Service]:
+    """Priciest first (the full cut leads, so the page's soonest opening is for it); a
+    service without a set price goes last. Ties keep Square's order."""
+    return sorted(services, key=lambda s: (s.price_cents is None, -(s.price_cents or 0)))
+
+
 @router.get("/services")
 def list_services(backend: Backend) -> list[ServiceOut]:
+    """The services, priciest first."""
     try:
         services = backend.list_services()
     except SquareError as error:
@@ -278,7 +285,7 @@ def list_services(backend: Backend) -> list[ServiceOut]:
             price=s.price_display,
             description=s.description,
         )
-        for s in services
+        for s in by_price(services)
     ]
 
 

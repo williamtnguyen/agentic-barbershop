@@ -105,6 +105,7 @@ Each line is roughly one small PR.
 - [x] Codespaces dev environment and one-command local start
 - [x] Booking calendar: pick a service, day and time without chatting
 - [x] Soonest opening on the Book tab: next time and how many still fit this week, per service, with one-tap booking
+- [x] Services listed priciest first, so the full cut leads and the soonest opening is for it; dark mode is a warm charcoal (ember) rather than black
 - [x] Reschedule and cancel by chat or on the web, with a booking reference
 - [x] Reply suggestions: tappable next replies after every answer, from a separate background call; never personal details, and some open the consult or the booking calendar
 - [x] Admin sign-in hardened: a salted scrypt hash of the password, 30-minute sessions kept on the device, the bot check on sign-in; the name links back to the shop, and the shop's pull-down card shows the owner the way back, the time left and signing out
