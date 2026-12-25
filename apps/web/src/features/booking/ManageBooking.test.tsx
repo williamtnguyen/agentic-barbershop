@@ -107,7 +107,10 @@ describe("ManageBooking", () => {
     await user.click(screen.getByRole("button", { name: /^Move to/ }));
 
     expect(await screen.findByRole("heading", { name: "Booking moved" })).toBeInTheDocument();
-    expect(screen.getByText(/now Saturday, November 21 at 10:00 AM/)).toBeInTheDocument();
+    expect(screen.getByText("Saturday, November 21 at 10:00 AM")).toBeInTheDocument();
+    // The old time stays, crossed out, so it's plain what changed.
+    expect(screen.getByText("Thursday, November 19 at 12:00 PM")).toHaveClass("line-through");
+    expect(screen.getByText("#7KQ2XD")).toBeInTheDocument();
     expect(reschedule).toHaveBeenCalledWith({
       phone: "408 555 0123",
       reference: "7KQ2XD",

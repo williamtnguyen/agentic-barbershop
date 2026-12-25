@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { cn } from "@/lib/utils";
 
+import { Loading, Skeleton } from "@/components/skeleton";
 import { Button } from "@/components/ui/button";
 import { toDateString } from "@/components/ui/calendar";
 import { ApiError, getSchedule, type BookingPayment, type ScheduleDay, type ScheduledBooking } from "@/lib/api";
@@ -325,9 +326,10 @@ export function SchedulePanel({ token, onSignedOut }: { token: string; onSignedO
           </p>
         )}
         {days === null ? (
-          <div className="space-y-2" aria-label="Loading bookings">
+          <div className="space-y-2" aria-busy>
+            <Loading>Getting the schedule…</Loading>
             {[0, 1, 2].map((i) => (
-              <div key={i} className="h-16 animate-pulse rounded-2xl bg-muted" />
+              <Skeleton key={i} className="h-16 rounded-2xl" />
             ))}
           </div>
         ) : view === "list" ? (

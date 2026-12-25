@@ -245,6 +245,16 @@
 
 /* --- Motion ---------------------------------------------------------------------- */
 
+/* Skeleton's sheen (components/skeleton.tsx). */
+@keyframes sheen {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
 @keyframes rise-in {
   from {
     opacity: 0;

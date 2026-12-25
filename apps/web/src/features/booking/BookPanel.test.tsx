@@ -117,7 +117,7 @@ describe("BookPanel", () => {
     mockApi({ next: () => ({ status: 502, body: { detail: "down" } }) });
     render(<BookPanel />);
     await screen.findByRole("radio", { name: /Clipper Cut/ });
-    await waitFor(() => expect(screen.queryByLabelText("Loading the soonest opening")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText("Finding the soonest opening…")).not.toBeInTheDocument());
     expect(screen.queryByRole("region", { name: "Soonest opening" })).not.toBeInTheDocument();
   });
 
@@ -386,7 +386,7 @@ describe("BookPanel", () => {
       return original(input, init);
     });
     render(<BookPanel />);
-    expect(screen.getByLabelText("Loading services")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByText("Loading services…").closest("[aria-busy]")).toHaveAttribute("aria-busy", "true");
     const user = await pickClipperThursdayNoon();
     await user.type(screen.getByLabelText("First name"), "Sam");
     await user.type(screen.getByLabelText(/Mobile number/), "(408) 555-0123");
