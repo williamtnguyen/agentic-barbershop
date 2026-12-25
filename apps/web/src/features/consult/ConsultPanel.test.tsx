@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -340,14 +340,15 @@ describe("ConsultPanel", () => {
       await user.click(screen.getByRole("button", { name: "Start camera" }));
       await act(async () => captured(CAPTURE));
       await screen.findByRole("heading", { name: "oval" });
-      expect(scrollTo).toHaveBeenLastCalledWith({ top: 0 }); // onto Your face
+      // The scroll runs after the step renders: wait for it rather than racing it on a busy machine.
+      await waitFor(() => expect(scrollTo).toHaveBeenLastCalledWith({ top: 0 })); // onto Your face
 
       scrollTo.mockClear();
       await user.click(screen.getByRole("button", { name: "See styles for you" }));
-      expect(scrollTo).toHaveBeenCalledWith({ top: 0 });
+      await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 0 }));
       scrollTo.mockClear();
       await user.click(stepButton("Your face")!);
-      expect(scrollTo).toHaveBeenCalledWith({ top: 0 });
+      await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 0 }));
     });
 
     it("goes back a step with the browser's back button", async () => {
