@@ -16,6 +16,7 @@ import { grabPhoto } from "./photo";
 import { HOLD_STILL } from "./quality";
 import { FaceGuideArt, ScanTips } from "./ScanIntro";
 import { ScanResult } from "./ScanResult";
+import { skinLightnessOf } from "./skinTone";
 import { type StylePick, StylePicks } from "./StylePicks";
 
 type Step = "intro" | "starting" | "live" | "measuring" | "result" | "error";
@@ -187,6 +188,8 @@ export function ConsultPanel({
   // Each scan gets a number, so a slow read from an earlier scan can't land on a newer one.
   const attempt = useRef(0);
   const [copied, setCopied] = useState(false);
+  // How light the skin looked in the photo, for the styles' drawings (skinTone.ts).
+  const [skin, setSkin] = useState<number | null>(null);
   // Development only: how long the client waited for face tracking after the camera started.
   const [waited, setWaited] = useState<number | null>(null);
 
@@ -214,6 +217,20 @@ export function ConsultPanel({
     if (step !== "result" || !capture || !profile) return;
     report.current({ capture, profile, hairRead: hairRead ?? null, photoUrl, view, reached });
   }, [step, capture, profile, hairRead, photoUrl, view, reached]);
+
+  // Read on the phone from the photo already taken; a failure just shows the first drawings.
+  const landmarks = capture?.landmarks ?? null;
+  useEffect(() => {
+    setSkin(null);
+    if (!photoUrl || !landmarks) return;
+    let current = true;
+    skinLightnessOf(photoUrl, landmarks)
+      .then((l) => current && setSkin(l))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [photoUrl, landmarks]);
 
   // The back button: show the step its history entry holds, if the client has reached it.
   const latest = useRef({ reached, step });
@@ -602,7 +619,14 @@ export function ConsultPanel({
           hidden={view !== "styles"}
           className="outline-none"
         >
-          <StylePicks key={attempt.current} face={face} profile={profile} hairRead={hairRead} onBook={onBook} />
+          <StylePicks
+            key={attempt.current}
+            face={face}
+            profile={profile}
+            hairRead={hairRead}
+            skin={skin}
+            onBook={onBook}
+          />
         </section>
       )}
     </div>
