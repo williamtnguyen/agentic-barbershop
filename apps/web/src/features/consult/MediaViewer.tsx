@@ -6,7 +6,15 @@ import { config } from "@/config";
 import type { StyleRecommendation } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-export type Media = NonNullable<StyleRecommendation["media"]>[number];
+/** A photo or video of the shop's, or the style's drawing (src/lib/styleArt.ts). */
+export type Media = NonNullable<StyleRecommendation["media"]>[number] | { kind: "drawing"; url: string; poster: null };
+
+/** What a picture of a cut is called: "Quiff cut at the shop, photo 2", "Drawing of a quiff". */
+export function mediaLabel(cut: string, m: Media, n?: number) {
+  if (m.kind === "drawing") return `Drawing of ${cut}`;
+  if (n) return `${atTheShop(cut)}, ${m.kind} ${n}`;
+  return m.kind === "video" ? `${atTheShop(cut)}, video` : atTheShop(cut);
+}
 
 /** "French crop cut at the shop", but "Crew cut at the shop", not "Crew cut cut". */
 export function atTheShop(cut: string) {
@@ -168,7 +176,9 @@ export function MediaViewer({
       >
         <div className="flex items-start justify-between gap-3 pb-3">
           <div className="min-w-0">
-            <p className="truncate text-xs text-muted-foreground">{config.businessName}</p>
+            <p className="truncate text-xs text-muted-foreground">
+              {current?.kind === "drawing" ? "Drawing" : config.businessName}
+            </p>
             <h2 className="truncate text-xl leading-tight font-semibold tracking-tight">{cut}</h2>
             {media.length > 1 && (
               <p className="mt-0.5 text-xs text-muted-foreground tabular-nums" aria-live="polite">
@@ -205,13 +215,13 @@ export function MediaViewer({
                   playsInline
                   autoPlay={i === start}
                   preload={Math.abs(i - start) <= 1 ? "auto" : "metadata"}
-                  aria-label={`${atTheShop(cut)}, video ${i + 1}`}
+                  aria-label={mediaLabel(cut, m, i + 1)}
                   className="max-h-full max-w-full rounded-2xl shadow-2xl"
                 />
               ) : (
                 <img
                   src={m.url}
-                  alt={`${atTheShop(cut)}, photo ${i + 1}`}
+                  alt={mediaLabel(cut, m, i + 1)}
                   draggable={false}
                   decoding="async"
                   loading={Math.abs(i - start) <= 1 ? "eager" : "lazy"}

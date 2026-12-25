@@ -167,6 +167,7 @@ Each line is roughly one small PR.
 - [x] Face scan labels off the face: the photo takes the left of the scan picture and each ratio stands in a strip on the right, pointing to what it measures, moved apart where two would overlap
 - [x] Consult polish: the scan photo fades into the page with the ratios on the page's own colour; photos up close show the shop, the cut and which photo it is over the blurred page, with space between them and a quick zoom in and out; the Consult and Visits tabs load in the background so the first screen loads less
 - [x] Admin Manage tab: the leaderboard and client tools (cuts booked outside the app, now for clients who never booked through the app too, by name and number; hiding someone; the recount; duplicate profiles) and whether the Instagram connection still works; the assistant is the last tab
+- [x] Style drawings: every drawn style shows a drawing first, then the shop's photos, fading slowly from one to the next on its card; the owner's own styles (a 70/30 or 60/40 split, curtains) are matched by name
 - [ ] Front desk hands style questions to the consult ("what cut suits me?" over chat or text)
 - [ ] Client profile memory; feedback after the cut ("clients with a similar face loved this")
 

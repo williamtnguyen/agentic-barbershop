@@ -25,6 +25,7 @@ import {
   type StyleCatalog,
   type StylePhotos,
 } from "@/lib/api";
+import { drawingFor, portraitOf } from "@/lib/styleArt";
 import { cn } from "@/lib/utils";
 
 import { type PickedVideo, readVideo } from "./readVideo";
@@ -308,7 +309,9 @@ function summary(style: StylePhotos) {
     style.custom && "Yours",
     style.edited && "Edited",
     style.photos.length === 0
-      ? "no photo yet"
+      ? drawingFor(style.id, style.name)
+        ? "drawing, no photo yet"
+        : "no photo yet"
       : `${style.photos.length} ${style.photos.length === 1 ? "photo" : "photos"}`,
   ]
     .filter(Boolean)
@@ -630,7 +633,9 @@ function InstagramPicker({
 
 function Thumb({ style }: { style: StylePhotos }) {
   const first = style.photos[0];
-  const still = first?.kind === "video" ? first.poster : first?.url;
+  const drawn = drawingFor(style.id, style.name);
+  // The first photo, else the style's drawing (shown first on the consult either way).
+  const still = first?.kind === "video" ? first.poster : (first?.url ?? (drawn ? portraitOf(drawn) : undefined));
   return still ? (
     <img src={still} alt="" className="size-14 shrink-0 rounded-xl object-cover" loading="lazy" />
   ) : first ? (
