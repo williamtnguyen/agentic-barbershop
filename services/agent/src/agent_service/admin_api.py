@@ -82,6 +82,7 @@ from agent_service.style_photos import (
     photos_by_cut,
     remove_all,
     remove_photo,
+    reorder_photos,
     start_video,
 )
 from agent_service.usage import record_model_call
@@ -986,6 +987,24 @@ def style_from_instagram(
         bring_over(store, cut_id, body.post_id, linked, request.app.state.instagram_http, now())
     except (InstagramError, PhotoError) as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    return _style(store, cut_id)
+
+
+class PhotoOrder(BaseModel):
+    # Every photo and video of the style, by id, first to last.
+    ids: list[str] = Field(max_length=50)
+
+
+@router.put("/styles/{cut_id}/photos/order", dependencies=[Admin])
+def reorder_style_photos(cut_id: str, body: PhotoOrder, request: Request) -> StylePhotos:
+    """Put a style's photos in a new order; the first is the one clients see first."""
+    store = request.app.state.get_photo_store()
+    if cut_id not in cut_ids(store):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That style isn't in the catalog.")
+    try:
+        reorder_photos(store, cut_id, body.ids)
+    except PhotoError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
     return _style(store, cut_id)
 
 

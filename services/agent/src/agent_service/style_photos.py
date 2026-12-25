@@ -238,7 +238,8 @@ def _photo(store: PhotoStore, cut_id: str, entry: dict) -> Photo:
 
 
 def photos_by_cut(store: PhotoStore) -> dict[str, list[Photo]]:
-    """Every cut's photos and videos, oldest first, by cut id. Cuts without any are left
+    """Every cut's photos and videos, in the owner's order (oldest first unless moved), by
+    cut id. Cuts without any are left
     out."""
     index = store.load_index()
     return {
@@ -368,6 +369,20 @@ def remove_photo(store: PhotoStore, cut_id: str, photo_id: str) -> list[Photo]:
         store.save_index(index)  # off the site first, then the files
         for key in _keys(cut_id, gone[0]):
             store.delete(key)
+    return photos_by_cut(store).get(cut_id, [])
+
+
+def reorder_photos(store: PhotoStore, cut_id: str, photo_ids: list[str]) -> list[Photo]:
+    """Put a cut's photos and videos in the owner's order (the first is the one the consult
+    shows first); returns the cut's photos. The ids must be exactly the cut's own: if one was
+    added or removed meanwhile, nothing changes."""
+    index = store.load_index()
+    photos = [p for p in index.get(cut_id, []) if isinstance(p, dict) and "id" in p]
+    by_id = {p["id"]: p for p in photos}
+    if len(photo_ids) != len(by_id) or set(photo_ids) != set(by_id):
+        raise PhotoError("The photos changed since the page loaded. Refresh and try again.")
+    index[cut_id] = [by_id[i] for i in photo_ids]
+    store.save_index(index)
     return photos_by_cut(store).get(cut_id, [])
 
 

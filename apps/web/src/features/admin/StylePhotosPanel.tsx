@@ -1,4 +1,33 @@
-import { AtSign, ChevronLeft, ChevronRight, Film, ImagePlus, Play, Plus, Search, X } from "lucide-react";
+import {
+  closestCenter,
+  DndContext,
+  type DragEndEvent,
+  KeyboardSensor,
+  MouseSensor,
+  TouchSensor,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import {
+  arrayMove,
+  horizontalListSortingStrategy,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import {
+  AtSign,
+  ChevronLeft,
+  ChevronRight,
+  Film,
+  GripHorizontal,
+  ImagePlus,
+  Play,
+  Plus,
+  Search,
+  X,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Spinner } from "@/components/spinner";
@@ -21,6 +50,7 @@ import {
   type DeletedStyle,
   removeStyle,
   removeStylePhoto,
+  reorderStylePhotos,
   resetStyle,
   type StyleCatalog,
   type StylePhotos,
@@ -647,6 +677,53 @@ function Thumb({ style }: { style: StylePhotos }) {
   );
 }
 
+/**
+ * One photo in the style's row, to drag into a new place: held on a touch screen, dragged
+ * with a mouse, or from its grip with the keyboard (space, arrows, space).
+ */
+function SortablePhoto({
+  photo,
+  index,
+  locked,
+  children,
+}: {
+  photo: StylePhotos["photos"][number];
+  index: number;
+  locked: boolean;
+  children: React.ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
+    id: photo.id,
+    disabled: locked,
+  });
+  return (
+    <li
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      // Pointer and touch start a drag anywhere on the photo; keys only from the grip, so
+      // space on the remove button still removes.
+      onMouseDown={listeners?.onMouseDown as React.MouseEventHandler | undefined}
+      onTouchStart={listeners?.onTouchStart as React.TouchEventHandler | undefined}
+      className={cn(
+        "relative shrink-0 touch-manipulation select-none [-webkit-touch-callout:none] [&_img]:pointer-events-none",
+        isDragging && "z-10 scale-105 rounded-xl shadow-lg ring-2 ring-foreground/70 transition-[scale,box-shadow]",
+      )}
+    >
+      {children}
+      <button
+        type="button"
+        ref={setActivatorNodeRef}
+        {...attributes}
+        onKeyDown={listeners?.onKeyDown as React.KeyboardEventHandler | undefined}
+        aria-label={`Move photo ${index + 1}`}
+        className="absolute bottom-1 left-1 grid size-7 place-items-center rounded-full bg-black/55 text-white"
+      >
+        <GripHorizontal aria-hidden className="size-3.5" />
+      </button>
+    </li>
+  );
+}
+
 function StyleEditor({
   token,
   style,
@@ -716,6 +793,39 @@ function StyleEditor({
     }
   }
 
+  // A mouse drags after a few pixels; a finger after holding still a moment, so the row
+  // still scrolls with a swipe.
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const place = (id: string | number) => style.photos.findIndex((p) => p.id === id) + 1;
+
+  async function reorder({ active, over }: DragEndEvent) {
+    if (!over || active.id === over.id) return;
+    const before = style;
+    const ids = style.photos.map((p) => p.id);
+    const photos = arrayMove(style.photos, ids.indexOf(String(active.id)), ids.indexOf(String(over.id)));
+    onChange({ ...style, photos }); // moves at once; put back if saving fails
+    setBusy("ordering");
+    setError(null);
+    try {
+      onChange(
+        await reorderStylePhotos(
+          token,
+          style.id,
+          photos.map((p) => p.id),
+        ),
+      );
+    } catch (err) {
+      onChange(before);
+      failed(err);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function remove(photoId: string) {
     if (removing !== photoId) return setRemoving(photoId);
     setBusy(photoId);
@@ -733,58 +843,89 @@ function StyleEditor({
   return (
     <section aria-label={`Photos of ${style.name}`} className="mt-3 space-y-4 rounded-[20px] border p-4">
       {style.photos.length > 0 && (
-        <ul aria-label="Photos" className="flex gap-2 overflow-x-auto pb-1">
-          {style.photos.map((p, i) => (
-            <li key={p.id} className="relative shrink-0">
-              {p.kind === "video" ? (
-                <span className="relative block">
-                  {p.poster ? (
-                    <img
-                      src={p.poster}
-                      alt={`${style.name}, video ${i + 1}`}
-                      className="aspect-[4/5] w-24 rounded-xl object-cover"
-                    />
-                  ) : (
-                    <video
-                      src={`${p.url}#t=0.1`}
-                      muted
-                      playsInline
-                      preload="metadata"
-                      aria-label={`${style.name}, video ${i + 1}`}
-                      className="aspect-[4/5] w-24 rounded-xl bg-muted object-cover"
-                    />
-                  )}
-                  <Play
-                    aria-hidden
-                    className="absolute top-1.5 left-1.5 size-5 rounded-full bg-black/55 p-1 text-white"
-                  />
-                </span>
-              ) : (
-                <img
-                  src={p.url}
-                  alt={`${style.name}, photo ${i + 1}`}
-                  className="aspect-[4/5] w-24 rounded-xl object-cover"
-                />
-              )}
-              {p.source === "instagram" && (
-                <AtSign
-                  aria-label="From Instagram"
-                  className="absolute top-1.5 right-1.5 size-5 rounded-full bg-black/55 p-1 text-white"
-                />
-              )}
-              <Button
-                variant={removing === p.id ? "destructive" : "secondary"}
-                size="sm"
-                className="absolute right-1 bottom-1 h-7 px-2 text-xs pointer-coarse:h-9"
-                disabled={busy !== null}
-                onClick={() => remove(p.id)}
-                aria-label={removing === p.id ? `Tap again to remove photo ${i + 1}` : `Remove photo ${i + 1}`}
-              >
-                {busy === p.id ? <Spinner /> : removing === p.id ? "Remove?" : <X className="size-3.5" />}
-              </Button>
-            </li>
-          ))}
-        </ul>
+        <div className="space-y-1.5">
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            onDragEnd={reorder}
+            accessibility={{
+              screenReaderInstructions: {
+                draggable:
+                  "To move a photo, press space, then the left or right arrow, then space again to drop it or escape to cancel.",
+              },
+              announcements: {
+                onDragStart: ({ active }) => `Picked up photo ${place(active.id)}.`,
+                onDragOver: ({ active, over }) =>
+                  over ? `Photo ${place(active.id)} is over place ${place(over.id)}.` : undefined,
+                onDragEnd: ({ active, over }) =>
+                  over ? `Photo ${place(active.id)} moved to place ${place(over.id)}.` : undefined,
+                onDragCancel: ({ active }) => `Photo ${place(active.id)} stayed where it was.`,
+              },
+            }}
+          >
+            <SortableContext items={style.photos.map((p) => p.id)} strategy={horizontalListSortingStrategy}>
+              <ul aria-label="Photos" className="-m-2 flex gap-2 overflow-x-auto p-2">
+                {style.photos.map((p, i) => (
+                  <SortablePhoto key={p.id} photo={p} index={i} locked={busy !== null}>
+                    {p.kind === "video" ? (
+                      <span className="relative block">
+                        {p.poster ? (
+                          <img
+                            src={p.poster}
+                            alt={`${style.name}, video ${i + 1}`}
+                            className="aspect-[4/5] w-24 rounded-xl object-cover"
+                          />
+                        ) : (
+                          <video
+                            src={`${p.url}#t=0.1`}
+                            muted
+                            playsInline
+                            preload="metadata"
+                            aria-label={`${style.name}, video ${i + 1}`}
+                            className="aspect-[4/5] w-24 rounded-xl bg-muted object-cover"
+                          />
+                        )}
+                        <Play
+                          aria-hidden
+                          className="absolute top-1.5 left-1.5 size-5 rounded-full bg-black/55 p-1 text-white"
+                        />
+                      </span>
+                    ) : (
+                      <img
+                        src={p.url}
+                        alt={`${style.name}, photo ${i + 1}`}
+                        className="aspect-[4/5] w-24 rounded-xl object-cover"
+                      />
+                    )}
+                    {p.source === "instagram" && (
+                      <AtSign
+                        aria-label="From Instagram"
+                        className="absolute top-1.5 right-1.5 size-5 rounded-full bg-black/55 p-1 text-white"
+                      />
+                    )}
+                    <Button
+                      variant={removing === p.id ? "destructive" : "secondary"}
+                      size="sm"
+                      className="absolute right-1 bottom-1 h-7 px-2 text-xs pointer-coarse:h-9"
+                      disabled={busy !== null}
+                      onClick={() => remove(p.id)}
+                      aria-label={removing === p.id ? `Tap again to remove photo ${i + 1}` : `Remove photo ${i + 1}`}
+                    >
+                      {busy === p.id ? <Spinner /> : removing === p.id ? "Remove?" : <X className="size-3.5" />}
+                    </Button>
+                  </SortablePhoto>
+                ))}
+              </ul>
+            </SortableContext>
+          </DndContext>
+          {style.photos.length > 1 && (
+            <p className="text-xs text-muted-foreground">
+              {busy === "ordering"
+                ? "Saving the order…"
+                : "Hold and drag to change the order. Clients see the first one first."}
+            </p>
+          )}
+        </div>
       )}
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-semibold">Add more</h3>

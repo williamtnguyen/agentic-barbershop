@@ -88,11 +88,32 @@ def test_the_owner_removes_a_photo(owner, store):
     assert owner.delete("/admin/styles/nope/photos/x").status_code == 404
 
 
+def test_the_owner_reorders_a_styles_photos(owner, store):
+    ids = [upload(owner).json()["photos"][-1]["id"] for _ in range(3)]
+    moved = owner.put("/admin/styles/french_crop/photos/order", json={"ids": ids[::-1]})
+    assert moved.status_code == 200
+    assert [p["id"] for p in moved.json()["photos"]] == ids[::-1]
+    # The consult shows them in the new order too.
+    assert [p.id for p in photos_by_cut(store)["french_crop"]] == ids[::-1]
+
+
+def test_a_reorder_must_name_exactly_the_styles_photos(owner):
+    ids = [upload(owner).json()["photos"][-1]["id"] for _ in range(2)]
+    for wrong in ([ids[0]], [*ids, "extra"], [ids[0], ids[0]], [ids[0], "other"]):
+        refused = owner.put("/admin/styles/french_crop/photos/order", json={"ids": wrong})
+        assert refused.status_code == 409, wrong
+    kept = owner.get("/admin/styles").json()["styles"]
+    assert [p["id"] for p in next(s for s in kept if s["id"] == "french_crop")["photos"]] == ids
+    assert owner.put("/admin/styles/nope/photos/order", json={"ids": []}).status_code == 404
+
+
 def test_style_photos_are_the_owners_alone(store):
     client = TestClient(create_app(admin_password=PASSWORD, photo_store=store))
     assert client.get("/admin/styles").status_code == 401
     body = {"photo": base64.b64encode(JPEG).decode(), "consent": True}
     assert client.post("/admin/styles/french_crop/photos", json=body).status_code == 401
+    order = client.put("/admin/styles/french_crop/photos/order", json={"ids": []})
+    assert order.status_code == 401
 
 
 def test_a_style_holds_a_few_photos(store):
