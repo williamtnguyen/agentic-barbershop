@@ -6,7 +6,8 @@
  * nothing here draws text.
  */
 
-import { type Landmarks, LANDMARKS } from "./geometry";
+import { foreheadArc, foreheadLines, onForeheadArc } from "./forehead";
+import { type Landmarks, LANDMARKS, type Point } from "./geometry";
 
 export interface Connection {
   start: number;
@@ -58,6 +59,21 @@ function strokeConnections(
   ctx.stroke();
 }
 
+function strokeSegments(ctx: CanvasRenderingContext2D, segments: [Point, Point][], width: number, height: number) {
+  ctx.beginPath();
+  for (const [a, b] of segments) {
+    ctx.moveTo(a.x * width, a.y * height);
+    ctx.lineTo(b.x * width, b.y * height);
+  }
+  ctx.stroke();
+}
+
+function strokeLine(ctx: CanvasRenderingContext2D, points: Point[], width: number, height: number) {
+  ctx.beginPath();
+  points.forEach((p, i) => (i ? ctx.lineTo(p.x * width, p.y * height) : ctx.moveTo(p.x * width, p.y * height)));
+  ctx.stroke();
+}
+
 export function drawFace(
   ctx: CanvasRenderingContext2D,
   landmarks: Landmarks | null,
@@ -69,6 +85,10 @@ export function drawFace(
   if (!landmarks) return;
 
   const unit = width / 900; // line widths scale with the frame
+  // The mesh stops partway up the forehead: draw the forehead up to a typical hairline.
+  const lifted = foreheadArc(landmarks, width / height);
+  const forehead = lifted ? foreheadLines(landmarks, lifted) : null;
+  const contours = forehead ? connections.contours.filter((c) => !onForeheadArc(c.start, c.end)) : connections.contours;
   const status = ok ? COLORS.good : COLORS.adjusting;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
@@ -78,6 +98,7 @@ export function drawFace(
   ctx.lineWidth = Math.max(0.5, 0.7 * unit);
   ctx.strokeStyle = `rgb(${ok ? COLORS.good : COLORS.guide} / ${0.16 + 0.24 * progress})`;
   strokeConnections(ctx, landmarks, connections.mesh, width, height);
+  if (forehead) strokeSegments(ctx, forehead.mesh, width, height);
   ctx.restore();
 
   // 2. Eyes, brows, lips and the face outline, with a soft glow in the status colour.
@@ -86,7 +107,8 @@ export function drawFace(
   ctx.strokeStyle = `rgb(${status} / 0.95)`;
   ctx.shadowColor = `rgb(${status} / 0.8)`;
   ctx.shadowBlur = 8 * unit;
-  strokeConnections(ctx, landmarks, connections.contours, width, height);
+  strokeConnections(ctx, landmarks, contours, width, height);
+  if (forehead) strokeLine(ctx, forehead.outline, width, height);
   strokeConnections(ctx, landmarks, connections.irises, width, height);
   ctx.restore();
 

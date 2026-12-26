@@ -6,7 +6,9 @@
  * colour, each with a pointer to the point it measures (ScanResult.tsx explains them).
  * Drawn on the device; nothing is uploaded.
  */
+import { foreheadArc, foreheadLines, onForeheadArc } from "./forehead";
 import { type Landmarks, LANDMARKS, type Point } from "./geometry";
+import type { Hairline } from "./hairline";
 import type { FaceConnections } from "./overlay";
 
 /** The picture's size in canvas pixels: square, sharp on phones. */
@@ -131,6 +133,7 @@ export function drawScan(
   connections: FaceConnections | null,
   labels: string[],
   ink: Ink,
+  hairline: Hairline | null = null,
 ) {
   const { width: W, height: H } = SCAN_SIZE;
   const faceX = (landmarks[LANDMARKS.cheekLeft].x + landmarks[LANDMARKS.cheekRight].x) / 2;
@@ -159,6 +162,9 @@ export function drawScan(
   ctx.fillRect(0, 0, PHOTO_WIDTH, H);
 
   ctx.lineCap = "round";
+  // The mesh stops partway up the forehead: draw the forehead up to the hairline (when found).
+  const lifted = foreheadArc(landmarks, photo.width / photo.height, hairline);
+  const forehead = lifted ? foreheadLines(landmarks, lifted) : null;
   if (connections) {
     ctx.lineWidth = 0.8 * BOLD;
     ctx.strokeStyle = "rgb(255 255 255 / 0.28)";
@@ -170,17 +176,28 @@ export function drawScan(
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
     }
+    for (const [p, q] of forehead?.mesh ?? []) {
+      const a = toScan(p, crop, photo.width, photo.height);
+      const b = toScan(q, crop, photo.width, photo.height);
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+    }
     ctx.stroke();
     ctx.lineWidth = 1.6 * BOLD;
     ctx.strokeStyle = "rgb(255 255 255 / 0.75)";
     ctx.beginPath();
     for (const { start, end } of connections.contours) {
-      if (!landmarks[start] || !landmarks[end]) continue;
+      if (!landmarks[start] || !landmarks[end] || (forehead && onForeheadArc(start, end))) continue;
       const a = at(start);
       const b = at(end);
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
     }
+    forehead?.outline.forEach((p, i) => {
+      const a = toScan(p, crop, photo.width, photo.height);
+      if (i) ctx.lineTo(a.x, a.y);
+      else ctx.moveTo(a.x, a.y);
+    });
     ctx.stroke();
   }
 

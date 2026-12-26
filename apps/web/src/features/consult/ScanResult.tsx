@@ -4,6 +4,7 @@ import { useShownTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 import type { FaceMeasurements, Landmarks } from "./geometry";
+import type { Hairline } from "./hairline";
 import type { FaceConnections } from "./overlay";
 import { drawScan, SCAN_SIZE } from "./scanArt";
 
@@ -79,12 +80,15 @@ export function ScanResult({
   measurements,
   regions,
   connections,
+  hairline = null,
 }: {
   photoUrl: string | null;
   landmarks: Landmarks | null;
   measurements: FaceMeasurements;
   regions: Record<string, string>;
   connections: FaceConnections | null;
+  /** Where the hairline was found, to draw the forehead up to it (forehead.ts). */
+  hairline?: Hairline | null;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [drawn, setDrawn] = useState(false);
@@ -102,17 +106,25 @@ export function ScanResult({
       if (!live || !ctx) return;
       const css = getComputedStyle(document.documentElement);
       const accent = css.getPropertyValue("--success").trim() || "rgb(22 163 74)";
-      drawScan(ctx, image, landmarks, connections, labels.split("|"), {
-        accent,
-        onAccent: theme === "dark" ? "rgb(5 46 22)" : "rgb(255 255 255)",
-      });
+      drawScan(
+        ctx,
+        image,
+        landmarks,
+        connections,
+        labels.split("|"),
+        {
+          accent,
+          onAccent: theme === "dark" ? "rgb(5 46 22)" : "rgb(255 255 255)",
+        },
+        hairline,
+      );
       setDrawn(true);
     };
     image.src = photoUrl;
     return () => {
       live = false;
     };
-  }, [photoUrl, landmarks, connections, labels, theme]);
+  }, [photoUrl, landmarks, connections, labels, theme, hairline]);
 
   const showPicture = Boolean(photoUrl && landmarks);
 

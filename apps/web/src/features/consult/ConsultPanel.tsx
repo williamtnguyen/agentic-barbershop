@@ -532,6 +532,7 @@ export function ConsultPanel({
               measurements={capture.measurements}
               regions={profile.regions}
               connections={meshConnections}
+              hairline={capture.hairline}
             />
           )}
 

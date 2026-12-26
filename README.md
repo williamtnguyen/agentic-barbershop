@@ -167,6 +167,7 @@ Each line is roughly one small PR.
 - [x] Admin schedule opens on a list: the next 30 days and the last 30, 60 or 90, with who's paid, totals for the month, and a not-paid filter; a booking opens to call, see the note or mark it paid
 - [x] Booking changes and loading: a moved or cancelled booking ends on the same kind of screen as a new one (the service, the old time crossed out, the new time, the reference), and anything loading says what it's doing next to a spinner, over placeholders dark enough to see in light mode
 - [x] Face scan labels off the face: the photo takes the left of the scan picture and each ratio stands in a strip on the right, pointing to what it measures, moved apart where two would overlap
+- [x] Full forehead on the scan: the mesh stops partway up the forehead, so the drawing lifts the top of the face outline to the hairline (when found) or a typical forehead height; the measurements don't change
 - [x] Consult polish: the scan photo fades into the page with the ratios on the page's own colour; photos up close show the shop, the cut and which photo it is over the blurred page, with space between them and a quick zoom in and out; the Consult and Visits tabs load in the background so the first screen loads less
 - [x] Consult step bar: the step you're on is a filled pill, steps you can go back (or forward) to are green with a check, steps not reached yet are faint
 - [x] Light/dark switch: the knob covers the track's icon under it, so it shows one clean sun or moon (no doubled or greyed icon)
