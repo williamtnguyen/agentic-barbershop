@@ -163,7 +163,7 @@ export function App() {
             {/* Not kept mounted: opening the tab reads the visits from Square again. */}
             <TabsContent value="visits" className="min-h-0 overflow-y-auto overscroll-contain">
               <Suspense fallback={<Loading />}>
-                <VisitsPanel onBook={() => changeTab("book")} onBookAgain={bookAgain} />
+                <VisitsPanel onBook={() => changeTab("book")} onBookAgain={bookAgain} onBookStyle={bookStyle} />
               </Suspense>
             </TabsContent>
           </PullSheet>

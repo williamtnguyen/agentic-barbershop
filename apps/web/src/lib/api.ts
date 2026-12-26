@@ -875,6 +875,21 @@ export async function getStyles(
   });
 }
 
+/** A style in the public gallery: one that's on, with the shop's photos and videos of it. */
+export interface GalleryStyle {
+  cut_id: string;
+  cut: string;
+  /** What to ask for, in the client's words. */
+  ask_for: string;
+  /** In the owner's order; empty until the owner adds some. */
+  media: { kind: "photo" | "video"; url: string; poster: string | null }[];
+}
+
+/** Every style that's on, the most photographed first. */
+export async function getGallery(): Promise<GalleryStyle[]> {
+  return request<GalleryStyle[]>("/consult/gallery");
+}
+
 /** How a cut shapes the face, on the dimensions the consult scores (-2 to 2). */
 export type StyleEffects = Partial<
   Record<"height" | "side_width" | "forehead_cover" | "softness" | "jaw_fullness" | "chin_length", number>
