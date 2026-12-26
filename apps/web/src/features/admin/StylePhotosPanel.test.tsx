@@ -133,6 +133,13 @@ describe("StylePhotosPanel", () => {
         ];
         return json(style, 201);
       }
+      const order = path.match(/\/admin\/styles\/([^/]+)\/photos\/order$/);
+      if (order) {
+        if (body.ids.includes("stale")) return json({ detail: "The photos changed since the page loaded." }, 409);
+        const style = styles.find((s) => s.id === order[1])!;
+        style.photos = body.ids.map((i: string) => style.photos.find((p) => p.id === i)!);
+        return json(style);
+      }
       const [, id, photoId] = path.match(/\/admin\/styles\/([^/]+)\/photos(?:\/([^/]+))?$/) ?? [];
       if (id) {
         const style = styles.find((s) => s.id === id)!;
@@ -339,6 +346,67 @@ describe("StylePhotosPanel", () => {
     await vi.waitFor(() => expect(within(editor).queryByRole("button", { name: /Remove photo/ })).toBeNull());
     await user.click(screen.getByRole("button", { name: "Back to all styles" }));
     expect(screen.getAllByText("No photo yet")).toHaveLength(2); // French crop's and now Quiff's
+  });
+
+  it("moves a photo to a new place with the keyboard, and saves the order", async () => {
+    const quiff = styles.find((s) => s.id === "quiff")!;
+    quiff.photos = ["q1", "q2", "q3"].map((id) => ({ id, url: `/style-photos/quiff/${id}.jpg` }));
+    render(<StylePhotosPanel token="tok" onSignedOut={() => {}} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Edit Quiff" }));
+    const editor = screen.getByRole("region", { name: "Photos of Quiff" });
+    const row = within(editor).getByRole("list", { name: "Photos" });
+    // jsdom lays nothing out: give each photo its place in the row.
+    within(row)
+      .getAllByRole("listitem")
+      .forEach((li, i) => {
+        li.getBoundingClientRect = () => new DOMRect(i * 104, 0, 96, 120);
+      });
+    expect(within(editor).getByText(/Hold and drag to change the order/)).toBeInTheDocument();
+
+    within(editor).getByRole("button", { name: "Move photo 1" }).focus();
+    await user.keyboard(" ");
+    await user.keyboard("{ArrowRight}");
+    await user.keyboard(" ");
+
+    await vi.waitFor(() => expect(calls("PUT")).toHaveLength(1));
+    const [url, init] = calls("PUT")[0];
+    expect(url).toMatch(/\/admin\/styles\/quiff\/photos\/order$/);
+    expect(JSON.parse(String(init.body))).toEqual({ ids: ["q2", "q1", "q3"] });
+    await vi.waitFor(() =>
+      expect(
+        within(row)
+          .getAllByRole("img")
+          .map((img) => img.getAttribute("src")),
+      ).toEqual(["/style-photos/quiff/q2.jpg", "/style-photos/quiff/q1.jpg", "/style-photos/quiff/q3.jpg"]),
+    );
+  });
+
+  it("puts the photos back and says why when the order can't be saved", async () => {
+    const quiff = styles.find((s) => s.id === "quiff")!;
+    quiff.photos = ["q1", "stale"].map((id) => ({ id, url: `/style-photos/quiff/${id}.jpg` }));
+    render(<StylePhotosPanel token="tok" onSignedOut={() => {}} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Edit Quiff" }));
+    const editor = screen.getByRole("region", { name: "Photos of Quiff" });
+    const row = within(editor).getByRole("list", { name: "Photos" });
+    within(row)
+      .getAllByRole("listitem")
+      .forEach((li, i) => {
+        li.getBoundingClientRect = () => new DOMRect(i * 104, 0, 96, 120);
+      });
+
+    within(editor).getByRole("button", { name: "Move photo 2" }).focus();
+    await user.keyboard(" ");
+    await user.keyboard("{ArrowLeft}");
+    await user.keyboard(" ");
+
+    expect(await within(editor).findByText(/The photos changed since the page loaded/)).toBeInTheDocument();
+    expect(
+      within(row)
+        .getAllByRole("img")
+        .map((img) => img.getAttribute("src")),
+    ).toEqual(["/style-photos/quiff/q1.jpg", "/style-photos/quiff/stale.jpg"]);
   });
 
   it("sends a video from the phone straight to storage, with a still, once the client's OK is ticked", async () => {

@@ -1078,6 +1078,15 @@ export function removeStylePhoto(token: string, styleId: string, photoId: string
   });
 }
 
+/** Put a style's photos in a new order (every one, by id); the first is the one clients see first. */
+export function reorderStylePhotos(token: string, styleId: string, photoIds: string[]): Promise<StylePhotos> {
+  return request<StylePhotos>(`/admin/styles/${encodeURIComponent(styleId)}/photos/order`, {
+    method: "PUT",
+    headers: { "content-type": "application/json", ...bearer(token) },
+    body: JSON.stringify({ ids: photoIds }),
+  });
+}
+
 /** What one photo shows of the client's hair. Empty fields mean the model couldn't tell. */
 export interface HairRead {
   texture: HairTexture | null;
