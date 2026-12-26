@@ -1,5 +1,5 @@
 import { CalendarDays, Camera, Clock, Play, Scissors, Sprout } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Loading } from "@/components/loading";
 import { Button } from "@/components/ui/button";
@@ -14,9 +14,10 @@ import {
   type SideOption,
   type StyleRecommendation,
 } from "@/lib/api";
+import { drawingFor, portraitOf } from "@/lib/styleArt";
 import { cn } from "@/lib/utils";
 
-import { atTheShop, type Media, MediaViewer } from "./MediaViewer";
+import { type Media, mediaLabel, MediaViewer } from "./MediaViewer";
 
 /** What the Book tab needs from a pick: a name to show and the note for the barber. */
 export interface StylePick {
@@ -271,7 +272,6 @@ function growth(months: number | null) {
 
 /** One photo or video of a cut. Videos play muted on a loop, like a reel. */
 function Shot({ cut, item, n, className }: { cut: string; item: Media; n?: number; className?: string }) {
-  const label = atTheShop(cut);
   return item.kind === "video" ? (
     <video
       src={item.url}
@@ -281,13 +281,13 @@ function Shot({ cut, item, n, className }: { cut: string; item: Media; n?: numbe
       loop
       playsInline
       preload="metadata"
-      aria-label={n ? `${label}, video ${n}` : `${label}, video`}
+      aria-label={mediaLabel(cut, item, n)}
       className={cn("object-cover", className)}
     />
   ) : (
     <img
       src={item.url}
-      alt={n ? `${label}, photo ${n}` : label}
+      alt={mediaLabel(cut, item, n)}
       loading="lazy"
       decoding="async"
       className={cn("object-cover", className)}
@@ -295,9 +295,14 @@ function Shot({ cut, item, n, className }: { cut: string; item: Media; n?: numbe
   );
 }
 
-function mediaOf(rec: StyleRecommendation): Media[] {
-  if (rec.media?.length) return rec.media;
-  return (rec.photos ?? []).map((url) => ({ kind: "photo" as const, url, poster: null }));
+/** The style's drawing (the portrait closest to the client's skin, when known), then the
+ * shop's photos and videos. */
+function mediaOf(rec: StyleRecommendation, skin: number | null): Media[] {
+  const shop: Media[] = rec.media?.length
+    ? rec.media
+    : (rec.photos ?? []).map((url) => ({ kind: "photo" as const, url, poster: null }));
+  const drawn = drawingFor(rec.cut_id, rec.cut);
+  return drawn ? [{ kind: "drawing", url: portraitOf(drawn, skin), poster: null }, ...shop] : shop;
 }
 
 /** The shop's photos and videos of a cut, in a row; tap one to see them up close. */
@@ -314,7 +319,7 @@ function MediaRow({ cut, media }: { cut: string; media: Media[] }) {
             <button
               type="button"
               onClick={() => setOpen(i)}
-              aria-label={`See ${m.kind} ${i + 1} of ${media.length} up close`}
+              aria-label={`See ${m.kind === "drawing" ? "the drawing" : `${m.kind} ${i + 1}`} of ${media.length} up close`}
               className="relative block w-full overflow-hidden rounded-xl bg-muted"
             >
               {m.kind === "video" && !m.poster ? (
@@ -396,25 +401,103 @@ function initials(name: string) {
     .join("");
 }
 
-/** What a tile shows: the first photo, or the first video while its tile is picked (its
- * still otherwise). Null when the cut has no photo or video yet. */
-function tileMedia(rec: StyleRecommendation, picked: boolean): Media | null {
-  const first = mediaOf(rec)[0];
-  if (!first) return null;
-  if (first.kind === "video" && !picked && first.poster) return { kind: "photo", url: first.poster, poster: null };
-  return first;
+/** How long each picture stays on a style's tile before the next fades in. */
+export const SLIDE_MS = 3500;
+
+/** What a tile shows of one picture: a video plays only while its tile is picked (its still
+ * otherwise; one without a still is left out). */
+function tileFrames(media: Media[], picked: boolean): Media[] {
+  return media.flatMap((m): Media[] => {
+    if (m.kind !== "video" || picked) return [m];
+    return m.poster ? [{ kind: "photo", url: m.poster, poster: null }] : [];
+  });
+}
+
+function prefersReducedMotion() {
+  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/**
+ * A style's pictures on its tile, fading slowly from one to the next while the tile is on
+ * screen (still, on the first, when reduced motion is asked for). `delay` staggers the tiles
+ * so they don't all change at once.
+ */
+function TileSlides({ cut, frames, delay }: { cut: string; frames: Media[]; delay: number }) {
+  const [at, setAt] = useState(0);
+  const box = useRef<HTMLSpanElement>(null);
+  useEffect(() => setAt(0), [frames.length]);
+  useEffect(() => {
+    if (frames.length < 2 || prefersReducedMotion()) return;
+    let shown = typeof IntersectionObserver === "undefined";
+    const watch = shown
+      ? null
+      : new IntersectionObserver(([entry]) => {
+          shown = entry.isIntersecting;
+        });
+    if (box.current) watch?.observe(box.current);
+    let every: ReturnType<typeof setInterval> | undefined;
+    const first = setTimeout(() => {
+      every = setInterval(() => {
+        if (shown && !document.hidden) setAt((n) => (n + 1) % frames.length);
+      }, SLIDE_MS);
+    }, delay);
+    return () => {
+      clearTimeout(first);
+      clearInterval(every);
+      watch?.disconnect();
+    };
+  }, [frames.length, delay]);
+  return (
+    <span ref={box} className="absolute inset-0">
+      {frames.map((m, i) => (
+        <span
+          key={m.url}
+          aria-hidden={i !== at || undefined}
+          className={cn(
+            "absolute inset-0 transition-opacity duration-700 ease-in-out",
+            i === at ? "opacity-100" : "opacity-0",
+          )}
+        >
+          <Shot cut={cut} item={m} className="h-full w-full" />
+        </span>
+      ))}
+      {frames.length > 1 && (
+        <span aria-hidden className="absolute top-2.5 right-2.5 flex gap-1">
+          {frames.map((m, i) => (
+            <span
+              key={m.url}
+              className={cn(
+                "size-1.5 rounded-full shadow-sm transition-colors duration-700",
+                i === at ? "bg-white" : "bg-white/45",
+              )}
+            />
+          ))}
+        </span>
+      )}
+    </span>
+  );
 }
 
 /** Step 1: a base to build on, as picture tiles in a row (two and a half show); swipe for more. */
-function BaseCards({ picks, at, onPick }: { picks: StyleRecommendation[]; at: number; onPick: (i: number) => void }) {
+function BaseCards({
+  picks,
+  at,
+  skin,
+  onPick,
+}: {
+  picks: StyleRecommendation[];
+  at: number;
+  skin: number | null;
+  onPick: (i: number) => void;
+}) {
   return (
     <ul
       aria-label="Styles for you"
       className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {picks.map((rec, i) => {
-        const shown = tileMedia(rec, i === at);
-        const hasPicture = shown !== null;
+        const frames = tileFrames(mediaOf(rec, skin), i === at);
+        const hasPicture = frames.length > 0;
         return (
           <li key={rec.cut_id} className="w-[calc((100%-1rem)/2.5)] max-w-44 shrink-0 snap-start">
             <button
@@ -429,7 +512,7 @@ function BaseCards({ picks, at, onPick }: { picks: StyleRecommendation[]; at: nu
             >
               {hasPicture ? (
                 <>
-                  <Shot cut={rec.cut} item={shown} className="absolute inset-0 h-full w-full" />
+                  <TileSlides cut={rec.cut} frames={frames} delay={i * 900} />
                   <span
                     aria-hidden
                     className="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black/80 via-black/35 to-transparent"
@@ -468,7 +551,15 @@ function BaseCards({ picks, at, onPick }: { picks: StyleRecommendation[]; at: nu
 }
 
 /** Step 2: build the chosen base: sides, neckline, top, beard. */
-function Builder({ rec, onBook }: { rec: StyleRecommendation; onBook: (pick: StylePick) => void }) {
+function Builder({
+  rec,
+  skin,
+  onBook,
+}: {
+  rec: StyleRecommendation;
+  skin: number | null;
+  onBook: (pick: StylePick) => void;
+}) {
   const [build, setBuild] = useState<Build>(() => suggested(rec));
   const set = (changes: Partial<Build>) => setBuild((b) => ({ ...b, ...changes }));
   const options = sidesOf(rec);
@@ -479,7 +570,7 @@ function Builder({ rec, onBook }: { rec: StyleRecommendation; onBook: (pick: Sty
   const levels = options.filter((o) => o.kind === side.kind && o.level);
   const back = backFor(side);
   const neckline = backWith(side, build.neckline);
-  const media = mediaOf(rec);
+  const media = mediaOf(rec, skin);
 
   /** New sides keep the client's back if it still goes with them (see backFor). */
   function pickSides(next: SideOption) {
@@ -607,12 +698,16 @@ export function StylePicks({
   face,
   profile,
   hairRead = null,
+  skin = null,
   onBook,
 }: {
   face: FaceProfileRequest;
   profile: FaceProfile;
   /** What the photo showed, if it was read; it pre-fills the hair answers. */
   hairRead?: HairRead | null;
+  /** How light the client's skin looked in the scan photo (CIE L*), to show each style's
+   * drawing on the closest skin tone; null when there's no photo. */
+  skin?: number | null;
   onBook: (pick: StylePick) => void;
 }) {
   const [fromPhoto] = useState(() => answersFrom(hairRead));
@@ -745,10 +840,11 @@ export function StylePicks({
 
       {picks && picks.length > 0 && (
         <div className={cn("space-y-3 transition-opacity", loading && "opacity-60")} aria-busy={loading}>
-          <BaseCards picks={picks} at={Math.min(open, picks.length - 1)} onPick={setOpen} />
+          <BaseCards picks={picks} at={Math.min(open, picks.length - 1)} skin={skin} onPick={setOpen} />
           <Builder
             key={picks[Math.min(open, picks.length - 1)].cut_id}
             rec={picks[Math.min(open, picks.length - 1)]}
+            skin={skin}
             onBook={onBook}
           />
         </div>

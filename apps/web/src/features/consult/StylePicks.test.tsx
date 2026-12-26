@@ -1,11 +1,13 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { FaceProfile, FaceProfileRequest } from "@/lib/api";
 
 import { FRENCH_CROP, HAIR_READ, POMPADOUR, STYLES } from "./styleFixtures";
-import { backFor, bookingNote, StylePicks } from "./StylePicks";
+import styleArtTones from "@/lib/styleArt.json";
+
+import { backFor, bookingNote, SLIDE_MS, StylePicks } from "./StylePicks";
 
 const FACE: FaceProfileRequest = {
   length_to_cheek_width: 1.3,
@@ -140,26 +142,79 @@ describe("StylePicks", () => {
     expect(within(build).getByText("High fade, Full beard")).toBeInTheDocument();
   });
 
-  it("shows the first photo on the tile and all of them in the builder, and a tile when there are none", async () => {
+  it("shows the style's drawing first, then the shop's photos, and a tile when there's neither", async () => {
     const photos = ["/style-photos/french_crop/a.jpg", "/style-photos/french_crop/b.jpg"];
+    const flatTop = { ...POMPADOUR, cut_id: "flat_top", cut: "Flat top", photos: [] }; // not drawn
     fetchMock.mockImplementation(
-      async () => new Response(JSON.stringify([{ ...FRENCH_CROP, photos }, POMPADOUR]), { status: 200 }),
+      async () => new Response(JSON.stringify([{ ...FRENCH_CROP, photos }, flatTop]), { status: 200 }),
     );
     render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} />);
     const build = await builder("French crop");
     const cards = screen.getByRole("list", { name: "Styles for you" });
-    expect(within(cards).getByAltText("French crop cut at the shop")).toHaveAttribute("src", photos[0]);
+    const tile = within(cards).getByRole("button", { name: /French crop/ });
+    // A French crop is drawn as the textured crop; the shop's photos follow it.
+    expect(
+      Array.from(tile.querySelectorAll("img")).map((img) => [img.getAttribute("src"), img.closest("[aria-hidden]")]),
+    ).toEqual([
+      ["/style-art/textured_crop-0.svg", null],
+      [photos[0], expect.anything()],
+      [photos[1], expect.anything()],
+    ]);
+    expect(within(tile).getByAltText("Drawing of French crop")).toBeInTheDocument();
     const row = within(build).getByRole("list", { name: "Photos of French crop" });
     expect(
       within(row)
         .getAllByRole("button")
         .map((b) => b.querySelector("img")?.getAttribute("src")),
-    ).toEqual(photos);
+    ).toEqual(["/style-art/textured_crop-0.svg", ...photos]);
 
-    const pompadour = within(cards).getByRole("button", { name: /Pompadour/ });
-    expect(pompadour).toHaveTextContent("No photo yet");
-    await userEvent.click(pompadour);
-    expect(within(await builder("Pompadour")).queryByRole("list", { name: /Photos of/ })).toBeNull();
+    const flat = within(cards).getByRole("button", { name: /Flat top/ });
+    expect(flat).toHaveTextContent("No photo yet");
+    await userEvent.click(flat);
+    expect(within(await builder("Flat top")).queryByRole("list", { name: /Photos of/ })).toBeNull();
+  });
+
+  it("fades a tile through its pictures, slowly, while it's on screen", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const photos = ["/style-photos/french_crop/a.jpg"];
+      fetchMock.mockImplementation(
+        async () => new Response(JSON.stringify([{ ...FRENCH_CROP, photos }]), { status: 200 }),
+      );
+      render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} />);
+      await builder("French crop");
+      const tile = within(screen.getByRole("list", { name: "Styles for you" })).getByRole("button", {
+        name: /French crop/,
+      });
+      const shown = () =>
+        Array.from(tile.querySelectorAll("img"))
+          .find((img) => !img.closest("[aria-hidden]"))
+          ?.getAttribute("src");
+      expect(shown()).toBe("/style-art/textured_crop-0.svg");
+      await act(() => vi.advanceTimersByTimeAsync(SLIDE_MS - 100));
+      expect(shown()).toBe("/style-art/textured_crop-0.svg");
+      await act(() => vi.advanceTimersByTimeAsync(200));
+      expect(shown()).toBe(photos[0]);
+      await act(() => vi.advanceTimersByTimeAsync(SLIDE_MS));
+      expect(shown()).toBe("/style-art/textured_crop-0.svg"); // round again
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows each drawing on the skin tone closest to the client's", async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify([FRENCH_CROP]), { status: 200 }));
+    const { rerender } = render(<StylePicks face={FACE} profile={profile()} skin={40} onBook={() => {}} />);
+    const build = await builder("French crop");
+    const drawn = () =>
+      within(build)
+        .getAllByRole("button", { name: /the drawing/ })[0]
+        .querySelector("img");
+    const tones = styleArtTones.textured_crop;
+    const closest = (l: number) => tones.indexOf([...tones].sort((a, b) => Math.abs(a - l) - Math.abs(b - l))[0]);
+    expect(drawn()).toHaveAttribute("src", `/style-art/textured_crop-${closest(40)}.svg`);
+    rerender(<StylePicks face={FACE} profile={profile()} skin={85} onBook={() => {}} />);
+    expect(drawn()).toHaveAttribute("src", `/style-art/textured_crop-${closest(85)}.svg`);
   });
 
   it("opens the photos up close from the builder, and closes back to where it was", async () => {
@@ -170,7 +225,7 @@ describe("StylePicks", () => {
     render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} />);
     const build = await builder("French crop");
     const user = userEvent.setup();
-    const second = within(build).getByRole("button", { name: "See photo 2 of 2 up close" });
+    const second = within(build).getByRole("button", { name: "See photo 3 of 3 up close" });
     await user.click(second);
 
     const viewer = screen.getByRole("dialog", { name: "French crop, photos and videos" });
@@ -178,9 +233,9 @@ describe("StylePicks", () => {
       within(viewer)
         .getAllByRole("img")
         .map((img) => img.getAttribute("src")),
-    ).toEqual(photos);
+    ).toEqual(["/style-art/textured_crop-0.svg", ...photos]);
     expect(within(viewer).getByRole("button", { name: "Close" })).toHaveFocus();
-    expect(within(viewer).getByText("2 of 2")).toBeInTheDocument();
+    expect(within(viewer).getByText("3 of 3")).toBeInTheDocument();
 
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -211,21 +266,22 @@ describe("StylePicks", () => {
 
     // In the builder's row, the video shows its still; up close, it plays with a sound button.
     const user = userEvent.setup();
-    await user.click(within(build).getByRole("button", { name: "See video 1 of 2 up close" }));
+    await user.click(within(build).getByRole("button", { name: "See video 2 of 3 up close" }));
     const viewer = screen.getByRole("dialog");
-    expect(within(viewer).getByLabelText("French crop cut at the shop, video 1").tagName).toBe("VIDEO");
+    expect(within(viewer).getByLabelText("French crop cut at the shop, video 2").tagName).toBe("VIDEO");
     await user.click(within(viewer).getByRole("button", { name: "Turn sound on" }));
-    expect((within(viewer).getByLabelText("French crop cut at the shop, video 1") as HTMLVideoElement).muted).toBe(
+    expect((within(viewer).getByLabelText("French crop cut at the shop, video 2") as HTMLVideoElement).muted).toBe(
       false,
     );
     await user.keyboard("{Escape}");
 
     await user.click(within(cards).getByRole("button", { name: /Pompadour/ }));
     await builder("Pompadour");
-    expect(within(cards).getByAltText("French crop cut at the shop")).toHaveAttribute(
-      "src",
-      "/style-photos/french_crop/v.jpg",
-    );
+    expect(
+      within(cards)
+        .getAllByAltText("French crop cut at the shop")
+        .map((img) => img.getAttribute("src")),
+    ).toEqual(["/style-photos/french_crop/v.jpg", "/style-photos/french_crop/a.jpg"]);
     expect(within(cards).queryByLabelText("French crop cut at the shop, video")).toBeNull();
   });
 
@@ -235,7 +291,10 @@ describe("StylePicks", () => {
     fetchMock.mockImplementation(async () => new Response(JSON.stringify([older]), { status: 200 }));
     render(<StylePicks face={FACE} profile={profile()} onBook={onBook} />);
     const build = await builder("Pompadour");
-    expect(within(build).queryByRole("img")).toBeNull();
+    // Only the style's drawing: an older server sends no photos.
+    expect(Array.from(build.querySelectorAll("img")).map((img) => img.getAttribute("src"))).toEqual([
+      "/style-art/pompadour-0.svg",
+    ]);
     await userEvent.click(within(build).getByRole("button", { name: "Book this cut" }));
     expect(onBook.mock.calls[0][0].style).toBe("Pompadour + High fade + Full beard");
   });

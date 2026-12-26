@@ -193,7 +193,7 @@ describe("StylePhotosPanel", () => {
 
     await userEvent.click(screen.getByRole("radio", { name: "Off 1" }));
     expect(names()).toEqual(["Buzz cut"]);
-    expect(screen.getByText("Off, no photo yet")).toBeInTheDocument();
+    expect(screen.getByText("Off, drawing, no photo yet")).toBeInTheDocument(); // drawn, not photographed
     await userEvent.click(screen.getByRole("radio", { name: "Missing a photo 1" }));
     expect(names()).toEqual(["French crop"]);
   });
@@ -345,7 +345,8 @@ describe("StylePhotosPanel", () => {
     await user.click(within(editor).getByRole("button", { name: "Tap again to remove photo 1" }));
     await vi.waitFor(() => expect(within(editor).queryByRole("button", { name: /Remove photo/ })).toBeNull());
     await user.click(screen.getByRole("button", { name: "Back to all styles" }));
-    expect(screen.getAllByText("No photo yet")).toHaveLength(2); // French crop's and now Quiff's
+    // French crop's and now Quiff's: each still has its drawing.
+    expect(screen.getAllByText("Drawing, no photo yet")).toHaveLength(2);
   });
 
   it("moves a photo to a new place with the keyboard, and saves the order", async () => {
