@@ -240,7 +240,13 @@ describe("Chat tab composer and new chat", () => {
     mockApi();
     window.history.replaceState(null, "", "/");
     const { unmount } = render(<App />);
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Book", "Consultation", "Visits", "Chat"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "Book",
+      "Consultation",
+      "Gallery",
+      "Visits",
+      "Chat",
+    ]);
     expect(screen.getByRole("tab", { name: "Book" })).toHaveAttribute("aria-selected", "true");
     unmount();
 
