@@ -1,33 +1,44 @@
-import tones from "./styleArt.json";
-
 /**
- * The drawn pictures of the styles (scripts/style_art.py draws them into public/style-art/):
- * three portraits per drawing, each on a different skin tone. A style shows its drawing first,
- * before the shop's own photos, so every style has a picture from the start.
+ * The pencil sketches of the styles (public/style-art/<key>.webp): one per style, shown
+ * first on the consult, before the shop's own photos. A style without a sketch shows just
+ * its photos, or its initials.
  *
- * A style is matched by its id first, so renaming it keeps its picture; one of the owner's
+ * A style is matched by its id first, so renaming it keeps its sketch; one of the owner's
  * own (its id is made from the name it was added with) is matched by that id's words or its
- * current name.
+ * current name. Each is the pencil alone, on a see-through background (the paper taken out),
+ * shown on the site's own card colour: the `sketch-paper` class. To add one: save it as
+ * public/style-art/<key>.webp (640×800, 4:5, the same crop as the others) and add the key to
+ * SKETCHED.
  */
-export interface Drawing {
-  /** The drawing's name, e.g. "side_part". */
+export interface Sketch {
+  /** The sketch's name, e.g. "quiff". */
   key: string;
-  /** The three portraits, in the same order as `lightness`. */
-  urls: string[];
-  /** How light each portrait's skin is: CIE L*, 0 black to 100 white. */
-  lightness: number[];
+  url: string;
 }
 
-const DRAWN = tones as Record<string, number[]>;
+/** The styles with a sketch so far. */
+export const SKETCHED = new Set([
+  "brush_back",
+  "mod_cut",
+  "quiff",
+  "curtains",
+  "edgar",
+  "pompadour",
+  "warrior_cut",
+  "wolf_cut",
+  "side_part",
+  "buzz_cut",
+  "curly_top",
+]);
 
-/** Built-in styles drawn under another drawing's name: the same cut. */
+/** Built-in styles sketched under another name: the same cut. */
 const SAME_AS: Record<string, string> = {
   comb_over: "side_part",
   mohawk: "faux_hawk",
   french_crop: "textured_crop",
 };
 
-/** Words in a style's id or name that say which drawing it is, most specific first. */
+/** Words in a style's id or name that say which sketch it is, most specific first. */
 const BY_WORDS: [RegExp, string][] = [
   [/\b(70\W*30|7\W*3)\b/, "split_70_30"],
   [/\b(60\W*40|6\W*4)\b/, "split_60_40"],
@@ -48,34 +59,21 @@ const BY_WORDS: [RegExp, string][] = [
   [/curl/, "curly_top"],
 ];
 
-function drawing(key: string): Drawing {
-  return { key, urls: [0, 1, 2].map((i) => `/style-art/${key}-${i}.svg`), lightness: DRAWN[key] };
+function sketch(key: string, sketched: Set<string>): Sketch | null {
+  return sketched.has(key) ? { key, url: `/style-art/${key}.webp` } : null;
 }
 
-/** The drawing for a style, by its id and name; null if none of the drawings is that cut. */
-export function drawingFor(id: string, name: string): Drawing | null {
+/** The sketch for a style, by its id and name; null if there's none of that cut yet. */
+export function sketchFor(id: string, name: string, sketched: Set<string> = SKETCHED): Sketch | null {
   const key = SAME_AS[id] ?? id;
-  if (DRAWN[key]) return drawing(key);
-  // Only the owner's own styles are matched by words: a built-in one without a drawing of
-  // its own isn't shown as some other cut.
-  if (!id.startsWith("custom_")) return null;
+  if (!id.startsWith("custom_")) return sketch(key, sketched);
+  // Only the owner's own styles are matched by words: a built-in one without a sketch of its
+  // own isn't shown as some other cut.
+  if (sketched.has(key)) return sketch(key, sketched);
   const words = (s: string) => s.toLowerCase().replace(/_/g, " ");
   for (const text of [words(id.replace(/^custom_/, "")), words(name)]) {
     const found = BY_WORDS.find(([pattern]) => pattern.test(text));
-    if (found) return drawing(found[1]);
+    if (found) return sketch(found[1], sketched);
   }
   return null;
-}
-
-/**
- * The portrait whose skin is closest to `lightness` (the client's, from the scan photo), or
- * the first when it isn't known.
- */
-export function portraitOf(d: Drawing, lightness: number | null = null): string {
-  if (lightness === null) return d.urls[0];
-  let best = 0;
-  d.lightness.forEach((l, i) => {
-    if (Math.abs(l - lightness) < Math.abs(d.lightness[best] - lightness)) best = i;
-  });
-  return d.urls[best];
 }

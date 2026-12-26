@@ -6,12 +6,12 @@ import { config } from "@/config";
 import type { StyleRecommendation } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-/** A photo or video of the shop's, or the style's drawing (src/lib/styleArt.ts). */
-export type Media = NonNullable<StyleRecommendation["media"]>[number] | { kind: "drawing"; url: string; poster: null };
+/** A photo or video of the shop's, or the style's sketch (src/lib/styleArt.ts). */
+export type Media = NonNullable<StyleRecommendation["media"]>[number] | { kind: "sketch"; url: string; poster: null };
 
-/** What a picture of a cut is called: "Quiff cut at the shop, photo 2", "Drawing of a quiff". */
+/** What a picture of a cut is called: "Quiff cut at the shop, photo 2", "Sketch of a quiff". */
 export function mediaLabel(cut: string, m: Media, n?: number) {
-  if (m.kind === "drawing") return `Drawing of ${cut}`;
+  if (m.kind === "sketch") return `Sketch of ${cut}`;
   if (n) return `${atTheShop(cut)}, ${m.kind} ${n}`;
   return m.kind === "video" ? `${atTheShop(cut)}, video` : atTheShop(cut);
 }
@@ -177,7 +177,7 @@ export function MediaViewer({
         <div className="flex items-start justify-between gap-3 pb-3">
           <div className="min-w-0">
             <p className="truncate text-xs text-muted-foreground">
-              {current?.kind === "drawing" ? "Drawing" : config.businessName}
+              {current?.kind === "sketch" ? "Sketch" : config.businessName}
             </p>
             <h2 className="truncate text-xl leading-tight font-semibold tracking-tight">{cut}</h2>
             {media.length > 1 && (
@@ -225,7 +225,10 @@ export function MediaViewer({
                   draggable={false}
                   decoding="async"
                   loading={Math.abs(i - start) <= 1 ? "eager" : "lazy"}
-                  className="max-h-full max-w-full rounded-2xl shadow-2xl select-none"
+                  className={cn(
+                    "max-h-full max-w-full rounded-2xl shadow-2xl select-none",
+                    m.kind === "sketch" && "sketch-paper",
+                  )}
                 />
               )}
             </div>
