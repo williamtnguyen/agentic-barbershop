@@ -169,11 +169,16 @@ describe("LeaderboardView", () => {
     expect(screen.queryByRole("img", { name: /^Biggest climbers:/ })).toBeNull(); // only with most visits
   });
 
-  it("opens the Visits tab on the Leaderboard, with Shop stats and Your visits beside it", async () => {
+  it("opens the Visits tab on the Leaderboard, with Shop stats, Styles and Your visits beside it", async () => {
     mockApi(() => PUBLIC);
-    render(<VisitsPanel onBook={() => {}} onBookAgain={() => {}} />);
+    render(<VisitsPanel onBook={() => {}} onBookAgain={() => {}} onBookStyle={() => {}} />);
     const user = userEvent.setup();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Leaderboard", "Shop stats", "Your visits"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "Leaderboard",
+      "Shop stats",
+      "Styles",
+      "Your visits",
+    ]);
     expect(screen.getByRole("tab", { name: "Leaderboard" })).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByRole("heading", { name: "Shop leaderboard" })).toBeInTheDocument();
 

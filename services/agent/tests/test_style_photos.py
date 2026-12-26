@@ -77,6 +77,30 @@ def test_a_photo_needs_the_clients_ok_and_must_be_a_jpeg(owner):
     assert bad.status_code == 422
 
 
+def test_the_gallery_lists_styles_that_are_on_with_their_photos_most_first(owner):
+    upload(owner, "quiff")
+    upload(owner, "quiff")
+    upload(owner, "textured_crop")
+    upload(owner, "french_crop")  # off in the shop's catalog
+    buzz = next(s for s in owner.get("/admin/styles").json()["styles"] if s["id"] == "buzz_cut")
+    details = {k: buzz[k] for k in ("name", "ask_for", "barber_notes", "effects")}
+    assert owner.put("/admin/styles/buzz_cut", json={**details, "on": False}).status_code == 200
+
+    public = TestClient(owner.app)  # anyone, not signed in
+    listed = public.get("/consult/gallery")
+    assert listed.status_code == 200
+    assert listed.headers["cache-control"] == "public, max-age=60"
+    styles = listed.json()
+    assert [s["cut_id"] for s in styles[:2]] == ["quiff", "textured_crop"]  # the most cuts first
+    assert [len(s["media"]) for s in styles[:3]] == [2, 1, 0]
+    shown = {s["cut_id"] for s in styles}
+    assert "buzz_cut" not in shown and "french_crop" not in shown  # off: not shown, photos or not
+    quiff = styles[0]
+    assert quiff["cut"] == "Quiff" and quiff["ask_for"]
+    assert set(quiff) == {"cut_id", "cut", "ask_for", "media"}  # no barber notes or scores
+    assert quiff["media"][0]["url"].startswith("/api/style-photos/quiff/")
+
+
 def test_the_owner_removes_a_photo(owner, store):
     first = upload(owner).json()["photos"][0]
     second = upload(owner).json()["photos"][1]

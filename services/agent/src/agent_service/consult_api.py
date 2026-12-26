@@ -5,7 +5,8 @@ Face measurements arrive as ratios, never video. The photo goes to the model for
 request and is never stored or logged.
 
 Each pick carries the shop's own photos of that cut, if the owner has added any
-(style_photos.py); /style-photos/... serves them locally, where there's no bucket.
+(style_photos.py); /style-photos/... serves them locally, where there's no bucket. The
+gallery lists every style that's on with its photos, for anyone to browse.
 """
 
 import base64
@@ -82,6 +83,40 @@ def styles(body: StylesRequest, request: Request) -> list[StylePick]:
         )
         for pick in picks
     ]
+
+
+class GalleryStyle(BaseModel):
+    cut_id: str
+    cut: str
+    # What to ask for, in the client's words: the style page's description.
+    ask_for: str
+    # The shop's photos and videos of it, in the owner's order (each added with the
+    # client's OK to show it).
+    media: list[Media] = Field(default_factory=list)
+
+
+@router.get("/gallery")
+def gallery(request: Request, response: Response) -> list[GalleryStyle]:
+    """Every style that's on, with the shop's photos and videos of it, for the public
+    gallery: those with the most cuts first, then in the catalog's order."""
+    store = request.app.state.get_photo_store()
+    try:
+        photos = photos_by_cut(store)
+    except Exception:
+        logger.exception("reading the style photos failed")  # the styles still show
+        photos = {}
+    styles = [
+        GalleryStyle(
+            cut_id=cut.id,
+            cut=cut.name,
+            ask_for=cut.ask_for,
+            media=[Media(kind=p.kind, url=p.url, poster=p.poster) for p in photos.get(cut.id, [])],
+        )
+        for cut in active_cuts(store)
+    ]
+    styles.sort(key=lambda s: -len(s.media))  # stable: ties keep the catalog's order
+    response.headers["Cache-Control"] = "public, max-age=60"
+    return styles
 
 
 @photos_router.get(f"/{PREFIX}/{{cut_id}}/{{name}}")

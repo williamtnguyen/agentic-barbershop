@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { VisitsPanel as Panel } from "./VisitsPanel";
 
 /** The Visits tab, on Your visits (it opens on the leaderboard). */
-async function openYourVisits(props: Parameters<typeof Panel>[0]) {
-  const result = render(<Panel {...props} />);
+async function openYourVisits(props: Omit<Parameters<typeof Panel>[0], "onBookStyle">) {
+  const result = render(<Panel onBookStyle={() => {}} {...props} />);
   await userEvent.click(screen.getByRole("tab", { name: "Your visits" }));
   return result;
 }
@@ -137,7 +137,7 @@ describe("VisitsPanel", () => {
     const token = "+14085550123.9999999999.sig";
     window.history.replaceState(null, "", `/visits#signin=${encodeURIComponent(token)}`);
     const fetchMock = mockApi({ "/visits": () => ({ body: VISITS }) });
-    render(<Panel onBook={() => {}} onBookAgain={() => {}} />);
+    render(<Panel onBookStyle={() => {}} onBook={() => {}} onBookAgain={() => {}} />);
     expect(await screen.findByRole("heading", { name: "Hi Sam" })).toBeInTheDocument();
     expect(
       new Headers(fetchMock.mock.calls.find(([url]) => String(url).endsWith("/visits"))![1]?.headers).get(
