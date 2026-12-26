@@ -64,8 +64,9 @@ function ThemeSwitch({ i }: { i: number }) {
         set(dark ? "light" : "dark");
       }}
     >
-      <SunMedium aria-hidden className="relative z-10 text-white/80" />
-      <Moon aria-hidden className="relative z-10 text-white/80" />
+      {/* The track's icons sit under the knob, which covers the one it's on with its own. */}
+      <SunMedium aria-hidden className="text-white/80" />
+      <Moon aria-hidden className="text-white/80" />
       <span
         aria-hidden
         className={cn(
