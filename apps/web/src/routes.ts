@@ -1,11 +1,11 @@
-/** The app's pages are plain paths: / (Book), /chat, /consult, /visits and /admin. CloudFront serves
+/** The app's pages are plain paths: / (Book), /chat, /consult, /gallery, /visits and /admin. CloudFront serves
  * the app for any path without a file extension (infra/lib/shop-stack.ts), and Vite does
  * the same locally. Links from before, like /#admin and /#chat, still open their page. */
 
-export type Tab = "book" | "chat" | "consult" | "visits";
+export type Tab = "book" | "chat" | "consult" | "gallery" | "visits";
 export type Page = Tab | "admin";
 
-const PAGES: readonly Page[] = ["chat", "consult", "visits", "admin"];
+const PAGES: readonly Page[] = ["chat", "consult", "gallery", "visits", "admin"];
 
 type Where = Pick<Location, "pathname" | "hash">;
 

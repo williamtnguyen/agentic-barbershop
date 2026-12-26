@@ -11,6 +11,7 @@ describe("routes", () => {
     expect(pageOf(at("/"))).toBe("book");
     expect(pageOf(at("/chat"))).toBe("chat");
     expect(pageOf(at("/consult/"))).toBe("consult");
+    expect(pageOf(at("/gallery"))).toBe("gallery");
     expect(pageOf(at("/visits"))).toBe("visits");
     expect(pageOf(at("/admin"))).toBe("admin");
     expect(pageOf(at("/nope"))).toBe("book");

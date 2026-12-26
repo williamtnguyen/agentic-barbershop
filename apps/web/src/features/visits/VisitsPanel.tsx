@@ -9,7 +9,6 @@ import { Label } from "@/components/ui/label";
 import { config } from "@/config";
 import { DmLink, formatDay, messageOf, Notice, Section, validPhone } from "@/features/booking/shared";
 import { ManageBooking } from "@/features/booking/ManageBooking";
-import type { StylePick } from "@/features/consult/StylePicks";
 import {
   ApiError,
   getVisits,
@@ -22,7 +21,6 @@ import {
 import { cn } from "@/lib/utils";
 
 import { LeaderboardView } from "./LeaderboardView";
-import { StyleGallery } from "./StyleGallery";
 import { ShopStatsView } from "./ShopStatsView";
 import { loadVisitsSession, saveVisitsSession, takeLinkSession } from "./session";
 
@@ -129,29 +127,20 @@ function PaidTag({ paid }: { paid: boolean | null }) {
   );
 }
 
-type Sub = "board" | "stats" | "styles" | "mine";
+type Sub = "board" | "stats" | "mine";
 const SUBS: { id: Sub; label: string }[] = [
   { id: "board", label: "Leaderboard" },
   { id: "stats", label: "Shop stats" },
-  { id: "styles", label: "Styles" },
   { id: "mine", label: "Your visits" },
 ];
 
 /**
- * The Visits tab, in four parts: the Leaderboard, which it opens on, Shop stats (the shop's
- * own numbers), Styles (the gallery of the shop's cuts, by style), and Your visits (sign in with phone number and a booking reference or a link
+ * The Visits tab, in three parts: the Leaderboard, which it opens on, Shop stats (the shop's
+ * own numbers), and Your visits (sign in with phone number and a booking reference or a link
  * from the shop, kept on this device for 30 days). Opening a sign-in link goes straight to
  * Your visits.
  */
-export function VisitsPanel({
-  onBook,
-  onBookAgain,
-  onBookStyle,
-}: {
-  onBook: () => void;
-  onBookAgain: (visit: PastVisit) => void;
-  onBookStyle: (pick: StylePick) => void;
-}) {
+export function VisitsPanel({ onBook, onBookAgain }: { onBook: () => void; onBookAgain: (visit: PastVisit) => void }) {
   const [opened] = useState(() => {
     const link = takeLinkSession();
     return { session: link ?? loadVisitsSession(), fromLink: link !== null };
@@ -172,7 +161,7 @@ export function VisitsPanel({
   return (
     <div>
       {!managing && (
-        <div role="tablist" aria-label="Visits" className="mx-4 mt-4 grid grid-cols-4 rounded-full bg-muted p-[3px]">
+        <div role="tablist" aria-label="Visits" className="mx-4 mt-4 grid grid-cols-3 rounded-full bg-muted p-[3px]">
           {SUBS.map((s) => (
             <button
               key={s.id}
@@ -181,7 +170,7 @@ export function VisitsPanel({
               aria-selected={sub === s.id}
               onClick={() => setSub(s.id)}
               className={cn(
-                "tap h-9 rounded-full px-1 text-[13px] whitespace-nowrap transition-colors",
+                "tap h-9 rounded-full text-sm transition-colors",
                 sub === s.id ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -193,10 +182,6 @@ export function VisitsPanel({
       {sub === "stats" ? (
         <div className="px-4 py-5">
           <ShopStatsView />
-        </div>
-      ) : sub === "styles" ? (
-        <div className="px-4 py-5">
-          <StyleGallery onBook={onBookStyle} />
         </div>
       ) : sub === "board" ? (
         <div className="px-4 py-5">

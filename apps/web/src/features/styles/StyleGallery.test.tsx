@@ -41,15 +41,34 @@ function mockGallery(styles: GalleryStyle[] | "fail" = STYLES) {
 describe("StyleGallery", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("shows every style as a tile: its sketch, else a photo, else its initials, with how many cuts", async () => {
+  it("shows every style as a tile that opens on its sketch and swipes through its photos", async () => {
     mockGallery();
     render(<StyleGallery onBook={() => {}} />);
     const grid = await screen.findByRole("list", { name: "Styles" });
-    const tiles = within(grid).getAllByRole("button");
-    expect(tiles.map((t) => t.textContent)).toEqual(["Quiff2 cuts", "Textured crop1 cut", "FTFlat topPhotos soon"]);
-    expect(tiles[0].querySelector("img")).toHaveAttribute("src", "/style-art/quiff.webp"); // its sketch
+    // One button per tile for the keyboard and screen readers: its name and how many cuts.
+    const names = within(grid).getAllByRole("button");
+    expect(names.map((t) => t.textContent)).toEqual(["Quiff2 cuts", "Textured crop1 cut", "Flat topPhotos soon"]);
+    const tiles = within(grid).getAllByRole("listitem");
+    const pictures = (tile: HTMLElement) => Array.from(tile.querySelectorAll("img")).map((i) => i.getAttribute("src"));
+    expect(pictures(tiles[0])).toEqual([
+      "/style-art/quiff.webp",
+      "/style-photos/quiff/1.jpg",
+      "/style-photos/quiff/2.jpg",
+    ]);
     expect(tiles[0].querySelector("img")).toHaveClass("sketch-paper");
-    expect(tiles[1].querySelector("img")).toHaveAttribute("src", "/style-photos/textured_crop/v.jpg"); // a video's still
+    expect(pictures(tiles[1])).toEqual(["/style-photos/textured_crop/v.jpg"]); // no sketch: the video's still
+    expect(pictures(tiles[2])).toEqual([]); // neither: its initials
+    expect(tiles[2]).toHaveTextContent("FT");
+  });
+
+  it("opens a style's page from a tap on its pictures too", async () => {
+    mockGallery();
+    const user = userEvent.setup();
+    render(<StyleGallery onBook={() => {}} />);
+    const grid = await screen.findByRole("list", { name: "Styles" });
+    const second = within(grid).getAllByRole("listitem")[0].querySelectorAll("img")[1];
+    await user.click(second);
+    expect(screen.getByRole("heading", { name: "Quiff" })).toBeInTheDocument();
   });
 
   it("opens a style's page with all its cuts, up close on a tap, and goes back", async () => {

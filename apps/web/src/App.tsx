@@ -19,11 +19,13 @@ import { ShopCard } from "@/features/shop/ShopCard";
 import { getSuggestions, type PastVisit } from "@/lib/api";
 import { pageOf, showTab, type Tab } from "@/routes";
 
-// The Consult and Visits tabs load on their own, so the first screen has less to load; they
-// load while the page is idle after it shows, so opening them is still instant.
+// The Consult, Gallery and Visits tabs load on their own, so the first screen has less to load;
+// they load while the page is idle after it shows, so opening them is still instant.
 const loadConsult = () => import("@/features/consult/ConsultPanel");
+const loadStyles = () => import("@/features/styles/StyleGallery");
 const loadVisits = () => import("@/features/visits/VisitsPanel");
 const ConsultPanel = lazy(() => loadConsult().then((m) => ({ default: m.ConsultPanel })));
+const StyleGallery = lazy(() => loadStyles().then((m) => ({ default: m.StyleGallery })));
 const VisitsPanel = lazy(() => loadVisits().then((m) => ({ default: m.VisitsPanel })));
 
 function whenIdle(work: () => void) {
@@ -60,6 +62,7 @@ export function App() {
   useEffect(() => {
     whenIdle(() => {
       void loadConsult();
+      void loadStyles();
       void loadVisits();
     });
   }, []);
@@ -139,6 +142,7 @@ export function App() {
                 <TabsTrigger value="consult" onPointerDown={preloadFaceTracking} onFocus={preloadFaceTracking}>
                   Consultation
                 </TabsTrigger>
+                <TabsTrigger value="gallery">Gallery</TabsTrigger>
                 <TabsTrigger value="visits">Visits</TabsTrigger>
                 <TabsTrigger value="chat">Chat</TabsTrigger>
               </TabsList>
@@ -160,10 +164,17 @@ export function App() {
                 <ConsultPanel remembered={consult} onResult={setConsult} onBook={bookStyle} />
               </Suspense>
             </TabsContent>
+            <TabsContent value="gallery" className="min-h-0 overflow-y-auto overscroll-contain">
+              <Suspense fallback={<Loading />}>
+                <div className="px-4 py-5">
+                  <StyleGallery onBook={bookStyle} />
+                </div>
+              </Suspense>
+            </TabsContent>
             {/* Not kept mounted: opening the tab reads the visits from Square again. */}
             <TabsContent value="visits" className="min-h-0 overflow-y-auto overscroll-contain">
               <Suspense fallback={<Loading />}>
-                <VisitsPanel onBook={() => changeTab("book")} onBookAgain={bookAgain} onBookStyle={bookStyle} />
+                <VisitsPanel onBook={() => changeTab("book")} onBookAgain={bookAgain} />
               </Suspense>
             </TabsContent>
           </PullSheet>

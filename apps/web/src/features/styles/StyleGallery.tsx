@@ -49,8 +49,8 @@ function Cover({ style, className }: { style: GalleryStyle; className?: string }
 }
 
 /**
- * The public style gallery, in Visits: every style that's on as a tile (its sketch as the
- * cover, and how many cuts the shop has shown of it), and a page for each with all its photos
+ * The Gallery tab: every style that's on as a tile that opens on its sketch and swipes
+ * through the shop's photos of it, and a page for each (a tap on the tile) with all its photos
  * and videos, up close on a tap, and a way to book it.
  */
 export function StyleGallery({ onBook }: { onBook: (pick: StylePick) => void }) {
@@ -106,8 +106,10 @@ export function StyleGallery({ onBook }: { onBook: (pick: StylePick) => void }) 
   return (
     <div ref={top} className="scroll-mt-4 space-y-4">
       <div>
-        <h2 className="text-xl font-semibold tracking-tight">Styles</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Every cut from the shop, by style.</p>
+        <h2 className="text-xl font-semibold tracking-tight">Gallery</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Every style, and the shop's cuts of each. Swipe a style to see them.
+        </p>
       </div>
       {styles.length > 6 && (
         <div className="relative">
@@ -133,28 +135,97 @@ export function StyleGallery({ onBook }: { onBook: (pick: StylePick) => void }) 
         <ul aria-label="Styles" className="grid grid-cols-2 gap-2.5">
           {shown.map((s) => (
             <li key={s.cut_id}>
-              <button
-                type="button"
-                onClick={() => setOpen(s.cut_id)}
-                className="relative block aspect-[4/5] w-full overflow-hidden rounded-2xl text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-              >
-                <Cover style={s} className="absolute inset-0 size-full" />
-                <span
-                  aria-hidden
-                  className="absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/75 via-black/30 to-transparent"
-                />
-                <span className="absolute inset-x-3 bottom-2.5">
-                  <span className="block text-[15px] leading-tight font-semibold text-white">{s.cut}</span>
-                  <span className="mt-0.5 flex items-center gap-1 text-[11px] text-white/85">
-                    <Camera aria-hidden className="size-3" />
-                    {s.media.length ? cuts(s.media.length) : "Photos soon"}
-                  </span>
-                </span>
-              </button>
+              <Tile style={s} onOpen={() => setOpen(s.cut_id)} />
             </li>
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+/** What a tile swipes through: the sketch, then each photo (a video's still). */
+function framesOf(style: GalleryStyle): { url: string; sketch: boolean }[] {
+  const sketch = sketchFor(style.cut_id, style.cut);
+  const stills = style.media.flatMap((m) => (m.kind === "photo" ? [m.url] : m.poster ? [m.poster] : []));
+  return [...(sketch ? [{ url: sketch.url, sketch: true }] : []), ...stills.map((url) => ({ url, sketch: false }))];
+}
+
+/**
+ * A style's tile: it opens on the sketch, swipes sideways through the shop's photos of it
+ * (dots say where you are), and a tap opens the style's page. The name is the button for the
+ * keyboard and screen readers; the pictures are a tap target for fingers.
+ */
+function Tile({ style, onOpen }: { style: GalleryStyle; onOpen: () => void }) {
+  const frames = framesOf(style);
+  const strip = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState(0);
+  const onScroll = () => {
+    const el = strip.current;
+    if (el && el.clientWidth) setAt(Math.round(el.scrollLeft / el.clientWidth));
+  };
+  return (
+    <div className="relative aspect-[4/5] w-full overflow-hidden rounded-2xl">
+      {frames.length ? (
+        <div
+          ref={strip}
+          onScroll={onScroll}
+          className="flex size-full snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {frames.map((f) => (
+            <button
+              key={f.url}
+              type="button"
+              tabIndex={-1}
+              aria-hidden
+              onClick={onOpen}
+              className="size-full shrink-0 snap-center"
+            >
+              <img
+                src={f.url}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                draggable={false}
+                className={cn("size-full object-cover", f.sketch ? "sketch-paper" : "bg-muted")}
+              />
+            </button>
+          ))}
+        </div>
+      ) : (
+        <Cover style={style} className="absolute inset-0 size-full" />
+      )}
+      {frames.length > 1 && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute top-2.5 right-2.5 flex max-w-[60%] flex-wrap justify-end gap-1"
+        >
+          {frames.slice(0, 8).map((f, i) => (
+            <span
+              key={f.url}
+              className={cn(
+                "size-1.5 rounded-full shadow-sm transition-colors",
+                i === Math.min(at, 7) ? "bg-white" : "bg-white/45",
+              )}
+            />
+          ))}
+        </span>
+      )}
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/75 via-black/30 to-transparent"
+      />
+      <button
+        type="button"
+        onClick={onOpen}
+        className="absolute inset-x-0 bottom-0 px-3 pt-6 pb-2.5 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
+      >
+        <span className="block text-[15px] leading-tight font-semibold text-white">{style.cut}</span>
+        <span className="mt-0.5 flex items-center gap-1 text-[11px] text-white/85">
+          <Camera aria-hidden className="size-3" />
+          {style.media.length ? cuts(style.media.length) : "Photos soon"}
+        </span>
+      </button>
     </div>
   );
 }
