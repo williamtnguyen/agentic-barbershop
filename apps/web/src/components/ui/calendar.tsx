@@ -67,7 +67,12 @@ export function Calendar({
         </Button>
         <div className="flex items-center gap-2 text-lg font-light tracking-[-0.02em]" aria-live="polite">
           {monthTitle.format(new Date(year, index, 1))}
-          {loading && <Spinner className="size-3.5 text-muted-foreground" />}
+          {loading && (
+            <span role="status" className="flex items-center gap-1.5 text-xs text-foreground/70">
+              <Spinner className="size-3.5" />
+              <span className="sr-only">Checking which days are open</span>
+            </span>
+          )}
         </div>
         <Button
           variant="ghost"

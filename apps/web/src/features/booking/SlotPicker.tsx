@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Loading, Skeleton } from "@/components/skeleton";
 import { Calendar, type DateString, monthKey } from "@/components/ui/calendar";
 import { getOpenDays, getOpenTimes, type TimeSlot } from "@/lib/api";
 
@@ -121,10 +122,13 @@ export function SlotPicker({
         <div ref={timesRef}>
           <Section title="Time" step={firstStep === undefined ? undefined : firstStep + 1} chosen={time?.label}>
             {times === null ? (
-              <div className="grid grid-cols-3 gap-2" aria-label="Loading times" aria-busy>
-                {Array.from({ length: 6 }, (_, i) => (
-                  <div key={i} className="h-9 animate-pulse rounded-full bg-muted" />
-                ))}
+              <div className="space-y-3" aria-busy>
+                <Loading>Checking open times…</Loading>
+                <div className="grid grid-cols-3 gap-2">
+                  {Array.from({ length: 6 }, (_, i) => (
+                    <Skeleton key={i} className="h-9" />
+                  ))}
+                </div>
               </div>
             ) : times.length === 0 ? (
               <p className="text-sm text-muted-foreground">No open times left. Pick another day.</p>

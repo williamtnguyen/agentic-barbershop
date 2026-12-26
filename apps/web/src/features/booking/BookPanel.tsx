@@ -1,6 +1,7 @@
 import { Scissors } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
+import { Loading, Skeleton } from "@/components/skeleton";
 import { Spinner } from "@/components/spinner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -62,10 +63,10 @@ function SoonestOpening({
 }) {
   if (opening === null || !service) {
     return (
-      <div className="space-y-2.5" aria-label="Loading the soonest opening" aria-busy>
-        <div className="h-2.5 w-24 animate-pulse rounded-full bg-muted" />
-        <div className="h-7 w-52 animate-pulse rounded-full bg-muted" />
-        <div className="h-3 w-40 animate-pulse rounded-full bg-muted" />
+      <div className="space-y-2.5" aria-busy>
+        <Loading className="text-xs">Finding the soonest opening…</Loading>
+        <Skeleton className="h-7 w-52" />
+        <Skeleton className="h-3 w-40" />
       </div>
     );
   }
@@ -384,16 +385,19 @@ export function BookPanel({ chosen = null }: { chosen?: ChosenStyle | null }) {
           </Notice>
         )}
         {!services && !servicesError && (
-          <div className="divide-y overflow-hidden rounded-[20px] border" aria-label="Loading services" aria-busy>
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="flex items-center gap-4 px-4 py-4">
-                <div className="flex-1 space-y-2">
-                  <div className="h-3.5 w-32 animate-pulse rounded-full bg-muted" />
-                  <div className="h-2.5 w-14 animate-pulse rounded-full bg-muted" />
+          <div className="space-y-3" aria-busy>
+            <Loading>Loading services…</Loading>
+            <div className="divide-y overflow-hidden rounded-[20px] border">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="flex items-center gap-4 px-4 py-4">
+                  <div className="flex-1 space-y-2">
+                    <Skeleton className="h-3.5 w-32" />
+                    <Skeleton className="h-2.5 w-14" />
+                  </div>
+                  <Skeleton className="h-5 w-12" />
                 </div>
-                <div className="h-5 w-12 animate-pulse rounded-full bg-muted" />
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         )}
         {services && services.length === 0 && (

@@ -1,10 +1,11 @@
-import { ArrowLeft, CalendarClock, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, CalendarClock, CheckCircle2, XCircle } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
 import { Spinner } from "@/components/spinner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 import {
   ApiError,
   cancelBooking,
@@ -41,6 +42,8 @@ export function ManageBooking({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadTimes, setReloadTimes] = useState(0);
+  // When it was before a move, for the done screen.
+  const [was, setWas] = useState<string | null>(null);
 
   async function run(action: () => Promise<ManagedBooking>, next: Step) {
     setBusy(true);
@@ -79,19 +82,54 @@ export function ManageBooking({
 
   if (step === "done" && booking) {
     const cancelled = booking.status === "cancelled";
+    // Like the booking confirmation: a quiet label, the news in big type, then the details.
     return (
-      <div className="flex flex-col items-center px-6 py-12 text-center">
-        <CheckCircle2 className="size-12 text-success" aria-hidden />
-        <h2 className="mt-4 text-lg font-semibold">{cancelled ? "Booking cancelled" : "Booking moved"}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {cancelled
-            ? `${booking.service} on ${booking.when} is cancelled.`
-            : `${booking.service} is now ${booking.when}.`}
+      <div className="rise-in px-4 py-6">
+        <p className="flex items-center gap-1.5 font-mono text-[10.5px] tracking-[0.08em] text-muted-foreground uppercase">
+          {cancelled ? (
+            <XCircle className="size-3.5" aria-hidden />
+          ) : (
+            <CheckCircle2 className="size-3.5 text-success" aria-hidden />
+          )}
+          {cancelled ? "Cancelled" : "Moved"}
         </p>
+        <h2 className="mt-2 text-[30px] leading-[1.05] font-light tracking-[-0.035em]">
+          {cancelled ? "Booking cancelled" : "Booking moved"}
+        </h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {cancelled ? "The time is free for someone else. Thanks for the heads-up." : "See you then."}
+        </p>
+        <dl className="mt-6 divide-y border-y text-sm">
+          <div className="flex justify-between gap-4 py-3">
+            <dt className="text-muted-foreground">Service</dt>
+            <dd className="text-right">{booking.service}</dd>
+          </div>
+          {!cancelled && was && was !== booking.when && (
+            <div className="flex justify-between gap-4 py-3">
+              <dt className="text-muted-foreground">Was</dt>
+              <dd className="text-right text-muted-foreground line-through decoration-foreground/30">{was}</dd>
+            </div>
+          )}
+          <div className="flex justify-between gap-4 py-3">
+            <dt className="text-muted-foreground">{cancelled ? "Was" : "Now"}</dt>
+            <dd
+              className={cn(
+                "text-right",
+                cancelled ? "text-muted-foreground line-through decoration-foreground/30" : "font-medium",
+              )}
+            >
+              {booking.when}
+            </dd>
+          </div>
+          <div className="flex items-center justify-between gap-4 py-3">
+            <dt className="text-muted-foreground">Reference</dt>
+            <dd className="font-mono text-lg tracking-widest">#{booking.reference}</dd>
+          </div>
+        </dl>
         {!cancelled && (
-          <p className="mt-2 text-xs text-muted-foreground">Your reference is still #{booking.reference}.</p>
+          <p className="mt-3 text-xs text-muted-foreground">Same reference as before, to change it again.</p>
         )}
-        <Button variant="outline" className="mt-6" onClick={onDone}>
+        <Button variant="outline" className="mt-6 w-full" onClick={onDone}>
           Done
         </Button>
       </div>
@@ -211,7 +249,11 @@ export function ManageBooking({
               className="w-full"
               size="lg"
               disabled={busy || !time}
-              onClick={() => time && run(() => rescheduleBooking(phone, booking.reference, time.start), "done")}
+              onClick={() => {
+                if (!time) return;
+                setWas(booking.when);
+                void run(() => rescheduleBooking(phone, booking.reference, time.start), "done");
+              }}
             >
               {busy && <Spinner />}
               {busy
