@@ -335,7 +335,11 @@ function StyleScreen({
   onSignedOut: () => void;
 }) {
   const top = useRef<HTMLDivElement>(null);
-  useEffect(() => top.current?.scrollIntoView?.({ block: "start" }), []);
+  // A block body: newer browsers return a promise from scrollIntoView, and an effect that
+  // returns anything but a cleanup function crashes the page when this screen closes.
+  useEffect(() => {
+    top.current?.scrollIntoView?.({ block: "start" });
+  }, []);
   return (
     <div className="px-4 pb-5">
       {/* Opens at the top, wherever the list was scrolled to. */}

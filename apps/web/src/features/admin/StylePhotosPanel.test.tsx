@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { StylePhotos } from "@/lib/api";
 
@@ -281,6 +281,15 @@ describe("StylePhotosPanel", () => {
   });
 
   it("finds a style by name among those on and off, and goes back to the list", async () => {
+    // Like newer browsers, where scrollIntoView returns a promise: going back mustn't crash.
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      value: () => Promise.resolve(),
+      configurable: true,
+      writable: true,
+    });
+    onTestFinished(() => {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    });
     render(<StylePhotosPanel token="tok" onSignedOut={() => {}} />);
     const user = userEvent.setup();
     await user.type(await screen.findByRole("searchbox", { name: "Find a style" }), "cut");
