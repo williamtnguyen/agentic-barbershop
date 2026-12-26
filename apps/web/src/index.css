@@ -77,6 +77,15 @@
 /* Tailwind's dark: follows it too. */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
+/* The card behind a style's pencil sketch (src/lib/styleArt.ts): the site's grey, and on a
+   dark page a soft grey card, as dark pencil on a dark page wouldn't show. */
+@utility sketch-paper {
+  background-color: #f4f4f5;
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    background-color: #d4d4d8;
+  }
+}
+
 @theme inline {
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, monospace;

@@ -14,7 +14,7 @@ import {
   type SideOption,
   type StyleRecommendation,
 } from "@/lib/api";
-import { drawingFor, portraitOf } from "@/lib/styleArt";
+import { sketchFor } from "@/lib/styleArt";
 import { cn } from "@/lib/utils";
 
 import { type Media, mediaLabel, MediaViewer } from "./MediaViewer";
@@ -290,19 +290,19 @@ function Shot({ cut, item, n, className }: { cut: string; item: Media; n?: numbe
       alt={mediaLabel(cut, item, n)}
       loading="lazy"
       decoding="async"
-      className={cn("object-cover", className)}
+      // A sketch is the pencil alone: it sits on the site's own card colour.
+      className={cn("object-cover", item.kind === "sketch" && "sketch-paper", className)}
     />
   );
 }
 
-/** The style's drawing (the portrait closest to the client's skin, when known), then the
- * shop's photos and videos. */
-function mediaOf(rec: StyleRecommendation, skin: number | null): Media[] {
+/** The style's sketch, then the shop's photos and videos. */
+function mediaOf(rec: StyleRecommendation): Media[] {
   const shop: Media[] = rec.media?.length
     ? rec.media
     : (rec.photos ?? []).map((url) => ({ kind: "photo" as const, url, poster: null }));
-  const drawn = drawingFor(rec.cut_id, rec.cut);
-  return drawn ? [{ kind: "drawing", url: portraitOf(drawn, skin), poster: null }, ...shop] : shop;
+  const sketch = sketchFor(rec.cut_id, rec.cut);
+  return sketch ? [{ kind: "sketch", url: sketch.url, poster: null }, ...shop] : shop;
 }
 
 /** The shop's photos and videos of a cut, in a row; tap one to see them up close. */
@@ -319,7 +319,7 @@ function MediaRow({ cut, media }: { cut: string; media: Media[] }) {
             <button
               type="button"
               onClick={() => setOpen(i)}
-              aria-label={`See ${m.kind === "drawing" ? "the drawing" : `${m.kind} ${i + 1}`} of ${media.length} up close`}
+              aria-label={`See ${m.kind === "sketch" ? "the sketch" : `${m.kind} ${i + 1}`} of ${media.length} up close`}
               className="relative block w-full overflow-hidden rounded-xl bg-muted"
             >
               {m.kind === "video" && !m.poster ? (
@@ -329,7 +329,7 @@ function MediaRow({ cut, media }: { cut: string; media: Media[] }) {
                   src={m.kind === "video" ? m.poster! : m.url}
                   alt=""
                   loading="lazy"
-                  className="aspect-[4/5] w-full object-cover"
+                  className={cn("aspect-[4/5] w-full object-cover", m.kind === "sketch" && "sketch-paper")}
                 />
               )}
               {m.kind === "video" && (
@@ -479,24 +479,14 @@ function TileSlides({ cut, frames, delay }: { cut: string; frames: Media[]; dela
 }
 
 /** Step 1: a base to build on, as picture tiles in a row (two and a half show); swipe for more. */
-function BaseCards({
-  picks,
-  at,
-  skin,
-  onPick,
-}: {
-  picks: StyleRecommendation[];
-  at: number;
-  skin: number | null;
-  onPick: (i: number) => void;
-}) {
+function BaseCards({ picks, at, onPick }: { picks: StyleRecommendation[]; at: number; onPick: (i: number) => void }) {
   return (
     <ul
       aria-label="Styles for you"
       className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {picks.map((rec, i) => {
-        const frames = tileFrames(mediaOf(rec, skin), i === at);
+        const frames = tileFrames(mediaOf(rec), i === at);
         const hasPicture = frames.length > 0;
         return (
           <li key={rec.cut_id} className="w-[calc((100%-1rem)/2.5)] max-w-44 shrink-0 snap-start">
@@ -551,15 +541,7 @@ function BaseCards({
 }
 
 /** Step 2: build the chosen base: sides, neckline, top, beard. */
-function Builder({
-  rec,
-  skin,
-  onBook,
-}: {
-  rec: StyleRecommendation;
-  skin: number | null;
-  onBook: (pick: StylePick) => void;
-}) {
+function Builder({ rec, onBook }: { rec: StyleRecommendation; onBook: (pick: StylePick) => void }) {
   const [build, setBuild] = useState<Build>(() => suggested(rec));
   const set = (changes: Partial<Build>) => setBuild((b) => ({ ...b, ...changes }));
   const options = sidesOf(rec);
@@ -570,7 +552,7 @@ function Builder({
   const levels = options.filter((o) => o.kind === side.kind && o.level);
   const back = backFor(side);
   const neckline = backWith(side, build.neckline);
-  const media = mediaOf(rec, skin);
+  const media = mediaOf(rec);
 
   /** New sides keep the client's back if it still goes with them (see backFor). */
   function pickSides(next: SideOption) {
@@ -698,16 +680,12 @@ export function StylePicks({
   face,
   profile,
   hairRead = null,
-  skin = null,
   onBook,
 }: {
   face: FaceProfileRequest;
   profile: FaceProfile;
   /** What the photo showed, if it was read; it pre-fills the hair answers. */
   hairRead?: HairRead | null;
-  /** How light the client's skin looked in the scan photo (CIE L*), to show each style's
-   * drawing on the closest skin tone; null when there's no photo. */
-  skin?: number | null;
   onBook: (pick: StylePick) => void;
 }) {
   const [fromPhoto] = useState(() => answersFrom(hairRead));
@@ -840,11 +818,10 @@ export function StylePicks({
 
       {picks && picks.length > 0 && (
         <div className={cn("space-y-3 transition-opacity", loading && "opacity-60")} aria-busy={loading}>
-          <BaseCards picks={picks} at={Math.min(open, picks.length - 1)} skin={skin} onPick={setOpen} />
+          <BaseCards picks={picks} at={Math.min(open, picks.length - 1)} onPick={setOpen} />
           <Builder
             key={picks[Math.min(open, picks.length - 1)].cut_id}
             rec={picks[Math.min(open, picks.length - 1)]}
-            skin={skin}
             onBook={onBook}
           />
         </div>
