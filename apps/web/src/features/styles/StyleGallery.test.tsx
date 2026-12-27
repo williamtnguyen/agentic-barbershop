@@ -121,11 +121,41 @@ describe("StyleGallery", () => {
     const user = userEvent.setup();
     render(<StyleGallery onBook={() => {}} />);
     const [, crop] = await cards();
-    await user.click(crop.querySelector("button")!); // the card's picture
+    await user.click(crop.querySelector<HTMLElement>("[data-picture]")!); // the card's picture
     expect((await cards())[1]).toHaveAttribute("aria-current", "true");
     expect(document.getElementById("gallery-style")).toBeNull(); // still on the carousel
-    await user.click((await cards())[1].querySelector("button")!);
+    await user.click((await cards())[1].querySelector<HTMLElement>("[data-picture]")!);
     expect(document.getElementById("gallery-style")).toHaveTextContent("Caesar cut");
+  });
+
+  it("turns at most two styles for one swipe, however hard", async () => {
+    const many = ["quiff", "curtains", "edgar", "pompadour", "mod_cut", "wolf_cut", "brush_back"].map((id) => ({
+      cut_id: id,
+      cut: id,
+      ask_for: "",
+      media: [],
+    }));
+    mockGallery(many);
+    render(<StyleGallery onBook={() => {}} />);
+    const ring = await screen.findByRole("list", { name: "Styles" });
+    fireEvent.pointerDown(ring, { button: 0, clientX: 300, pointerId: 1 });
+    for (let x = 280; x > -3000; x -= 400) fireEvent.pointerMove(ring, { clientX: x, pointerId: 1 });
+    fireEvent.pointerUp(ring, { pointerId: 1 });
+    expect(screen.getByRole("button", { name: "edgar", pressed: true })).toBeInTheDocument();
+  });
+
+  it("makes the cards pictures to tap, not buttons or links to focus", async () => {
+    mockGallery();
+    render(<StyleGallery onBook={() => {}} />);
+    const [quiff, crop] = await cards();
+    expect(
+      within(quiff)
+        .getAllByRole("button")
+        .map((b) => b.getAttribute("aria-label")),
+    ).toEqual(["See all cuts of Quiff", "Book Quiff"]);
+    for (const b of within(crop).queryAllByRole("button")) expect(b.closest("[inert]")).not.toBeNull(); // out of reach
+    expect(quiff.querySelector("[tabindex], a")).toBeNull();
+    for (const img of quiff.querySelectorAll("img")) expect(img).toHaveAttribute("draggable", "false");
   });
 
   it("shows only the front card's buttons", async () => {
