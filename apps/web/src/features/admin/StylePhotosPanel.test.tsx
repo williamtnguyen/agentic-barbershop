@@ -345,9 +345,8 @@ describe("StylePhotosPanel", () => {
     await user.click(within(editor).getByRole("button", { name: "Tap again to remove photo 1" }));
     await vi.waitFor(() => expect(within(editor).queryByRole("button", { name: /Remove photo/ })).toBeNull());
     await user.click(screen.getByRole("button", { name: "Back to all styles" }));
-    // French crop has no photo; Quiff, its photo gone, falls back to its sketch.
-    expect(screen.getByText("No photo yet")).toBeInTheDocument();
-    expect(screen.getByText("Sketch, no photo yet")).toBeInTheDocument();
+    // Quiff, its photo gone, falls back to its sketch, like French crop with none.
+    expect(screen.getAllByText("Sketch, no photo yet")).toHaveLength(2);
   });
 
   it("moves a photo to a new place with the keyboard, and saves the order", async () => {

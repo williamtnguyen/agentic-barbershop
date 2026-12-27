@@ -29,6 +29,13 @@ function profile(jawLine = "soft"): FaceProfile {
   };
 }
 
+// French crop stands in for a style with no sketch of its own, so its tile starts on the shop's photos.
+vi.mock("@/lib/styleArt", async (original) => {
+  const art = await original<typeof import("@/lib/styleArt")>();
+  const without = new Set([...art.SKETCHED].filter((key) => key !== "textured_crop"));
+  return { ...art, sketchFor: (id: string, name: string) => art.sketchFor(id, name, without) };
+});
+
 describe("StylePicks", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
   const sent = () => fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));

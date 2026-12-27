@@ -19,10 +19,10 @@ const STYLES: GalleryStyle[] = [
     media: [photo("quiff", 1), photo("quiff", 2)],
   },
   {
-    cut_id: "textured_crop", // no sketch: starts on its video
-    cut: "Textured crop",
-    ask_for: "Short and choppy.",
-    media: [{ kind: "video", url: "/style-photos/textured_crop/v.mp4", poster: "/style-photos/textured_crop/v.jpg" }],
+    cut_id: "caesar", // no sketch: starts on its video
+    cut: "Caesar cut",
+    ask_for: "Short, forward, lined up.",
+    media: [{ kind: "video", url: "/style-photos/caesar/v.mp4", poster: "/style-photos/caesar/v.jpg" }],
   },
   { cut_id: "edgar", cut: "Edgar cut", ask_for: "Blunt fringe.", media: [] }, // a sketch, no photos yet
   { cut_id: "flat_top", cut: "Flat top", ask_for: "Flat and square.", media: [] }, // nothing to show
@@ -58,12 +58,12 @@ describe("StyleGallery", () => {
     mockGallery();
     render(<StyleGallery onBook={() => {}} />);
     const all = await cards();
-    expect(all.map((c) => c.querySelector("h3")?.textContent)).toEqual(["Quiff", "Textured crop", "Edgar cut"]); // no Flat top
+    expect(all.map((c) => c.querySelector("h3")?.textContent)).toEqual(["Quiff", "Caesar cut", "Edgar cut"]); // no Flat top
     expect(all[0]).toHaveAttribute("aria-current", "true");
     expect(showing(all[0])).toBe("/style-art/quiff.webp"); // its sketch first
     expect(all[0].querySelector("img")).toHaveClass("sketch-paper");
     expect(all[2]).toHaveTextContent("Photos soon");
-    expect(screen.getByRole("group", { name: "Go to a style" })).toHaveTextContent("QuiffTextured cropEdgar cut");
+    expect(screen.getByRole("group", { name: "Go to a style" })).toHaveTextContent("QuiffCaesar cutEdgar cut");
   });
 
   it("plays through the front card's pictures, and leaves the others on their first", async () => {
@@ -77,19 +77,19 @@ describe("StyleGallery", () => {
     expect(showing(quiff)).toBe("/style-photos/quiff/1.jpg");
     await act(() => vi.advanceTimersByTimeAsync(CARD_MS));
     expect(showing(quiff)).toBe("/style-photos/quiff/2.jpg");
-    expect(showing(crop)).toBe("/style-photos/textured_crop/v.jpg"); // not in front: the video's still
+    expect(showing(crop)).toBe("/style-photos/caesar/v.jpg"); // not in front: the video's still
   });
 
   it("plays a video in the front card to its end, muted, then moves on", async () => {
-    mockGallery([{ ...STYLES[1], media: [...STYLES[1].media, photo("textured_crop", 1)] }, STYLES[0]]);
+    mockGallery([{ ...STYLES[1], media: [...STYLES[1].media, photo("caesar", 1)] }, STYLES[0]]);
     render(<StyleGallery onBook={() => {}} />);
     const [crop] = await cards();
     const video = crop.querySelector("video")!;
-    expect(video).toHaveAttribute("src", "/style-photos/textured_crop/v.mp4");
+    expect(video).toHaveAttribute("src", "/style-photos/caesar/v.mp4");
     expect(video.muted).toBe(true);
     expect(video.autoplay).toBe(true);
     fireEvent.ended(video);
-    expect(showing(crop)).toBe("/style-photos/textured_crop/1.jpg");
+    expect(showing(crop)).toBe("/style-photos/caesar/1.jpg");
   });
 
   it("stays still when the person asked for less motion", async () => {
@@ -125,7 +125,7 @@ describe("StyleGallery", () => {
     expect((await cards())[1]).toHaveAttribute("aria-current", "true");
     expect(document.getElementById("gallery-style")).toBeNull(); // still on the carousel
     await user.click((await cards())[1].querySelector("button")!);
-    expect(document.getElementById("gallery-style")).toHaveTextContent("Textured crop");
+    expect(document.getElementById("gallery-style")).toHaveTextContent("Caesar cut");
   });
 
   it("shows only the front card's buttons", async () => {

@@ -20,6 +20,7 @@ describe("sketchFor", () => {
     expect(sketchFor("comb_over", "Comb over", ALL)?.key).toBe("side_part"); // the same cut
     expect(sketchFor("mohawk", "Mohawk", ALL)?.key).toBe("faux_hawk");
     expect(sketchFor("french_crop", "French crop", ALL)?.key).toBe("textured_crop");
+    expect(sketchFor("textured_fringe", "Textured fringe", ALL)?.key).toBe("textured_crop");
   });
 
   it("leaves a style without a sketch alone, rather than showing another cut", () => {
@@ -34,6 +35,23 @@ describe("sketchFor", () => {
     expect(sketchFor("custom_korean_7_3", "Korean 7:3", ALL)?.key).toBe("split_70_30");
     expect(sketchFor("custom_curtain_bangs", "Curtain bangs", ALL)?.key).toBe("curtains");
     expect(sketchFor("custom_low_crop", "Low crop", ALL)).toBeNull();
+  });
+
+  it("has the mullet and two-block, by id or by the owner's own name for them", () => {
+    expect(sketchFor("mullet", "Modern mullet")).toEqual({ key: "mullet", url: "/style-art/mullet.webp" });
+    expect(sketchFor("two_block", "Two-block")?.key).toBe("two_block");
+    expect(sketchFor("custom_burst_mullet", "Burst fade mullet")?.key).toBe("mullet");
+    expect(sketchFor("custom_korean_2_block", "Korean 2 block")?.key).toBe("two_block");
+    expect(sketchFor("custom_choppy_fringe", "Textured fringe", ALL)?.key).toBe("textured_crop");
+  });
+
+  it("uses the textured crop's sketch for a textured fringe and a French crop too", () => {
+    for (const [id, name] of [
+      ["textured_crop", "Textured crop"],
+      ["textured_fringe", "Textured fringe"],
+      ["french_crop", "French crop"],
+    ])
+      expect(sketchFor(id, name)).toEqual({ key: "textured_crop", url: "/style-art/textured_crop.webp" });
   });
 
   it("uses the side part's sketch for a comb over, the same cut", () => {
