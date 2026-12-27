@@ -277,6 +277,16 @@
 /* --- Motion ---------------------------------------------------------------------- */
 
 /* Skeleton's sheen (components/skeleton.tsx). */
+/* The gallery card's story bar filling while a picture shows (StyleGallery.tsx). */
+@keyframes story-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
 @keyframes sheen {
   from {
     transform: translateX(-100%);

@@ -174,7 +174,7 @@ Each line is roughly one small PR.
 - [x] On a computer, the mouse shows a hand over anything that can be clicked (buttons, tabs, choices, links), and a not-allowed sign over what's switched off
 - [x] Admin Manage tab: the leaderboard and client tools (cuts booked outside the app, now for clients who never booked through the app too, by name and number; hiding someone; the recount; duplicate profiles) and whether the Instagram connection still works; the assistant is the last tab
 - [x] Style sketches: a style with a pencil sketch shows it first, then the shop's photos, fading slowly from one to the next on its card; the owner's own styles (a 70/30 or 60/40 split, curtains) are matched by name. Brush back, mod, quiff, curtains, Edgar, pompadour, warrior cut, wolf cut, side part (and comb over), buzz cut and natural curls so far
-- [x] Gallery tab (after Consultation, /gallery): every style that's on as a tile that opens on its sketch and swipes through the shop's photos of it, with how many cuts; each style's page has all its photos and videos, up close on a tap, and books it
+- [x] Gallery tab (after Consultation, /gallery): a roundabout of every style with a sketch or photos to show, spun by swiping, tapping a side card or a name; the card in front plays its sketch then the shop's photos and videos (muted, with story bars; still for reduced motion or data saver), with "See all cuts" and "Book"; each style's page has all its photos and videos, up close on a tap
 - [ ] Front desk hands style questions to the consult ("what cut suits me?" over chat or text)
 - [ ] Client profile memory; feedback after the cut ("clients with a similar face loved this")
 
