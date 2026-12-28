@@ -115,6 +115,7 @@ Each line is roughly one small PR.
 - [x] Infra: Lambda + HTTP API + Parameter Store + S3/CloudFront (CDK), beta and prod accounts
 - [x] Deploy pipeline: merge → CI → approve in GitHub → deploy → smoke test (GitHub Actions, keyless)
 - [x] Stateless chat: the browser sends the recent turns with each message, so any server (or Lambda) can answer; no database
+- [x] Faster booking: a warm ping every five minutes keeps a server loaded; each server remembers Square's service list (5 min) and availability (1 min, cleared by any booking change); the AI library loads only for chat; every response's Server-Timing header splits Square's time from ours
 - [x] Square webhook endpoint with signature verification
 - [x] Bot check (Cloudflare Turnstile, invisible for most people) before chat, reply suggestions, photo reads, booking, booking codes and the waitlist; a signed 30-minute pass, nothing stored; off until its keys are set
 - [x] Spending guardrails: AI calls counted as a CloudWatch metric; past 200 an hour or 1,000 a day, chat, suggestions and photo reads pause on their own (booking keeps working) and the owner gets an email; emails too when the API crashes or reminders or reply forwarding fail

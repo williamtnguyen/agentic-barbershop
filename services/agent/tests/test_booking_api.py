@@ -194,7 +194,8 @@ def test_calendar_and_chat_share_one_backend(fake_square, clock, monkeypatch):
         seen["backend"] = backend
         return lambda messages, context: None
 
-    monkeypatch.setattr("agent_service.app.front_desk_factory", fake_factory)
+    # The app imports the agents on first use (so other requests start faster): patch them there.
+    monkeypatch.setattr("agent_service.agents.front_desk.front_desk_factory", fake_factory)
     monkeypatch.setattr("agent_service.app.build_model", lambda *_: None)
     TestClient(create_app(backend=fake_square, clock=clock)).post("/chat", json={"message": "hi"})
 

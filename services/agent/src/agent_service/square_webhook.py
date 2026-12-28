@@ -5,6 +5,10 @@ client (when they agreed to texts) and everyone on that day's waitlist. While th
 is set up, this is the only place cancellations are announced, so one made on the site or
 in chat isn't announced twice (TextingBackend leaves them to it).
 
+Any booking event (created or updated, if subscribed) also clears this server's remembered
+availability, and a catalog change (`catalog.version.updated`) its service list too
+(square/cache.py).
+
 Square signs each post: base64(HMAC-SHA256(signature key, notification URL + body)). The
 URL is the one registered in Square: SITE_URL + /api/square/webhook.
 """
@@ -22,6 +26,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from agent_service.appointment_texts import TextingBackend
 from agent_service.booking import Clock
 from agent_service.booking_api import Now, Texting
+from agent_service.square.cache import cache_of
 from agent_service.square.models import Booking
 
 logger = logging.getLogger(__name__)
@@ -77,6 +82,25 @@ def _recent(event: dict[str, Any], now: Clock) -> bool:
     return now() - created <= MAX_EVENT_AGE
 
 
+def _forget(event_type: object, request: Request) -> None:
+    """A booking or catalog change makes what this server remembers out of date."""
+    if not isinstance(event_type, str):
+        return
+    if not (event_type.startswith("booking.") or event_type.startswith("catalog.")):
+        return
+    try:
+        cache = cache_of(request.app.state.get_backend())
+    except Exception:
+        logger.exception("couldn't reach the backend to clear its memory")
+        return
+    if cache is None:
+        return
+    if event_type.startswith("catalog."):
+        cache.forget()
+    else:
+        cache.forget_availability()
+
+
 @router.post("/square/webhook", include_in_schema=False)
 async def square_webhook(
     request: Request,
@@ -93,6 +117,7 @@ async def square_webhook(
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Bad signature.")
     try:
         event = json.loads(body)
+        _forget(event.get("type"), request)
         raw = event["data"]["object"]["booking"] if event.get("type") == "booking.updated" else None
         booking = booking_from_event(raw) if raw else None
     except (ValueError, KeyError, TypeError):

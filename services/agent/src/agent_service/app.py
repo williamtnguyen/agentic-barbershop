@@ -3,17 +3,15 @@
 import logging
 import threading
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field, field_validator
-from strands.models import Model
 
 from agent_service import __version__
 from agent_service.admin_api import router as admin_router
 from agent_service.agents.cards import Card, latest_per_type
-from agent_service.agents.front_desk import front_desk_factory
-from agent_service.agents.owner_desk import owner_factory
 from agent_service.agents.suggestions import MAX_TURNS, Suggestion, Turn, suggest_replies
 from agent_service.booking import Clock, utc_now
 from agent_service.booking_api import Human
@@ -39,10 +37,14 @@ from agent_service.square.backend import BookingBackend
 from agent_service.square_webhook import router as square_webhook_router
 from agent_service.square_webhook import webhook_url
 from agent_service.style_photos import MemoryPhotoStore, PhotoStore, S3PhotoStore
+from agent_service.timing import add_timing
 from agent_service.usage import CHAT_PAUSED, record_model_call
 from agent_service.verification import verification_key
 from agent_service.visits_api import router as visits_router
 from agent_service.wiring import build_backend, build_model
+
+if TYPE_CHECKING:
+    from strands.models import Model
 
 logger = logging.getLogger(__name__)
 
@@ -103,8 +105,8 @@ def create_app(
     owner_desk: AgentFactory | None = None,
     admin_password: str | None = None,
     admin_password_hash: str | None = None,
-    consult_model: Model | None = None,
-    suggestions_model: Model | None = None,
+    consult_model: "Model | None" = None,
+    suggestions_model: "Model | None" = None,
     verification_key_bytes: bytes | None = None,
     square_webhook: tuple[str, str] | None = None,
     unpaid_policy: UnpaidPolicy | None = None,
@@ -123,6 +125,7 @@ def create_app(
     either place are visible to both (this matters for the in-memory practice shop).
     """
     app = FastAPI(title="agentic-barbershop agent service", version=__version__)
+    add_timing(app)  # Server-Timing on every response: Square's share, ours, a cold start
     app.state.backend = backend
     app.state.clock = clock
 
@@ -235,7 +238,7 @@ def create_app(
 
     app.state.get_instagram_tokens = get_instagram_tokens
 
-    def get_consult_model() -> Model:
+    def get_consult_model() -> "Model":
         if app.state.consult_model is None:
             app.state.consult_model = build_model(get_settings())
         return app.state.consult_model
@@ -243,7 +246,7 @@ def create_app(
     app.state.consult_model = consult_model
     app.state.get_consult_model = get_consult_model
 
-    def get_suggestions_model() -> Model:
+    def get_suggestions_model() -> "Model":
         if app.state.suggestions_model is None:
             settings = get_settings()
             app.state.suggestions_model = build_model(settings, settings.suggestions_model_id)
@@ -251,7 +254,7 @@ def create_app(
 
     app.state.suggestions_model = suggestions_model
 
-    def get_chat_model() -> Model:
+    def get_chat_model() -> "Model":
         if app.state.chat_model is None:
             app.state.chat_model = build_model(get_settings())
         return app.state.chat_model
@@ -260,6 +263,9 @@ def create_app(
 
     def get_owner_desk() -> AgentFactory:
         if app.state.owner_desk is None:
+            # The agents (and Strands) load on first use, so other requests start faster.
+            from agent_service.agents.owner_desk import owner_factory
+
             app.state.owner_desk = owner_factory(get_backend(), get_settings(), get_chat_model())
         return app.state.owner_desk
 
@@ -276,6 +282,8 @@ def create_app(
 
     def get_front_desk() -> AgentFactory:
         if app.state.front_desk is None:
+            from agent_service.agents.front_desk import front_desk_factory
+
             app.state.front_desk = front_desk_factory(
                 get_backend(), get_settings(), get_chat_model(), get_verification_key()
             )

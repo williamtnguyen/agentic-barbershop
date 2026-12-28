@@ -10,11 +10,12 @@ reference is dropped here as well.
 """
 
 import re
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
-from strands import Agent
-from strands.models import Model
+
+if TYPE_CHECKING:
+    from strands.models import Model
 
 MAX_TURNS = 6
 MAX_SUGGESTIONS = 3
@@ -94,8 +95,10 @@ def _clean(suggestions: list[Suggestion]) -> list[Suggestion]:
     return out[:MAX_SUGGESTIONS]
 
 
-def suggest_replies(model: Model, turns: list[Turn]) -> list[Suggestion]:
+def suggest_replies(model: "Model", turns: list[Turn]) -> list[Suggestion]:
     transcript = "\n".join(f"{t.who}: {t.text}" for t in turns[-MAX_TURNS:])
+    from strands import Agent  # loaded on first use (see app.py)
+
     agent = Agent(model=model, system_prompt=SYSTEM_PROMPT, tools=[], callback_handler=None)
     result = agent(
         f"<conversation>\n{transcript}\n</conversation>", structured_output_model=Suggestions

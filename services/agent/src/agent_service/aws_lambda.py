@@ -9,9 +9,12 @@ plain values the stack sets.
 
 import logging
 import os
+import time
 from typing import Any
 
 from mangum import Mangum
+
+_IMPORTED = time.perf_counter()  # when this server started loading, for the cold-start time
 
 logger = logging.getLogger(__name__)
 
@@ -48,13 +51,33 @@ def served_under(prefix: str, app: Any) -> Any:
     return wrapped
 
 
-def build_handler(app: Any = None) -> Mangum:
+def is_warm_ping(event: Any) -> bool:
+    """The every-few-minutes ping that keeps a server loaded (infra: KeepWarm)."""
+    return isinstance(event, dict) and (
+        event.get("warm") is True or event.get("source") == "aws.events"
+    )
+
+
+def build_handler(app: Any = None) -> Any:
+    """The API function's handler: the app under /api. A warm ping returns at once, having
+    kept this server (and the app it loaded at start) ready for the next visitor."""
     if app is None:
         _load_settings_once()
         from agent_service.app import create_app
 
         app = create_app()
-    return Mangum(served_under(API_BASE_PATH, app), lifespan="off")
+    serve = Mangum(served_under(API_BASE_PATH, app), lifespan="off")
+
+    from agent_service.timing import started
+
+    started((time.perf_counter() - _IMPORTED) * 1000)
+
+    def handle(event: Any, context: Any = None) -> Any:
+        if is_warm_ping(event):
+            return {"warm": True}
+        return serve(event, context)
+
+    return handle
 
 
 _settings_loaded = False
