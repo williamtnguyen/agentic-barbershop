@@ -33,6 +33,19 @@ describe("scanOf", () => {
     expect(scan.shape).toBe("round");
   });
 
+  it("takes the client's own answers over the photo", () => {
+    const read = {
+      texture: "wavy",
+      density: "thick",
+      thinning: false,
+      top_length_inches: 2,
+      beard: null,
+      note: "",
+    } as const;
+    const scan = scanOf(capture, [{ shape: "oval" }], read, { texture: "curly", thinning: true });
+    expect(scan.hair).toEqual({ texture: "curly", thinning: true, current_top_inches: 2 });
+  });
+
   it("leaves out what the photo couldn't tell, and a shape it doesn't know", () => {
     const scan = scanOf(capture, [{ shape: "pear-ish" }], null);
     expect(scan.hair).toEqual({});

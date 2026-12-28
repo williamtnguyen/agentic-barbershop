@@ -329,6 +329,36 @@ describe("StylePicks", () => {
     expect(sent().at(-1).hair).toEqual({ thinning: true });
   });
 
+  it("tells the app the hair answers, and starts from earlier answers over the photo", async () => {
+    const onHair = vi.fn();
+    const { unmount } = render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} onHair={onHair} />);
+    await builder("French crop");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Curly" }));
+    expect(onHair).toHaveBeenLastCalledWith({ texture: "curly" });
+    unmount();
+    fetchMock.mockClear();
+    render(
+      <StylePicks face={FACE} profile={profile()} hairRead={HAIR_READ} hair={{ texture: "curly" }} onBook={() => {}} />,
+    );
+    await builder("French crop");
+    expect(sent()[0].hair.texture).toBe("curly"); // not the photo's wavy
+  });
+
+  it("opens a pick in the gallery, when the gallery has something to show of it", async () => {
+    const onGallery = vi.fn();
+    const { unmount } = render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} onGallery={onGallery} />);
+    // No sketch and no photos: the gallery doesn't list it, so no link.
+    expect(within(await builder("French crop")).queryByRole("button", { name: "See it in the Gallery" })).toBeNull();
+    unmount();
+    const withPhoto = { ...FRENCH_CROP, photos: ["/style-photos/french_crop/1.jpg"] };
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify([withPhoto, POMPADOUR]), { status: 200 }));
+    render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} onGallery={onGallery} />);
+    await userEvent
+      .setup()
+      .click(within(await builder("French crop")).getByRole("button", { name: "See it in the Gallery" }));
+    expect(onGallery).toHaveBeenCalledWith("french_crop");
+  });
+
   it("starts from what the photo shows, tucked away until the client wants to change it", async () => {
     render(<StylePicks face={FACE} profile={profile()} hairRead={HAIR_READ} onBook={() => {}} />);
     expect(await screen.findByText("Thick, wavy hair.")).toBeInTheDocument();

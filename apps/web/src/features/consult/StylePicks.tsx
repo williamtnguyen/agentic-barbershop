@@ -1,4 +1,4 @@
-import { CalendarDays, Camera, Clock, Play, Scissors, Sprout } from "lucide-react";
+import { CalendarDays, Camera, Clock, Images, Play, Scissors, Sprout } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Loading } from "@/components/loading";
@@ -541,7 +541,15 @@ function BaseCards({ picks, at, onPick }: { picks: StyleRecommendation[]; at: nu
 }
 
 /** Step 2: build the chosen base: sides, neckline, top, beard. */
-function Builder({ rec, onBook }: { rec: StyleRecommendation; onBook: (pick: StylePick) => void }) {
+function Builder({
+  rec,
+  onBook,
+  onGallery,
+}: {
+  rec: StyleRecommendation;
+  onBook: (pick: StylePick) => void;
+  onGallery?: (cutId: string) => void;
+}) {
   const [build, setBuild] = useState<Build>(() => suggested(rec));
   const set = (changes: Partial<Build>) => setBuild((b) => ({ ...b, ...changes }));
   const options = sidesOf(rec);
@@ -672,6 +680,13 @@ function Builder({ rec, onBook }: { rec: StyleRecommendation; onBook: (pick: Sty
         <CalendarDays />
         Book this cut
       </Button>
+      {/* The other way in: the style's page in the gallery, with the shop's photos and which faces it suits. */}
+      {onGallery && media.length > 0 && (
+        <Button variant="ghost" className="-mt-2 w-full" onClick={() => onGallery(rec.cut_id)}>
+          <Images />
+          See it in the Gallery
+        </Button>
+      )}
     </section>
   );
 }
@@ -680,17 +695,27 @@ export function StylePicks({
   face,
   profile,
   hairRead = null,
+  hair = null,
+  onHair,
   onBook,
+  onGallery,
 }: {
   face: FaceProfileRequest;
   profile: FaceProfile;
   /** What the photo showed, if it was read; it pre-fills the hair answers. */
   hairRead?: HairRead | null;
+  /** The client's own answers from earlier, which win over the photo. */
+  hair?: Hair | null;
+  /** Called with the hair answers whenever they change, so other tabs can use them. */
+  onHair?: (hair: Hair) => void;
   onBook: (pick: StylePick) => void;
+  onGallery?: (cutId: string) => void;
 }) {
   const [fromPhoto] = useState(() => answersFrom(hairRead));
-  const [texture, setTexture] = useState<Hair["texture"]>(fromPhoto.texture);
-  const [thickness, setThickness] = useState<Thickness | undefined>(fromPhoto.thickness);
+  const [texture, setTexture] = useState<Hair["texture"]>(() => (hair ? hair.texture : fromPhoto.texture));
+  const [thickness, setThickness] = useState<Thickness | undefined>(() =>
+    hair ? (hair.thinning ? "thinning" : hair.density) : fromPhoto.thickness,
+  );
   const currentTop = hairRead?.top_length_inches ?? undefined;
   const [jaw, setJaw] = useState<StylePreferences["jaw"]>();
   const [editing, setEditing] = useState(!hairRead);
@@ -702,13 +727,17 @@ export function StylePicks({
   const [retry, setRetry] = useState(0);
 
   const angularJaw = profile.regions.jaw_line === "angular";
+  const reportHair = useRef(onHair);
+  reportHair.current = onHair;
 
   // Every answer re-ranks straight away; a slower earlier answer never overwrites a newer one.
   useEffect(() => {
     let current = true;
     setLoading(true);
     setError(null);
-    getStyles(face, hairFrom(texture, thickness, currentTop), {
+    const answers = hairFrom(texture, thickness, currentTop);
+    reportHair.current?.(answers);
+    getStyles(face, answers, {
       beard: fromPhoto.beard ?? "maybe",
       jaw: angularJaw ? jaw : undefined,
       look,
@@ -823,6 +852,7 @@ export function StylePicks({
             key={picks[Math.min(open, picks.length - 1)].cut_id}
             rec={picks[Math.min(open, picks.length - 1)]}
             onBook={onBook}
+            onGallery={onGallery}
           />
         </div>
       )}

@@ -1,10 +1,10 @@
-import { Camera, Check, ChevronDown, ClipboardCopy, LoaderCircle, RotateCcw } from "lucide-react";
+import { Camera, Check, ChevronDown, ChevronLeft, ClipboardCopy, LoaderCircle, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Loading } from "@/components/loading";
 import { Button } from "@/components/ui/button";
 import { messageOf, Notice } from "@/features/booking/shared";
-import { type FaceProfile, getFaceProfile, type HairRead, readHair } from "@/lib/api";
+import { type FaceProfile, getFaceProfile, type Hair, type HairRead, readHair } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 import type { Capture, FrameState } from "./analyzer";
@@ -61,6 +61,8 @@ export interface ConsultResult {
   hairRead: HairRead | null;
   /** The scan photo as a local object URL, for the result's picture; never uploaded for this. */
   photoUrl?: string | null;
+  /** The client's own hair answers on the styles step, which win over the photo's read. */
+  hair?: Hair | null;
   /** The step showing, and the furthest step reached, so coming back to the tab lands there. */
   view?: ConsultView;
   reached?: ConsultView;
@@ -147,10 +149,16 @@ export function ConsultPanel({
   remembered = null,
   onResult = () => {},
   onBook = () => {},
+  onGallery,
+  back = null,
 }: {
   remembered?: ConsultResult | null;
   onResult?: (result: ConsultResult) => void;
   onBook?: (pick: StylePick) => void;
+  /** Opens a style in the gallery. */
+  onGallery?: (cutId: string) => void;
+  /** Where the client came from to scan (a style in the gallery), to go back once it's done. */
+  back?: { label: string; onBack: () => void } | null;
 }) {
   const [step, setStep] = useState<Step>(remembered ? "result" : "intro");
   const [view, setView] = useState<ConsultView>(() => openingView(remembered));
@@ -166,6 +174,7 @@ export function ConsultPanel({
   const face = useMemo(() => (capture ? toRequest(capture) : null), [capture]);
   // Undefined while the photo is being read.
   const [hairRead, setHairRead] = useState<HairRead | null | undefined>(remembered?.hairRead);
+  const [hair, setHair] = useState<Hair | null>(remembered?.hair ?? null);
   // Each scan gets a number, so a slow read from an earlier scan can't land on a newer one.
   const attempt = useRef(0);
   const [copied, setCopied] = useState(false);
@@ -194,8 +203,8 @@ export function ConsultPanel({
   report.current = onResult;
   useEffect(() => {
     if (step !== "result" || !capture || !profile) return;
-    report.current({ capture, profile, hairRead: hairRead ?? null, photoUrl, view, reached });
-  }, [step, capture, profile, hairRead, photoUrl, view, reached]);
+    report.current({ capture, profile, hairRead: hairRead ?? null, photoUrl, view, reached, hair });
+  }, [step, capture, profile, hairRead, photoUrl, view, reached, hair]);
 
   // The back button: show the step its history entry holds, if the client has reached it.
   const latest = useRef({ reached, step });
@@ -357,6 +366,7 @@ export function ConsultPanel({
     stopCamera();
     setCapture(done);
     setHairRead(undefined);
+    setHair(null);
     setStep("measuring");
     // The photo read runs alongside the face profile; if it fails, the hair questions start blank.
     const reading = photo
@@ -408,6 +418,16 @@ export function ConsultPanel({
   return (
     <div ref={root} className="space-y-5 px-4 py-5">
       <ConsultSteps view={view} reached={reached} locked={!settledStep} onGo={go} />
+
+      {back && step === "result" && profile && (
+        <Button variant="secondary" onClick={back.onBack} className="h-11 w-full justify-between rounded-2xl">
+          <span className="flex items-center gap-2">
+            <ChevronLeft aria-hidden />
+            {back.label}
+          </span>
+          <span className="text-xs font-normal text-muted-foreground">rated for you now</span>
+        </Button>
+      )}
 
       {(step === "intro" || (step === "result" && view === "scan")) && (
         <section ref={viewTop} tabIndex={-1} aria-label={VIEW_LABELS.scan} className="space-y-4 outline-none">
@@ -585,7 +605,16 @@ export function ConsultPanel({
           hidden={view !== "styles"}
           className="outline-none"
         >
-          <StylePicks key={attempt.current} face={face} profile={profile} hairRead={hairRead} onBook={onBook} />
+          <StylePicks
+            key={attempt.current}
+            face={face}
+            profile={profile}
+            hairRead={hairRead}
+            hair={hair}
+            onHair={setHair}
+            onBook={onBook}
+            onGallery={onGallery}
+          />
         </section>
       )}
     </div>
