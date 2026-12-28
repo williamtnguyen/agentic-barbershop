@@ -1,6 +1,7 @@
-import { ChevronRight, ScanFace } from "lucide-react";
+import { Check, ChevronRight, CircleAlert, ScanFace } from "lucide-react";
 
-import type { FaceShape, GalleryStyle, HairTexture, StyleFit } from "@/lib/api";
+import type { Scan } from "@/features/consult/request";
+import type { FaceShape, GalleryStyle, HairTexture, PersonalFit, StyleFit } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 /** The face shapes in the order the consult names them, with an outline of each. */
@@ -39,6 +40,17 @@ function inches(n: number) {
 }
 
 export const onTop = (n: number) => (n <= 0.5 ? "Any length" : `${inches(n)} in or more`);
+const months = (n: number) => `${n} ${n === 1 ? "month" : "months"}`;
+const sentence = (parts: string[]) => {
+  const text = parts.join("; ");
+  return text ? `${text.charAt(0).toUpperCase()}${text.slice(1)}.` : "";
+};
+const VERDICT: Record<StyleFit, string> = {
+  great: "Great for you",
+  good: "Good for you",
+  neutral: "Okay for you",
+  avoid: "Not ideal for you",
+};
 export const weeks = ([least, most]: [number, number]) =>
   least === most ? `${least} weeks` : `${least}–${most} weeks`;
 
@@ -48,8 +60,20 @@ export const weeks = ([least, most]: [number, number]) =>
  * whether it needs thick hair and how often it's cut. A nudge to the consult says that a scan
  * makes the ratings personal.
  */
-export function StyleFacts({ style, onScan }: { style: GalleryStyle; onScan?: () => void }) {
+export function StyleFacts({
+  style,
+  onScan,
+  mine = null,
+}: {
+  style: GalleryStyle;
+  onScan?: () => void;
+  /** Once the client has scanned: how well it suits them (null while it's worked out). */
+  mine?: { fit: PersonalFit | null; scan: Scan } | null;
+}) {
   const fit = style.fit ?? {};
+  const you = mine?.fit ?? null;
+  const yourShape = mine?.scan.shape ?? null;
+  const yourHair = mine?.scan.hair.texture;
   const rated = SHAPES.filter((s) => fit[s.shape]);
   const textures = new Set(style.textures ?? []);
   return (
@@ -67,17 +91,45 @@ export function StyleFacts({ style, onScan }: { style: GalleryStyle; onScan?: ()
         </p>
       </div>
 
+      {you && (
+        <div className="space-y-1.5 rounded-2xl bg-muted px-3.5 py-3">
+          <p
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-semibold",
+              you.fit === "great" || you.fit === "good"
+                ? "bg-success/15 text-success-foreground"
+                : "bg-background text-foreground",
+            )}
+          >
+            {you.fit === "great" || you.fit === "good" ? (
+              <Check aria-hidden className="size-3.5 text-success" strokeWidth={3} />
+            ) : (
+              <CircleAlert aria-hidden className="size-3.5 text-muted-foreground" />
+            )}
+            {VERDICT[you.fit]}
+          </p>
+          {you.reasons.length > 0 && <p className="text-[13px] leading-relaxed">{sentence(you.reasons)}</p>}
+          {you.cautions.length > 0 && (
+            <p className="text-[13px] leading-relaxed text-muted-foreground">Heads up: {sentence(you.cautions)}</p>
+          )}
+        </div>
+      )}
+
       {rated.length > 0 && (
         <div className="space-y-2">
           <h4 className="text-xs font-medium text-muted-foreground">Face shapes it suits</h4>
           <ul className="grid grid-cols-7 gap-0.5">
             {rated.map(({ shape, name, outline }) => {
               const level = fit[shape]!;
+              const yours = shape === yourShape;
               return (
                 <li
                   key={shape}
-                  aria-label={`${name}: ${FIT_WORD[level].toLowerCase()}`}
-                  className="flex flex-col items-center gap-1 text-center"
+                  aria-label={`${name}${yours ? " (your face)" : ""}: ${FIT_WORD[level].toLowerCase()}`}
+                  className={cn(
+                    "flex flex-col items-center gap-1 rounded-xl py-1 text-center",
+                    yours && "bg-muted ring-2 ring-foreground",
+                  )}
                 >
                   <svg
                     aria-hidden
@@ -101,22 +153,38 @@ export function StyleFacts({ style, onScan }: { style: GalleryStyle; onScan?: ()
                       level === "great" || level === "good" ? "text-foreground" : "text-muted-foreground",
                     )}
                   >
-                    {FIT_WORD[level]}
+                    {yours ? "You" : FIT_WORD[level]}
                   </span>
                 </li>
               );
             })}
           </ul>
-          {onScan && (
-            <button
-              type="button"
-              onClick={onScan}
-              className="tap flex min-h-11 w-full items-center gap-2 rounded-2xl border border-dashed px-3 text-left text-[13px] font-medium transition-colors outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            >
-              <ScanFace aria-hidden className="size-[18px] shrink-0" />
-              <span className="flex-1">Scan your face to personalise these ratings</span>
-              <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-            </button>
+          {mine ? (
+            <p className="flex items-center gap-2 text-[12px] text-muted-foreground">
+              <ScanFace aria-hidden className="size-4 shrink-0" />
+              <span className="flex-1">Rated for you from your scan.</span>
+              {onScan && (
+                <button
+                  type="button"
+                  onClick={onScan}
+                  className="tap min-h-11 rounded-md px-1 font-medium text-foreground underline underline-offset-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                  Scan again
+                </button>
+              )}
+            </p>
+          ) : (
+            onScan && (
+              <button
+                type="button"
+                onClick={onScan}
+                className="tap flex min-h-11 w-full items-center gap-2 rounded-2xl border border-dashed px-3 text-left text-[13px] font-medium transition-colors outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                <ScanFace aria-hidden className="size-[18px] shrink-0" />
+                <span className="flex-1">Scan your face to personalise these ratings</span>
+                <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+            )
           )}
         </div>
       )}
@@ -127,13 +195,15 @@ export function StyleFacts({ style, onScan }: { style: GalleryStyle; onScan?: ()
           <ul className="flex flex-wrap gap-1.5">
             {TEXTURES.map(({ texture, name }) => {
               const works = textures.has(texture);
+              const yours = texture === yourHair;
               return (
                 <li
                   key={texture}
-                  aria-label={`${name}: ${works ? "works" : "doesn't hold"}`}
+                  aria-label={`${name}${yours ? " (your hair)" : ""}: ${works ? "works" : "doesn't hold"}`}
                   className={cn(
                     "rounded-full px-2.5 py-0.5 text-[12.5px]",
                     works ? "bg-foreground text-background" : "border border-dashed text-muted-foreground",
+                    yours && "ring-2 ring-foreground ring-offset-2 ring-offset-background",
                   )}
                 >
                   {name}
@@ -146,13 +216,22 @@ export function StyleFacts({ style, onScan }: { style: GalleryStyle; onScan?: ()
 
       <dl className="grid grid-cols-3 gap-2">
         {[
-          ["On top", onTop(style.min_top_inches ?? 0)],
-          ["Hair density", style.needs_density ? "Thick is best" : "Any"],
-          ["Between cuts", weeks(style.weeks_between_cuts ?? [4, 4])],
-        ].map(([term, value]) => (
+          [
+            "On top",
+            onTop(style.min_top_inches ?? 0),
+            you?.months_to_grow == null
+              ? null
+              : you.months_to_grow === 0
+                ? "Yours is long enough"
+                : `Grow yours ${months(you.months_to_grow)}`,
+          ],
+          ["Hair density", style.needs_density ? "Thick is best" : "Any", null],
+          ["Between cuts", weeks(style.weeks_between_cuts ?? [4, 4]), null],
+        ].map(([term, value, note]) => (
           <div key={term} className="min-w-0 rounded-2xl bg-muted px-2.5 py-2">
             <dt className="text-[11px] text-muted-foreground">{term}</dt>
             <dd className="mt-0.5 text-[13px] font-semibold max-[359px]:text-xs">{value}</dd>
+            {note && <dd className="mt-0.5 text-[11px] leading-tight text-muted-foreground">{note}</dd>}
           </div>
         ))}
       </dl>

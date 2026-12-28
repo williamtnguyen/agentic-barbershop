@@ -1,5 +1,5 @@
 import { RotateCcw } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Masthead, PULL_SCOPE, STAGE } from "@/components/masthead";
@@ -13,6 +13,7 @@ import { BookPanel, type ChosenStyle } from "@/features/booking/BookPanel";
 import { ChatPanel } from "@/features/chat/ChatPanel";
 import type { ConsultResult } from "@/features/consult/ConsultPanel";
 import { preloadFaceTracking } from "@/features/consult/faceTracking";
+import { scanOf } from "@/features/consult/request";
 import type { StylePick } from "@/features/consult/StylePicks";
 import { useChat } from "@/features/chat/useChat";
 import { ShopCard } from "@/features/shop/ShopCard";
@@ -56,6 +57,11 @@ export function App() {
   const input = useRef<HTMLTextAreaElement>(null);
   const chatStarted = chat.messages.some((m) => m.from === "client");
   const [consult, setConsult] = useState<ConsultResult | null>(null);
+  // The gallery rates styles for this scan once there is one (in memory, never stored).
+  const scan = useMemo(
+    () => (consult ? scanOf(consult.capture, consult.profile.shapes, consult.hairRead) : null),
+    [consult],
+  );
   const [shopOpen, setShopOpen] = useState(false);
   const [chosen, setChosen] = useState<ChosenStyle | null>(null);
 
@@ -168,7 +174,7 @@ export function App() {
             <TabsContent value="gallery" className="flex min-h-0 flex-col">
               <Suspense fallback={<Loading />}>
                 <div className="flex min-h-0 flex-1 flex-col px-4 pt-3">
-                  <StyleGallery onBook={bookStyle} onScan={() => changeTab("consult")} />
+                  <StyleGallery onBook={bookStyle} onScan={() => changeTab("consult")} scan={scan} />
                 </div>
               </Suspense>
             </TabsContent>

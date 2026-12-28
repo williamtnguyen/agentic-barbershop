@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { GalleryStyle } from "@/lib/api";
+import type { Scan } from "@/features/consult/request";
+import type { GalleryStyle, PersonalFit } from "@/lib/api";
 
 import { CARD_MS, cardSize, ringSpot, StyleGallery } from "./StyleGallery";
 
@@ -50,8 +51,9 @@ const STYLES: GalleryStyle[] = [
   style({ cut_id: "flat_top", cut: "Flat top", ask_for: "Flat and square.", media: [] }), // nothing to show
 ];
 
-function mockGallery(styles: GalleryStyle[] | "fail" = STYLES) {
-  const fetchMock = vi.fn(async (input: string) => {
+function mockGallery(styles: GalleryStyle[] | "fail" = STYLES, fits: PersonalFit[] = []) {
+  const fetchMock = vi.fn(async (input: string, _init?: RequestInit) => {
+    if (/\/consult\/fit$/.test(input)) return new Response(JSON.stringify(fits), { status: 200 });
     expect(input).toMatch(/\/consult\/gallery$/);
     return styles === "fail"
       ? new Response(JSON.stringify({ detail: "Down for a moment." }), { status: 503 })
@@ -287,6 +289,70 @@ describe("StyleGallery", () => {
     render(<StyleGallery onBook={onBook} />);
     await user.click(await screen.findByRole("button", { name: "Book this style" }));
     expect(onBook).toHaveBeenCalledWith({ style: "Quiff", note: "Style: Quiff\nAsk for: Up and back at the front." });
+  });
+
+  const SCAN: Scan = {
+    face: {
+      length_to_cheek_width: 1.12,
+      forehead_to_cheek_width: 0.76,
+      jaw_to_cheek_width: 0.82,
+      chin_to_jaw_width: 0.38,
+      temple_to_cheek_width: 0.9,
+      jaw_angle_deg: 146,
+      chin_length_to_face_length: 0.2,
+      lower_to_middle_third: 1,
+      hairline: null,
+      hairline_hidden: false,
+    },
+    hair: { texture: "wavy", current_top_inches: 2 },
+    shape: "round",
+  };
+  const fitFor = (cut_id: string, fit: PersonalFit["fit"], more: Partial<PersonalFit> = {}): PersonalFit => ({
+    cut_id,
+    fit,
+    reasons: [],
+    cautions: [],
+    holds: true,
+    months_to_grow: 0,
+    ...more,
+  });
+
+  it("rates the style for the client once they've scanned, and says why", async () => {
+    const fetchMock = mockGallery(STYLES, [
+      fitFor("quiff", "great", {
+        reasons: ["your face is on the short side, so height lengthens it"],
+        months_to_grow: 2,
+      }),
+      fitFor("caesar", "avoid", { reasons: ["a heavy fringe would shorten a shorter face"] }),
+    ]);
+    const onScan = vi.fn();
+    const user = userEvent.setup();
+    render(<StyleGallery onBook={() => {}} onScan={onScan} scan={SCAN} />);
+    const facts = await screen.findByRole("region", { name: "Quiff" });
+    expect(await within(facts).findByText("Great for you")).toBeInTheDocument();
+    expect(within(facts).getByText("Your face is on the short side, so height lengthens it.")).toBeInTheDocument();
+    expect(within(facts).getByRole("listitem", { name: "Round (your face): great" })).toHaveTextContent("You");
+    expect(within(facts).getByRole("listitem", { name: "Wavy (your hair): works" })).toBeInTheDocument();
+    expect(within(facts).getByText("Grow yours 2 months")).toBeInTheDocument();
+    expect(within(facts).queryByRole("button", { name: /Scan your face/ })).toBeNull();
+    await user.click(within(facts).getByRole("button", { name: "Scan again" }));
+    expect(onScan).toHaveBeenCalled();
+    // The scan goes to the server for this request alone: the measurements and the hair.
+    const [, init] = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/consult/fit"))!;
+    expect(JSON.parse(String(init?.body))).toEqual({ face: SCAN.face, hair: SCAN.hair });
+
+    await user.click(screen.getByRole("button", { name: "Next style" }));
+    const caesar = await screen.findByRole("region", { name: "Caesar cut" });
+    expect(within(caesar).getByText("Not ideal for you")).toBeInTheDocument();
+    expect(within(caesar).getByText("A heavy fringe would shorten a shorter face.")).toBeInTheDocument();
+  });
+
+  it("gives a heads-up with the verdict when something works against a style", async () => {
+    mockGallery(STYLES, [fitFor("quiff", "good", { cautions: ["needs thicker hair to hold its shape"] })]);
+    render(<StyleGallery onBook={() => {}} scan={SCAN} />);
+    const facts = await screen.findByRole("region", { name: "Quiff" });
+    expect(await within(facts).findByText("Good for you")).toBeInTheDocument();
+    expect(within(facts).getByText("Heads up: Needs thicker hair to hold its shape.")).toBeInTheDocument();
   });
 
   it("says when the styles can't be loaded, and tries again", async () => {

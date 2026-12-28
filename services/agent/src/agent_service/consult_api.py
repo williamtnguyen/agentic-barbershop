@@ -21,7 +21,7 @@ from agent_service.booking_api import Human
 from agent_service.consult.catalog import SIDES_BY_ID, Texture
 from agent_service.consult.face_profile import FaceMeasurements, FaceProfile, profile
 from agent_service.consult.hair_read import HairRead, read_hair
-from agent_service.consult.style_fit import Fit, Shape, fit_by_shape
+from agent_service.consult.style_fit import Fit, PersonalFit, Shape, fit_by_shape, fit_for
 from agent_service.consult.style_match import Hair, Preferences, Recommendation, recommend
 from agent_service.style_catalog import active_cuts
 from agent_service.style_photos import PREFIX, MemoryPhotoStore, photos_by_cut
@@ -104,6 +104,18 @@ class GalleryStyle(BaseModel):
     # The shop's photos and videos of it, in the owner's order (each added with the
     # client's OK to show it).
     media: list[Media] = Field(default_factory=list)
+
+
+class FitRequest(BaseModel):
+    face: FaceMeasurements
+    hair: Hair = Hair()
+
+
+@router.post("/fit")
+def fit(body: FitRequest, request: Request) -> list[PersonalFit]:
+    """How well each style that's on suits this client's face and hair, for the gallery once
+    they've scanned. The measurements are used for this request only."""
+    return fit_for(active_cuts(request.app.state.get_photo_store()), body.face, body.hair)
 
 
 @router.get("/gallery")

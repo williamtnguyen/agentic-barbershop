@@ -14,12 +14,24 @@ The table for the built-in catalog is in docs/consult/STYLE_FIT.md; regenerate i
 services/agent with `uv run python -m agent_service.consult.style_fit > <that file>`.
 """
 
+import re
+from collections.abc import Sequence
 from functools import cache
 from typing import Literal
 
+from pydantic import BaseModel
+
 from agent_service.consult.catalog import BASE_CUTS, SIDES_BY_ID, BaseCut
 from agent_service.consult.face_profile import FaceMeasurements
-from agent_service.consult.style_match import Goal, _effect, goals_for
+from agent_service.consult.style_match import (
+    Goal,
+    Hair,
+    Preferences,
+    _effect,
+    _penalties,
+    goals_for,
+    months_to_grow,
+)
 
 Shape = Literal["oval", "round", "square", "oblong", "heart", "diamond", "triangle"]
 Fit = Literal["great", "good", "neutral", "avoid"]
@@ -63,13 +75,16 @@ def _goals(shape: Shape) -> tuple[Goal, ...]:
     return tuple(g for g in goals_for(face) if g.dimension not in _BEARD_ONLY)
 
 
-def _score(cut: BaseCut, shape: Shape) -> float:
-    """How well the cut, with its best sides for this face, meets the face's goals."""
-    goals = _goals(shape)
+def _fit(cut: BaseCut, goals: Sequence[Goal]) -> tuple[float, str]:
+    """How well the cut, with its best sides for these goals, meets them; and those sides."""
     return max(
-        sum(g.weight * _effect(g.dimension, cut, SIDES_BY_ID[side]) for g in goals)
+        (sum(g.weight * _effect(g.dimension, cut, SIDES_BY_ID[side]) for g in goals), side)
         for side in cut.sides
     )
+
+
+def _score(cut: BaseCut, shape: Shape) -> float:
+    return _fit(cut, _goals(shape))[0]
 
 
 @cache
@@ -94,6 +109,65 @@ def fit_by_shape(cut: BaseCut) -> dict[Shape, Fit]:
     """Which face shapes the cut suits. The goals per shape are worked out once; scoring one
     cut is a few dozen multiplications."""
     return {shape: _level(_score(cut, shape), _best(shape)) for shape in SHAPES}
+
+
+LOWER: dict[Fit, Fit] = {"great": "good", "good": "neutral", "neutral": "avoid", "avoid": "avoid"}
+
+
+class PersonalFit(BaseModel):
+    """How well one cut suits one client: their measured face and what's known of their hair."""
+
+    cut_id: str
+    fit: Fit
+    # Why it suits them, or what works against it: plain sentences from the principles.
+    reasons: list[str]
+    cautions: list[str]
+    # False when their hair texture won't hold it (P13); True when it will or isn't known.
+    holds: bool
+    # Months to grow the top out first: 0 means it can be cut today; None, length unknown.
+    months_to_grow: int | None
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"\s*\(P\d+\)$", "", text)
+
+
+def fit_for(cuts: Sequence[BaseCut], face: FaceMeasurements, hair: Hair) -> list[PersonalFit]:
+    """How well each cut suits this client: the same goals and levels as fit_by_shape, for
+    their own face; a level lower for a caution (thin hair under a cut that needs density, a
+    hairline it would show), and not ideal if their hair won't hold it."""
+    goals = tuple(g for g in goals_for(face) if g.dimension not in _BEARD_ONLY)
+    best = max(_fit(cut, goals)[0] for cut in (*BASE_CUTS, *cuts))
+    out = []
+    for cut in cuts:
+        score, side = _fit(cut, goals)
+        level = _level(score, best)
+        helps = sorted(
+            ((g.weight * _effect(g.dimension, cut, SIDES_BY_ID[side]), g.reason) for g in goals),
+            reverse=True,
+        )
+        reasons = list(dict.fromkeys(r for v, r in helps if v > 0.1))[:2]
+        if level == "avoid":
+            reasons = list(dict.fromkeys(r for v, r in sorted(helps) if v < -0.1))[:2]
+        _, cautions = _penalties(cut, SIDES_BY_ID[side], face, hair, Preferences())
+        cautions = [_plain(c) for c in cautions]
+        if cautions:
+            level = LOWER[level]
+        holds = hair.texture is None or hair.texture in cut.textures
+        if not holds:
+            level, reasons = "avoid", []  # the face doesn't matter if the hair won't hold it
+            cautions.insert(0, f"won't hold in {hair.texture} hair")
+        out.append(
+            PersonalFit(
+                cut_id=cut.id,
+                fit=level,
+                reasons=reasons,
+                cautions=cautions,
+                holds=holds,
+                months_to_grow=months_to_grow(cut, hair),
+            )
+        )
+    return out
 
 
 SYMBOL = {"great": "✓✓", "good": "✓", "neutral": "–", "avoid": "✗"}

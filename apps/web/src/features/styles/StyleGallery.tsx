@@ -5,8 +5,9 @@ import { Loading } from "@/components/loading";
 import { Button } from "@/components/ui/button";
 import { messageOf, Notice } from "@/features/booking/shared";
 import { type Media, MediaViewer } from "@/features/consult/MediaViewer";
+import type { Scan } from "@/features/consult/request";
 import type { StylePick } from "@/features/consult/StylePicks";
-import { type GalleryStyle, getGallery } from "@/lib/api";
+import { type GalleryStyle, getFit, getGallery, type PersonalFit } from "@/lib/api";
 import { sketchFor } from "@/lib/styleArt";
 import { cn } from "@/lib/utils";
 
@@ -56,8 +57,30 @@ function Cover({ style, className }: { style: GalleryStyle; className?: string }
  * jumps to a style. "See all cuts" (or a tap on the card) opens the style's page; "Book" books
  * it.
  */
-export function StyleGallery({ onBook, onScan }: { onBook: (pick: StylePick) => void; onScan?: () => void }) {
+export function StyleGallery({
+  onBook,
+  onScan,
+  scan = null,
+}: {
+  onBook: (pick: StylePick) => void;
+  onScan?: () => void;
+  /** The client's scan, once they've done one: the styles are rated for them. */
+  scan?: Scan | null;
+}) {
   const [styles, setStyles] = useState<GalleryStyle[] | null>(null);
+  // How well each style suits this client, once they've scanned: by style id.
+  const [mine, setMine] = useState<Map<string, PersonalFit> | null>(null);
+  useEffect(() => {
+    setMine(null);
+    if (!scan) return;
+    let current = true;
+    getFit(scan.face, scan.hair)
+      .then((fits) => current && setMine(new Map(fits.map((f) => [f.cut_id, f]))))
+      .catch(() => {}); // the general ratings still help
+    return () => {
+      current = false;
+    };
+  }, [scan]);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   // The style in front, kept while its photos are open so going back finds it again.
@@ -124,7 +147,12 @@ export function StyleGallery({ onBook, onScan }: { onBook: (pick: StylePick) => 
         />
         {/* The facts scroll under the ring, which stays put; the buttons stay at the bottom. */}
         <div className="-mx-4 min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-2 pb-4 [mask-image:linear-gradient(to_bottom,transparent,black_14px)]">
-          <StyleFacts key={style.cut_id} style={style} onScan={onScan} />
+          <StyleFacts
+            key={style.cut_id}
+            style={style}
+            onScan={onScan}
+            mine={scan ? { fit: mine?.get(style.cut_id) ?? null, scan } : null}
+          />
         </div>
         <Actions>
           {style.media.length > 0 && (
