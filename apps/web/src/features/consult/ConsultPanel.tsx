@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loading } from "@/components/loading";
 import { Button } from "@/components/ui/button";
 import { messageOf, Notice } from "@/features/booking/shared";
-import { type FaceProfile, type FaceProfileRequest, getFaceProfile, type HairRead, readHair } from "@/lib/api";
+import { type FaceProfile, getFaceProfile, type HairRead, readHair } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 import type { Capture, FrameState } from "./analyzer";
@@ -15,8 +15,11 @@ import { drawFace, type FaceConnections } from "./overlay";
 import { grabPhoto } from "./photo";
 import { HOLD_STILL } from "./quality";
 import { FaceGuideArt, ScanTips } from "./ScanIntro";
+import { toRequest } from "./request";
 import { ScanResult } from "./ScanResult";
 import { type StylePick, StylePicks } from "./StylePicks";
+
+export { toRequest } from "./request";
 
 type Step = "intro" | "starting" | "live" | "measuring" | "result" | "error";
 
@@ -34,27 +37,6 @@ const REGION_LABELS: [string, string][] = [
   ["hairline", "Hairline"],
   ["temples", "Temples"],
 ];
-
-export function toRequest(capture: Capture): FaceProfileRequest {
-  const m = capture.measurements;
-  return {
-    length_to_cheek_width: m.lengthToCheekWidth,
-    forehead_to_cheek_width: m.foreheadToCheekWidth,
-    jaw_to_cheek_width: m.jawToCheekWidth,
-    chin_to_jaw_width: m.chinToJawWidth,
-    temple_to_cheek_width: m.templeToCheekWidth,
-    jaw_angle_deg: m.jawAngleDeg,
-    chin_length_to_face_length: m.chinLengthToFaceLength,
-    lower_to_middle_third: m.lowerToMiddleThird,
-    hairline: capture.hairline
-      ? {
-          upper_third_of_face: capture.hairline.upperThirdOfFace,
-          temple_recession: capture.hairline.templeRecession,
-        }
-      : null,
-    hairline_hidden: capture.hairlineHidden,
-  };
-}
 
 function cameraError(error: unknown) {
   const name = error instanceof DOMException ? error.name : "";

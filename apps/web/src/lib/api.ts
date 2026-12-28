@@ -896,6 +896,28 @@ export interface GalleryStyle {
 }
 
 export type FaceShape = "oval" | "round" | "square" | "oblong" | "heart" | "diamond" | "triangle";
+
+/** How well one style suits this client's scanned face and hair. */
+export interface PersonalFit {
+  cut_id: string;
+  fit: StyleFit;
+  /** Why it suits them, or (when it doesn't) what works against it. */
+  reasons: string[];
+  cautions: string[];
+  /** False when their hair texture won't hold it. */
+  holds: boolean;
+  /** Months to grow the top out first; null when the length on top isn't known. */
+  months_to_grow: number | null;
+}
+
+/** Every style that's on, rated for one scan. The measurements are used for this request only. */
+export async function getFit(face: FaceProfileRequest, hair: Hair): Promise<PersonalFit[]> {
+  return request<PersonalFit[]>("/consult/fit", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ face, hair }),
+  });
+}
 export type StyleFit = "great" | "good" | "neutral" | "avoid";
 
 /** Every style that's on, the most photographed first. */

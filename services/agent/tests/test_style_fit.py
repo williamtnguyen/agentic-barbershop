@@ -9,9 +9,10 @@ from agent_service.consult.style_fit import (
     SHAPES,
     TYPICAL_FACES,
     fit_by_shape,
+    fit_for,
     fit_table_markdown,
 )
-from agent_service.consult.style_match import recommend
+from agent_service.consult.style_match import Hair, recommend
 
 CUTS = {c.id: c for c in BASE_CUTS}
 DOC = Path(__file__).parents[3] / "docs" / "consult" / "STYLE_FIT.md"
@@ -82,3 +83,58 @@ def test_the_table_in_the_docs_is_current():
         "Regenerate: cd services/agent && uv run python -m agent_service.consult.style_fit"
         " > ../../docs/consult/STYLE_FIT.md"
     )
+
+
+# --- For one client, once they've scanned ------------------------------------------
+
+
+def round_face(**hairline):
+    return FaceMeasurements(**_EVERY_FACE, **TYPICAL_FACES["round"], **hairline)
+
+
+def personal(cut_id, face=None, hair=None):
+    return fit_for([CUTS[cut_id]], face or round_face(), hair or Hair())[0]
+
+
+def test_a_clients_own_fit_follows_their_face_with_the_reason():
+    quiff = personal("quiff")
+    assert quiff.fit == "great" and quiff.holds and quiff.cautions == []
+    assert "height lengthens it" in quiff.reasons[0]
+    mod = personal("mod_cut")
+    assert mod.fit == "avoid"
+    assert "heavy fringe" in mod.reasons[0]  # what works against it, for a style to avoid
+
+
+def test_hair_that_wont_hold_a_style_rules_it_out():
+    afro = personal("afro", hair=Hair(texture="wavy"))
+    assert (afro.fit, afro.holds, afro.reasons) == ("avoid", False, [])
+    assert afro.cautions[0] == "won't hold in wavy hair"
+
+
+def test_a_caution_takes_a_level_off():
+    fine = personal("quiff", hair=Hair(density="fine"))
+    assert fine.fit == "good"
+    assert fine.cautions == [
+        "needs thicker hair to hold its shape"
+    ]  # no principle tags for clients
+
+
+def test_months_to_grow_come_from_the_length_on_top_now():
+    assert personal("quiff", hair=Hair(current_top_inches=2)).months_to_grow == 2
+    assert personal("quiff", hair=Hair(current_top_inches=4)).months_to_grow == 0
+    assert personal("quiff").months_to_grow is None
+
+
+def test_the_fit_endpoint_rates_the_shops_styles_for_a_scan():
+    from fastapi.testclient import TestClient
+
+    from agent_service.app import create_app
+
+    face = round_face().model_dump()
+    got = TestClient(create_app()).post(
+        "/consult/fit", json={"face": face, "hair": {"texture": "wavy"}}
+    )
+    assert got.status_code == 200
+    fits = {f["cut_id"]: f for f in got.json()}
+    assert fits["quiff"]["fit"] == "great"
+    assert set(fits["quiff"]) == {"cut_id", "fit", "reasons", "cautions", "holds", "months_to_grow"}
