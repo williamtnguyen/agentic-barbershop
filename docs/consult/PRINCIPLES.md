@@ -12,6 +12,9 @@ across barbering education and style guides, but there's little controlled resea
 it. One study (P9) backs the effect of covering the forehead. Treat these as reasoned
 guidance, not science, and let the client's preference win (P15).
 
+[STYLE_FIT.md](STYLE_FIT.md) shows what these add up to: which face shapes each style
+suits, generated from the code.
+
 ## Face shape and proportion
 
 **P1 · Balance toward an even oval.** Add volume where the face is narrow or short and
@@ -27,7 +30,7 @@ Keep any beard short. [1][2][3]
 
 **P4 · Short or round faces: add height and angles.** Height on top (crop, quiff,
 pompadour, brush back) with close sides; a beard that lengthens the chin helps. Avoid
-bulk on the sides. [1][2][3]
+bulk on the sides, and a heavy fringe, which shortens the face further (P9). [1][2][3]
 
 **P5 · Angular or square jaw: soften or show it off, the client's choice.** To soften:
 rounder shapes and soft edges at the temples, a rounded beard line. To emphasize: close

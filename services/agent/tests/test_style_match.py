@@ -121,6 +121,7 @@ def test_statement_cuts_wait_for_a_client_who_wants_bold():
     for name in (None, *FACES):
         assert not set(top(name, n=3)) & statement, name
         assert not set(top(name, n=5, prefs=Preferences(look="classic"))) & statement, name
+        assert len(set(top(name, n=5)) & statement) <= 1, name  # one bold option at most
     assert set(top("round", n=3, prefs=Preferences(look="bold"))) & statement
     assert set(top("heart", n=3, prefs=Preferences(look="bold"))) & statement
 
@@ -129,7 +130,8 @@ def test_hair_texture_rules_out_cuts_that_wont_hold():
     for texture in ("straight", "wavy", "curly", "coily"):
         recs = recommend(face("round"), Hair(texture=texture), limit=10)
         assert all(texture in CUTS[r.cut_id].textures for r in recs), texture
-    assert "high_top" in top("round", hair=Hair(texture="coily"))
+    # Coily hair on a round face: the high top, as the bold option after three everyday cuts.
+    assert "high_top" in top("round", n=5, hair=Hair(texture="coily"))
 
 
 def test_unknown_texture_leaves_out_curly_and_coily_only_cuts():
