@@ -21,7 +21,15 @@ from agent_service.booking_api import Human
 from agent_service.consult.catalog import SIDES_BY_ID, Texture
 from agent_service.consult.face_profile import FaceMeasurements, FaceProfile, profile
 from agent_service.consult.hair_read import HairRead, read_hair
-from agent_service.consult.style_fit import Fit, PersonalFit, Shape, fit_by_shape, fit_for
+from agent_service.consult.style_fit import (
+    Ask,
+    Fit,
+    PersonalFit,
+    Shape,
+    asks_for,
+    fit_by_shape,
+    fit_for,
+)
 from agent_service.consult.style_match import Hair, Preferences, Recommendation, recommend
 from agent_service.style_catalog import active_cuts
 from agent_service.style_photos import PREFIX, MemoryPhotoStore, photos_by_cut
@@ -60,14 +68,42 @@ class StylePick(Recommendation):
     photos: list[str] = Field(default_factory=list)
     # The same, with videos as videos.
     media: list[Media] = Field(default_factory=list)
+    # How well it suits this client (style_fit.fit_for): the level, and how much of what
+    # the face asks for it gives, 0-100.
+    fit: Fit = "good"
+    match: int = 0
+
+
+class Picks(BaseModel):
+    # What the face asks of a haircut, strongest first; empty when it has nothing to correct.
+    asks_for: list[Ask]
+    picks: list[StylePick]
+
+
+@router.post("/picks")
+def picks(body: StylesRequest, request: Request) -> Picks:
+    """The consult's styles step: ranked cuts for a face, each with how well it suits it,
+    and what the face asks for that they're ranked on."""
+    return Picks(asks_for=asks_for(body.face, body.preferences), picks=_picks(body, request))
 
 
 @router.post("/styles")
 def styles(body: StylesRequest, request: Request) -> list[StylePick]:
+    """The picks alone, for pages loaded before /picks."""
+    return _picks(body, request)
+
+
+def _picks(body: StylesRequest, request: Request) -> list[StylePick]:
     """Ranked cuts for a face, from the catalog and principles (docs/consult/PRINCIPLES.md),
     each with the shop's photos of it."""
     store = request.app.state.get_photo_store()
-    picks = recommend(body.face, body.hair, body.preferences, cuts=active_cuts(store))
+    cuts = active_cuts(store)
+    picks = recommend(body.face, body.hair, body.preferences, cuts=cuts)
+    by_id = {c.id: c for c in cuts}
+    fits = {
+        f.cut_id: f
+        for f in fit_for([by_id[p.cut_id] for p in picks], body.face, body.hair, body.preferences)
+    }
     try:
         photos = photos_by_cut(store)
     except Exception:
@@ -84,6 +120,8 @@ def styles(body: StylesRequest, request: Request) -> list[StylePick]:
             media=[
                 Media(kind=p.kind, url=p.url, poster=p.poster) for p in photos.get(pick.cut_id, [])
             ],
+            fit=fits[pick.cut_id].fit,
+            match=fits[pick.cut_id].match,
         )
         for pick in picks
     ]

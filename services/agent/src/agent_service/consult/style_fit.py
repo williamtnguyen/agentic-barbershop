@@ -126,22 +126,36 @@ class PersonalFit(BaseModel):
     holds: bool
     # Months to grow the top out first: 0 means it can be cut today; None, length unknown.
     months_to_grow: int | None
+    # How much of what the face asks for the cut gives, against the best any built-in cut
+    # gives (0-100): the same measure as the level, before cautions. 100 for every cut on a
+    # face with nothing to correct.
+    match: int = 100
+
+
+def _match(score: float, best: float) -> int:
+    if best < 0.2:
+        return 100  # nothing to correct (P1), as in _level
+    return max(0, min(100, round(100 * score / best)))
 
 
 def _plain(text: str) -> str:
     return re.sub(r"\s*\(P\d+\)$", "", text)
 
 
-def fit_for(cuts: Sequence[BaseCut], face: FaceMeasurements, hair: Hair) -> list[PersonalFit]:
+def fit_for(
+    cuts: Sequence[BaseCut], face: FaceMeasurements, hair: Hair, prefs: Preferences | None = None
+) -> list[PersonalFit]:
     """How well each cut suits this client: the same goals and levels as fit_by_shape, for
-    their own face; a level lower for a caution (thin hair under a cut that needs density, a
-    hairline it would show), and not ideal if their hair won't hold it."""
-    goals = tuple(g for g in goals_for(face) if g.dimension not in _BEARD_ONLY)
+    their own face (and their choice for an angular jaw); a level lower for a caution (thin
+    hair under a cut that needs density, a hairline it would show), and not ideal if their
+    hair won't hold it."""
+    goals = tuple(g for g in goals_for(face, prefs) if g.dimension not in _BEARD_ONLY)
     best = max(_fit(cut, goals)[0] for cut in (*BASE_CUTS, *cuts))
     out = []
     for cut in cuts:
         score, side = _fit(cut, goals)
         level = _level(score, best)
+        match = _match(score, best)
         helps = sorted(
             ((g.weight * _effect(g.dimension, cut, SIDES_BY_ID[side]), g.reason) for g in goals),
             reverse=True,
@@ -165,9 +179,41 @@ def fit_for(cuts: Sequence[BaseCut], face: FaceMeasurements, hair: Hair) -> list
                 cautions=cautions,
                 holds=holds,
                 months_to_grow=months_to_grow(cut, hair),
+                match=match,
             )
         )
     return out
+
+
+class Ask(BaseModel):
+    """One thing a face asks of a haircut, in a few words for a chip."""
+
+    dimension: str
+    label: str
+
+
+# What each way of shaping the face is called, wanting more of it and wanting less.
+_ASK_LABELS = {
+    "height": ("Height on top", "Less height"),
+    "side_width": ("Fuller sides", "Close sides"),
+    "softness": ("Soft shapes", "Sharp lines"),
+    "forehead_cover": ("A fringe", "Forehead clear"),
+    "jaw_fullness": ("Fullness at the jaw", "Less bulk at the jaw"),
+}
+ASK_MIN = 0.15  # a goal weaker than this isn't worth a chip
+
+
+def asks_for(face: FaceMeasurements, prefs: Preferences | None = None, limit: int = 4) -> list[Ask]:
+    """What this face asks of a haircut, strongest first: the goals the picks are scored on
+    (style_match.goals_for), summed per dimension. Empty for a face with nothing to correct."""
+    totals: dict[str, float] = {}
+    for g in goals_for(face, prefs):
+        if g.dimension in _ASK_LABELS:
+            totals[g.dimension] = totals.get(g.dimension, 0.0) + g.weight
+    strongest = sorted(
+        ((d, w) for d, w in totals.items() if abs(w) >= ASK_MIN), key=lambda dw: -abs(dw[1])
+    )
+    return [Ask(dimension=d, label=_ASK_LABELS[d][0 if w > 0 else 1]) for d, w in strongest[:limit]]
 
 
 SYMBOL = {"great": "✓✓", "good": "✓", "neutral": "–", "avoid": "✗"}

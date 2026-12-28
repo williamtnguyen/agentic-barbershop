@@ -6,7 +6,28 @@ import { cn } from "@/lib/utils";
 import type { FaceMeasurements, Landmarks } from "./geometry";
 import type { Hairline } from "./hairline";
 import type { FaceConnections } from "./overlay";
-import { drawScan, SCAN_SIZE } from "./scanArt";
+import { at, useCountUp, useReveal } from "./reveal";
+import { drawScan, SCAN_LINES, SCAN_SIZE } from "./scanArt";
+
+/** Each measured line takes this long to draw on, one after another (reveal.ts). */
+export const LINE_MS = 450;
+const ROW_AT = (i: number) => 150 + i * LINE_MS;
+
+function Row({ line, i, animate }: { line: Measured; i: number; animate: boolean }) {
+  const count = useCountUp(line.ratio, animate, { delay: ROW_AT(i), duration: LINE_MS + 150 });
+  return (
+    <li className={cn(animate && "reveal-rise")} style={at(ROW_AT(i))}>
+      <p className="flex items-baseline justify-between gap-2 text-sm">
+        <span className="font-medium">{line.label}</span>
+        <span className="font-mono text-xs text-success tabular-nums">
+          {animate ? ratio(count) : line.value}
+          {line.of && <span className="sr-only"> {line.of}</span>}
+        </span>
+      </p>
+      {line.meaning && <p className="text-xs leading-snug text-muted-foreground">{line.meaning}</p>}
+    </li>
+  );
+}
 
 const ratio = (value: number) => `${value.toFixed(2)}×`;
 
@@ -36,6 +57,7 @@ export interface Measured {
   label: string;
   /** The ratio, as drawn on the picture. */
   value: string;
+  ratio: number;
   /** What the ratio compares with, for screen readers (the picture shows only the ratio). */
   of: string;
   meaning: string;
@@ -50,19 +72,28 @@ export function measuredLines(m: FaceMeasurements, regions: Record<string, strin
     {
       label: "Face length",
       value: ratio(m.lengthToCheekWidth),
+      ratio: m.lengthToCheekWidth,
       of: "your cheekbone width",
       meaning: LENGTH[regions.length] ?? "",
     },
     {
       label: "Forehead",
       value: ratio(m.foreheadToCheekWidth),
+      ratio: m.foreheadToCheekWidth,
       of: "cheekbones",
       meaning: FOREHEAD[regions.forehead] ?? "",
     },
-    { label: "Cheekbones", value: ratio(1), of: "", meaning: "The widest line. The others are compared to it." },
+    {
+      label: "Cheekbones",
+      value: ratio(1),
+      ratio: 1,
+      of: "",
+      meaning: "The widest line. The others are compared to it.",
+    },
     {
       label: "Jaw",
       value: ratio(m.jawToCheekWidth),
+      ratio: m.jawToCheekWidth,
       of: "cheekbones",
       meaning: corners && jaw ? `${jaw.slice(0, -1)}, ${corners} (${angle}).` : jaw || `${angle} corners.`,
     },
@@ -95,41 +126,50 @@ export function ScanResult({
   const lines = measuredLines(measurements, regions);
   const labels = lines.map((line) => line.value).join("|");
   const theme = useShownTheme();
+  // The lines draw on one by one the first time this scan shows (reveal.ts).
+  const { animate, skip } = useReveal(measurements, "scan");
 
   useEffect(() => {
     setDrawn(false);
     if (!photoUrl || !landmarks) return;
     let live = true;
+    let frame = 0;
     const image = new Image();
     image.onload = () => {
       const ctx = canvas.current?.getContext("2d");
       if (!live || !ctx) return;
       const css = getComputedStyle(document.documentElement);
       const accent = css.getPropertyValue("--success").trim() || "rgb(22 163 74)";
-      drawScan(
-        ctx,
-        image,
-        landmarks,
-        connections,
-        labels.split("|"),
-        {
-          accent,
-          onAccent: theme === "dark" ? "rgb(5 46 22)" : "rgb(255 255 255)",
-        },
-        hairline,
-      );
+      const ink = { accent, onAccent: theme === "dark" ? "rgb(5 46 22)" : "rgb(255 255 255)" };
+      const draw = (reveal?: number) =>
+        drawScan(ctx, image, landmarks, connections, labels.split("|"), ink, hairline, reveal);
       setDrawn(true);
+      if (!animate) return draw();
+      const start = performance.now() + ROW_AT(0);
+      const tick = (now: number) => {
+        if (!live) return;
+        const reveal = Math.max(0, (now - start) / LINE_MS);
+        draw(Math.min(reveal, SCAN_LINES.length));
+        if (reveal < SCAN_LINES.length) frame = requestAnimationFrame(tick);
+      };
+      tick(performance.now());
     };
     image.src = photoUrl;
     return () => {
       live = false;
+      cancelAnimationFrame(frame);
     };
-  }, [photoUrl, landmarks, connections, labels, theme, hairline]);
+  }, [photoUrl, landmarks, connections, labels, theme, hairline, animate]);
 
   const showPicture = Boolean(photoUrl && landmarks);
 
   return (
-    <section aria-label="What we measured" className={cn("grid items-start gap-3", showPicture && "grid-cols-2")}>
+    <section
+      aria-label="What we measured"
+      className={cn("grid items-start gap-3", showPicture && "grid-cols-2")}
+      // A tap finishes the reveal.
+      onPointerDown={animate ? skip : undefined}
+    >
       {showPicture && (
         <figure className="space-y-1">
           <canvas
@@ -145,17 +185,8 @@ export function ScanResult({
         </figure>
       )}
       <ul className="space-y-2.5">
-        {lines.map((line) => (
-          <li key={line.label}>
-            <p className="flex items-baseline justify-between gap-2 text-sm">
-              <span className="font-medium">{line.label}</span>
-              <span className="font-mono text-xs text-success tabular-nums">
-                {line.value}
-                {line.of && <span className="sr-only"> {line.of}</span>}
-              </span>
-            </p>
-            {line.meaning && <p className="text-xs leading-snug text-muted-foreground">{line.meaning}</p>}
-          </li>
+        {lines.map((line, i) => (
+          <Row key={line.label} line={line} i={i} animate={animate} />
         ))}
       </ul>
     </section>

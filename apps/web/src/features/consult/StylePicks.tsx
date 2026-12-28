@@ -1,23 +1,26 @@
-import { CalendarDays, Camera, Clock, Images, Play, Scissors, Sprout } from "lucide-react";
+import { CalendarDays, Camera, Check, Clock, Images, Play, Scissors, Sprout } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Loading } from "@/components/loading";
 import { Button } from "@/components/ui/button";
 import { messageOf, Notice } from "@/features/booking/shared";
 import {
+  type Ask,
   type FaceProfile,
   type FaceProfileRequest,
-  getStyles,
+  getPicks,
   type Hair,
   type HairRead,
   type StylePreferences,
   type SideOption,
   type StyleRecommendation,
 } from "@/lib/api";
+import { FIT_WORD, VERDICT } from "@/lib/fit";
 import { sketchFor } from "@/lib/styleArt";
 import { cn } from "@/lib/utils";
 
 import { type Media, mediaLabel, MediaViewer } from "./MediaViewer";
+import { at, useCountUp, useReveal } from "./reveal";
 
 /** What the Book tab needs from a pick: a name to show and the note for the barber. */
 export interface StylePick {
@@ -478,25 +481,113 @@ function TileSlides({ cut, frames, delay }: { cut: string; frames: Media[]; dela
   );
 }
 
+/** When each part of the styles reveal starts, in ms (reveal.ts). */
+const GOAL_AT = (i: number) => 120 + i * 90;
+const TILE_AT = (i: number) => 420 + i * 110;
+const FILL_AT = (i: number) => TILE_AT(i) + 260;
+
+/** The match's number in the tile's corner, counting up when revealed. */
+function MatchPill({
+  rec,
+  i,
+  animate,
+  onPhoto,
+}: {
+  rec: StyleRecommendation;
+  i: number;
+  animate: boolean;
+  onPhoto: boolean;
+}) {
+  const match = useCountUp(rec.match ?? 0, animate, { delay: FILL_AT(i), duration: 800 });
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "absolute top-2 right-2 rounded-full px-1.5 py-0.5 font-mono text-[11.5px] font-medium tabular-nums",
+        onPhoto ? "bg-black/75 text-white" : "bg-background/90 text-foreground",
+      )}
+    >
+      {Math.round(match)}%
+    </span>
+  );
+}
+
+/** How well a tile's cut suits, under its name, with a bar that fills when revealed. */
+function TileMatch({
+  rec,
+  i,
+  animate,
+  onPhoto,
+}: {
+  rec: StyleRecommendation;
+  i: number;
+  animate: boolean;
+  onPhoto: boolean;
+}) {
+  if (rec.match === undefined || !rec.fit) return null;
+  return (
+    <>
+      <span className={cn("mt-0.5 block text-[11px]", onPhoto ? "text-white/85" : "text-muted-foreground")}>
+        {FIT_WORD[rec.fit]} match
+      </span>
+      <span
+        aria-hidden
+        className={cn("mt-1.5 block h-1 overflow-hidden rounded-full", onPhoto ? "bg-white/25" : "bg-foreground/10")}
+      >
+        <span
+          className={cn(
+            "block h-full rounded-full",
+            onPhoto ? (rec.fit === "great" ? "bg-white" : "bg-white/65") : "bg-[var(--chart)]",
+            animate && "reveal-fill",
+          )}
+          style={{ width: `${rec.match}%`, ...at(FILL_AT(i)) }}
+        />
+      </span>
+    </>
+  );
+}
+
 /** Step 1: a base to build on, as picture tiles in a row (two and a half show); swipe for more. */
-function BaseCards({ picks, at, onPick }: { picks: StyleRecommendation[]; at: number; onPick: (i: number) => void }) {
+function BaseCards({
+  picks,
+  at: open,
+  onPick,
+  animate,
+}: {
+  picks: StyleRecommendation[];
+  at: number;
+  onPick: (i: number) => void;
+  animate: boolean;
+}) {
   return (
     <ul
       aria-label="Styles for you"
       className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {picks.map((rec, i) => {
-        const frames = tileFrames(mediaOf(rec), i === at);
+        const frames = tileFrames(mediaOf(rec), i === open);
         const hasPicture = frames.length > 0;
+        const tag = i === 0 ? "Top pick" : rec.statement ? "Bold option" : null;
         return (
-          <li key={rec.cut_id} className="w-[calc((100%-1rem)/2.5)] max-w-44 shrink-0 snap-start">
+          <li
+            key={rec.cut_id}
+            className={cn("w-[calc((100%-1rem)/2.5)] max-w-44 shrink-0 snap-start", animate && "reveal-slide")}
+            style={at(TILE_AT(i))}
+          >
             <button
               type="button"
-              aria-pressed={i === at}
+              aria-pressed={i === open}
+              aria-label={[
+                rec.cut,
+                tag,
+                rec.match !== undefined && rec.fit && `${FIT_WORD[rec.fit]} match, ${rec.match}%`,
+              ]
+                .filter(Boolean)
+                .join(", ")}
               onClick={() => onPick(i)}
               className={cn(
                 "relative block aspect-[4/5] w-full overflow-hidden rounded-2xl text-left ring-offset-2 ring-offset-background transition-shadow",
-                i === at && "ring-2 ring-foreground",
+                i === open && "ring-2 ring-foreground",
                 hasPicture ? "bg-muted" : "bg-[color-mix(in_oklab,var(--chart)_16%,var(--card))]",
               )}
             >
@@ -511,17 +602,23 @@ function BaseCards({ picks, at, onPick }: { picks: StyleRecommendation[]; at: nu
               ) : (
                 <span
                   aria-hidden
-                  className="absolute top-8 left-2.5 text-4xl leading-none font-light tracking-tight text-[var(--chart)]"
+                  className="absolute top-9 left-2.5 text-4xl leading-none font-light tracking-tight text-[var(--chart)]"
                 >
                   {initials(rec.cut)}
                 </span>
               )}
-              {i === 0 && (
-                <span className="absolute top-2 left-2 rounded-full bg-background/90 px-2 py-0.5 text-[10px] font-medium text-foreground">
-                  Top pick
+              {rec.match !== undefined && rec.fit && (
+                <MatchPill rec={rec} i={i} animate={animate} onPhoto={hasPicture} />
+              )}
+              {tag && (
+                <span
+                  aria-hidden
+                  className="absolute top-2 left-2 rounded-full bg-background/90 px-2 py-0.5 text-[10px] font-medium text-foreground"
+                >
+                  {tag}
                 </span>
               )}
-              <span className="absolute inset-x-2.5 bottom-2.5">
+              <span aria-hidden className="absolute inset-x-2.5 bottom-2.5">
                 <span
                   className={cn(
                     "block text-[15px] leading-tight font-semibold tracking-tight",
@@ -530,13 +627,47 @@ function BaseCards({ picks, at, onPick }: { picks: StyleRecommendation[]; at: nu
                 >
                   {rec.cut}
                 </span>
-                {!hasPicture && <span className="mt-0.5 block text-[10.5px] text-muted-foreground">No photo yet</span>}
+                {rec.match === undefined && !hasPicture && (
+                  <span className="mt-0.5 block text-[10.5px] text-muted-foreground">No photo yet</span>
+                )}
+                <TileMatch rec={rec} i={i} animate={animate} onPhoto={hasPicture} />
               </span>
             </button>
           </li>
         );
       })}
     </ul>
+  );
+}
+
+/** What the face asks of a haircut, as chips that pop in one after another. */
+function AsksFor({ shape, asks, animate }: { shape: string; asks: Ask[]; animate: boolean }) {
+  if (!asks.length)
+    return (
+      <p className={cn("text-sm text-muted-foreground", animate && "reveal-rise")} style={at(GOAL_AT(0))}>
+        Your {shape} face suits most styles, so these are ranked on your hair and how easy they are to keep.
+      </p>
+    );
+  return (
+    <section aria-labelledby="asks-heading" className="space-y-1.5">
+      <h3 id="asks-heading" className="text-xs font-medium text-muted-foreground">
+        Your {shape} face asks for
+      </h3>
+      <ul className="flex flex-wrap gap-1.5">
+        {asks.map((ask, i) => (
+          <li
+            key={ask.dimension}
+            className={cn(
+              "inline-flex h-7 items-center rounded-full bg-muted px-3 text-[12.5px]",
+              animate && "reveal-pop",
+            )}
+            style={at(GOAL_AT(i))}
+          >
+            {ask.label}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -579,7 +710,24 @@ function Builder({
   return (
     <section aria-label={`Build your ${rec.cut}`} className="rise-in space-y-3.5 rounded-[20px] border bg-card p-4">
       <div>
-        <h3 className="text-xl leading-tight font-semibold tracking-tight">{rec.cut}</h3>
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="text-xl leading-tight font-semibold tracking-tight">{rec.cut}</h3>
+          {rec.fit && rec.match !== undefined && (
+            <span
+              className={cn(
+                "inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold",
+                rec.fit === "great" || rec.fit === "good"
+                  ? "bg-success/15 text-success-foreground"
+                  : "bg-muted text-foreground",
+              )}
+            >
+              {(rec.fit === "great" || rec.fit === "good") && (
+                <Check aria-hidden className="size-3 text-success" strokeWidth={3} />
+              )}
+              {VERDICT[rec.fit]} · <span className="tabular-nums">{rec.match}%</span>
+            </span>
+          )}
+        </div>
         {rec.reasons[0] && <p className="mt-0.5 text-sm text-muted-foreground">{sentence(rec.reasons[0].text)}</p>}
         <p className="mt-1.5 text-sm font-medium">
           {[side.name, backSummary(side, neckline), beard?.name].filter(Boolean).join(", ")}
@@ -721,6 +869,9 @@ export function StylePicks({
   const [editing, setEditing] = useState(!hairRead);
   const [look, setLook] = useState<StylePreferences["look"]>();
   const [picks, setPicks] = useState<StyleRecommendation[] | null>(null);
+  const [asks, setAsks] = useState<Ask[]>([]);
+  // The first picks for this scan arrive in sequence; re-ranking after an answer doesn't replay it.
+  const { animate, skip } = useReveal(profile, "styles");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(0);
@@ -737,14 +888,15 @@ export function StylePicks({
     setError(null);
     const answers = hairFrom(texture, thickness, currentTop);
     reportHair.current?.(answers);
-    getStyles(face, answers, {
+    getPicks(face, answers, {
       beard: fromPhoto.beard ?? "maybe",
       jaw: angularJaw ? jaw : undefined,
       look,
     })
       .then((next) => {
         if (!current) return;
-        setPicks(next);
+        setPicks(next.picks);
+        setAsks(next.asks_for);
         setOpen(0);
       })
       .catch((err) => current && setError(messageOf(err)))
@@ -755,12 +907,13 @@ export function StylePicks({
   }, [face, texture, thickness, currentTop, fromPhoto.beard, jaw, angularJaw, look, retry]);
 
   return (
-    <section className="space-y-4" aria-labelledby="styles-heading">
+    // A tap anywhere finishes the reveal (reveal.ts).
+    <section className="space-y-4" aria-labelledby="styles-heading" onPointerDown={animate ? skip : undefined}>
       <div>
         <h2 id="styles-heading" className="text-lg font-semibold">
           Styles for you
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">Pick a base, then make it yours.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Matched to your face. Pick a base, then make it yours.</p>
       </div>
 
       <div className="rounded-2xl border px-3 py-2.5 text-sm">
@@ -847,7 +1000,9 @@ export function StylePicks({
 
       {picks && picks.length > 0 && (
         <div className={cn("space-y-3 transition-opacity", loading && "opacity-60")} aria-busy={loading}>
-          <BaseCards picks={picks} at={Math.min(open, picks.length - 1)} onPick={setOpen} />
+          <AsksFor shape={profile.shapes[0]?.shape ?? ""} asks={asks} animate={animate} />
+          <h3 className="pt-1 text-xs font-medium text-muted-foreground">Your top {picks.length}</h3>
+          <BaseCards picks={picks} at={Math.min(open, picks.length - 1)} onPick={setOpen} animate={animate} />
           <Builder
             key={picks[Math.min(open, picks.length - 1)].cut_id}
             rec={picks[Math.min(open, picks.length - 1)]}

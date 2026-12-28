@@ -1,7 +1,8 @@
 import { Check, ChevronRight, CircleAlert, ScanFace } from "lucide-react";
 
 import type { Scan } from "@/features/consult/request";
-import type { FaceShape, GalleryStyle, HairTexture, PersonalFit, StyleFit } from "@/lib/api";
+import type { FaceShape, GalleryStyle, HairTexture, PersonalFit } from "@/lib/api";
+import { FIT_WORD, VERDICT } from "@/lib/fit";
 import { cn } from "@/lib/utils";
 
 /** The face shapes in the order the consult names them, with an outline of each. */
@@ -23,7 +24,6 @@ const SHAPES: { shape: FaceShape; name: string; outline: React.ReactNode }[] = [
   },
 ];
 
-const FIT_WORD: Record<StyleFit, string> = { great: "Great", good: "Good", neutral: "Okay", avoid: "Not ideal" };
 const TEXTURES: { texture: HairTexture; name: string }[] = [
   { texture: "straight", name: "Straight" },
   { texture: "wavy", name: "Wavy" },
@@ -44,12 +44,6 @@ const months = (n: number) => `${n} ${n === 1 ? "month" : "months"}`;
 const sentence = (parts: string[]) => {
   const text = parts.join("; ");
   return text ? `${text.charAt(0).toUpperCase()}${text.slice(1)}.` : "";
-};
-const VERDICT: Record<StyleFit, string> = {
-  great: "Great for you",
-  good: "Good for you",
-  neutral: "Okay for you",
-  avoid: "Not ideal for you",
 };
 export const weeks = ([least, most]: [number, number]) =>
   least === most ? `${least} weeks` : `${least}–${most} weeks`;
@@ -112,6 +106,7 @@ export function StyleFacts({
               <CircleAlert aria-hidden className="size-3.5 text-muted-foreground" />
             )}
             {VERDICT[you.fit]}
+            {you.match !== undefined && <span className="font-normal tabular-nums"> · {you.match}%</span>}
           </p>
           {you.reasons.length > 0 && <p className="text-[13px] leading-relaxed">{sentence(you.reasons)}</p>}
           {you.cautions.length > 0 && (

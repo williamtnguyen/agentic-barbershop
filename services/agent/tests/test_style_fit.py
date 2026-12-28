@@ -8,11 +8,12 @@ from agent_service.consult.style_fit import (
     _EVERY_FACE,
     SHAPES,
     TYPICAL_FACES,
+    asks_for,
     fit_by_shape,
     fit_for,
     fit_table_markdown,
 )
-from agent_service.consult.style_match import Hair, recommend
+from agent_service.consult.style_match import Hair, Preferences, recommend
 
 CUTS = {c.id: c for c in BASE_CUTS}
 DOC = Path(__file__).parents[3] / "docs" / "consult" / "STYLE_FIT.md"
@@ -137,4 +138,57 @@ def test_the_fit_endpoint_rates_the_shops_styles_for_a_scan():
     assert got.status_code == 200
     fits = {f["cut_id"]: f for f in got.json()}
     assert fits["quiff"]["fit"] == "great"
-    assert set(fits["quiff"]) == {"cut_id", "fit", "reasons", "cautions", "holds", "months_to_grow"}
+    assert set(fits["quiff"]) == {
+        "cut_id",
+        "fit",
+        "reasons",
+        "cautions",
+        "holds",
+        "months_to_grow",
+        "match",
+    }
+
+
+def test_what_a_face_asks_for_reads_as_chips_strongest_first():
+    labels = {
+        shape: [a.label for a in asks_for(FaceMeasurements(**_EVERY_FACE, **ratios))]
+        for shape, ratios in TYPICAL_FACES.items()
+    }
+    assert labels["round"] == ["Height on top", "Close sides", "Forehead clear", "Sharp lines"]
+    assert labels["oblong"][0] == "Less height"
+    assert labels["oval"] == []  # nothing to correct (P1)
+
+
+def test_an_angular_jaw_shown_off_asks_for_sharp_lines():
+    square = FaceMeasurements(**_EVERY_FACE, **TYPICAL_FACES["square"])
+    assert "Soft shapes" in [a.label for a in asks_for(square)]
+    shown = [a.label for a in asks_for(square, Preferences(jaw="emphasize"))]
+    assert "Soft shapes" not in shown
+
+
+def test_the_match_follows_the_level():
+    fits = fit_for(BASE_CUTS, round_face(), Hair())
+    for f in fits:
+        if f.cautions or not f.holds:
+            continue  # a caution lowers the level, not the match
+        assert f.fit == ("great" if f.match >= 50 else "good" if f.match >= 10 else f.fit)
+    assert max(f.match for f in fits) == 100  # the best built-in cut is the yardstick
+    oval = FaceMeasurements(**_EVERY_FACE, **TYPICAL_FACES["oval"])
+    assert {f.match for f in fit_for(BASE_CUTS, oval, Hair())} == {100}
+
+
+def test_the_picks_come_with_what_the_face_asks_for_and_how_well_each_suits_it():
+    from fastapi.testclient import TestClient
+
+    from agent_service.app import create_app
+
+    body = {"face": round_face().model_dump(), "hair": {"texture": "wavy", "density": "thick"}}
+    got = TestClient(create_app()).post("/consult/picks", json=body).json()
+    assert [a["label"] for a in got["asks_for"]][:2] == ["Height on top", "Close sides"]
+    top = got["picks"][0]
+    assert (top["cut_id"], top["fit"], top["statement"]) == ("pompadour", "great", False)
+    assert 0 < top["match"] <= 100
+    assert [p["statement"] for p in got["picks"]].count(True) <= 1  # one bold option at most
+    # Pages loaded before /picks still get the picks alone.
+    old = TestClient(create_app()).post("/consult/styles", json=body).json()
+    assert [p["cut_id"] for p in old] == [p["cut_id"] for p in got["picks"]]

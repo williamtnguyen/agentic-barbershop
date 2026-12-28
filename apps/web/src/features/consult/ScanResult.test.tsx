@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { LANDMARKS } from "./geometry";
@@ -28,12 +28,31 @@ function face(left = 0.35, right = 0.65, top = 0.25, bottom = 0.75) {
 describe("measuredLines", () => {
   it("explains each line in the face's own terms", () => {
     expect(measuredLines(MEASUREMENTS, REGIONS)).toEqual([
-      { label: "Face length", value: "1.52×", of: "your cheekbone width", meaning: "Long for its width." },
-      { label: "Forehead", value: "0.93×", of: "cheekbones", meaning: "Nearly as wide as your cheekbones." },
-      { label: "Cheekbones", value: "1.00×", of: "", meaning: "The widest line. The others are compared to it." },
+      {
+        label: "Face length",
+        value: "1.52×",
+        ratio: MEASUREMENTS.lengthToCheekWidth,
+        of: "your cheekbone width",
+        meaning: "Long for its width.",
+      },
+      {
+        label: "Forehead",
+        value: "0.93×",
+        ratio: MEASUREMENTS.foreheadToCheekWidth,
+        of: "cheekbones",
+        meaning: "Nearly as wide as your cheekbones.",
+      },
+      {
+        label: "Cheekbones",
+        value: "1.00×",
+        ratio: 1,
+        of: "",
+        meaning: "The widest line. The others are compared to it.",
+      },
       {
         label: "Jaw",
         value: "0.90×",
+        ratio: MEASUREMENTS.jawToCheekWidth,
         of: "cheekbones",
         meaning: "Nearly as wide as your cheekbones, with soft corners (128°).",
       },
@@ -117,13 +136,24 @@ describe("ScanResult", () => {
     );
     expect(screen.getByRole("img", { name: /each measured line and its ratio/ })).toBeInTheDocument();
     expect(screen.getByText(/isn't saved/)).toBeInTheDocument();
+    // The first time, the numbers count up as the lines draw on; a tap shows them all.
     const items = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(items[0].textContent).toContain("0.00×");
+    fireEvent.pointerDown(screen.getByRole("region", { name: "What we measured" }));
     expect(items.map((li) => li.textContent)).toEqual([
       "Face length1.52× your cheekbone widthLong for its width.",
       "Forehead0.93× cheekbonesNearly as wide as your cheekbones.",
       "Cheekbones1.00×The widest line. The others are compared to it.",
       "Jaw0.90× cheekbonesNearly as wide as your cheekbones, with soft corners (128°).",
     ]);
+  });
+
+  it("shows a scan it has shown before as it ended", () => {
+    const props = { photoUrl: null, landmarks: null, measurements: MEASUREMENTS, regions: REGIONS, connections: null };
+    const { unmount } = render(<ScanResult {...props} />);
+    unmount();
+    render(<ScanResult {...props} />);
+    expect(within(screen.getByRole("list")).getAllByRole("listitem")[0].textContent).toContain("1.52×");
   });
 
   it("still explains the measurements without a picture", () => {
