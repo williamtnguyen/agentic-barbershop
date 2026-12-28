@@ -29,6 +29,9 @@ export const SKETCHED = new Set([
   "side_part",
   "buzz_cut",
   "curly_top",
+  "mullet",
+  "two_block",
+  "textured_crop",
 ]);
 
 /** Built-in styles sketched under another name: the same cut. */
@@ -36,6 +39,7 @@ const SAME_AS: Record<string, string> = {
   comb_over: "side_part",
   mohawk: "faux_hawk",
   french_crop: "textured_crop",
+  textured_fringe: "textured_crop",
 };
 
 /** Words in a style's id or name that say which sketch it is, most specific first. */
@@ -52,7 +56,9 @@ const BY_WORDS: [RegExp, string][] = [
   [/brush\W*back/, "brush_back"],
   [/quiff/, "quiff"],
   [/warrior/, "warrior_cut"],
-  [/textured\W*crop|french\W*crop/, "textured_crop"],
+  [/mullet/, "mullet"],
+  [/\b(two|2)\W*block/, "two_block"],
+  [/textured\W*(crop|fringe)|french\W*crop/, "textured_crop"],
   [/crew/, "crew_cut"],
   [/buzz/, "buzz_cut"],
   [/360|waves/, "waves"],
