@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent_service.app import create_app
+from agent_service.consult.catalog import BASE_CUTS, SIDES_BY_ID
 from agent_service.style_photos import (
     INDEX_KEY,
     MAX_PER_CUT,
@@ -21,6 +22,8 @@ from agent_service.style_photos import (
 )
 
 from .test_style_match import AVERAGE, FACES
+
+CUTS = {c.id: c for c in BASE_CUTS}
 
 JPEG = b"\xff\xd8\xff\xe0" + b"photo" * 20
 NOW = datetime(2026, 12, 17, 20, tzinfo=UTC)
@@ -97,8 +100,33 @@ def test_the_gallery_lists_styles_that_are_on_with_their_photos_most_first(owner
     assert "buzz_cut" not in shown and "french_crop" not in shown  # off: not shown, photos or not
     quiff = styles[0]
     assert quiff["cut"] == "Quiff" and quiff["ask_for"]
-    assert set(quiff) == {"cut_id", "cut", "ask_for", "media"}  # no barber notes or scores
+    # What a client weighs a style by: no barber notes, effects or scores.
+    assert set(quiff) == {
+        "cut_id", "cut", "ask_for", "media",
+        "fit", "textures", "min_top_inches", "needs_density", "weeks_between_cuts",
+    }  # fmt: skip
     assert quiff["media"][0]["url"].startswith("/api/style-photos/quiff/")
+
+
+def test_the_gallery_says_which_faces_and_hair_each_style_suits(owner):
+    styles = {s["cut_id"]: s for s in TestClient(owner.app).get("/consult/gallery").json()}
+    quiff = styles["quiff"]
+    # The same ratings as the consult's rules (consult/style_fit.py).
+    assert quiff["fit"]["round"] == "great" and quiff["fit"]["oblong"] == "avoid"
+    assert quiff["fit"]["oval"] == "great"
+    assert list(quiff["fit"]) == [
+        "oval",
+        "round",
+        "square",
+        "oblong",
+        "heart",
+        "diamond",
+        "triangle",
+    ]
+    assert quiff["textures"] == ["straight", "wavy"]
+    assert quiff["min_top_inches"] == 3 and quiff["needs_density"] is True
+    weeks = [SIDES_BY_ID[s].weeks_between_cuts for s in CUTS["quiff"].sides]
+    assert quiff["weeks_between_cuts"] == [min(weeks), max(weeks)]
 
 
 def test_the_owner_removes_a_photo(owner, store):

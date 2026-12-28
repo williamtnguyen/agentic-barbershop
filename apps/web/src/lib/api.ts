@@ -883,7 +883,20 @@ export interface GalleryStyle {
   ask_for: string;
   /** In the owner's order; empty until the owner adds some. */
   media: { kind: "photo" | "video"; url: string; poster: string | null }[];
+  /** Which face shapes it suits, from the consult's own rules; oval to triangle. */
+  fit: Partial<Record<FaceShape, StyleFit>>;
+  /** The hair it holds in, straight to coily. */
+  textures: HairTexture[];
+  /** Inches it needs on top. */
+  min_top_inches: number;
+  /** Holds its shape best in thick hair. */
+  needs_density: boolean;
+  /** Fewest and most weeks between cuts, whichever sides. */
+  weeks_between_cuts: [number, number];
 }
+
+export type FaceShape = "oval" | "round" | "square" | "oblong" | "heart" | "diamond" | "triangle";
+export type StyleFit = "great" | "good" | "neutral" | "avoid";
 
 /** Every style that's on, the most photographed first. */
 export async function getGallery(): Promise<GalleryStyle[]> {

@@ -164,10 +164,11 @@ export function App() {
                 <ConsultPanel remembered={consult} onResult={setConsult} onBook={bookStyle} />
               </Suspense>
             </TabsContent>
-            <TabsContent value="gallery" className="min-h-0 overflow-y-auto overscroll-contain">
+            {/* The gallery scrolls inside: its ring stays put while the facts under it scroll. */}
+            <TabsContent value="gallery" className="flex min-h-0 flex-col">
               <Suspense fallback={<Loading />}>
-                <div className="px-4 py-5">
-                  <StyleGallery onBook={bookStyle} />
+                <div className="flex min-h-0 flex-1 flex-col px-4 pt-3">
+                  <StyleGallery onBook={bookStyle} onScan={() => changeTab("consult")} />
                 </div>
               </Suspense>
             </TabsContent>

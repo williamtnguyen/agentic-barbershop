@@ -1,4 +1,4 @@
-import { Camera, ChevronLeft, Play } from "lucide-react";
+import { ChevronLeft, ChevronRight, Images, Play } from "lucide-react";
 import { type PointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Loading } from "@/components/loading";
@@ -9,6 +9,8 @@ import type { StylePick } from "@/features/consult/StylePicks";
 import { type GalleryStyle, getGallery } from "@/lib/api";
 import { sketchFor } from "@/lib/styleArt";
 import { cn } from "@/lib/utils";
+
+import { StyleFacts } from "./StyleFacts";
 
 /** "1 cut", "12 cuts". */
 const cuts = (n: number) => `${n} ${n === 1 ? "cut" : "cuts"}`;
@@ -54,11 +56,21 @@ function Cover({ style, className }: { style: GalleryStyle; className?: string }
  * jumps to a style. "See all cuts" (or a tap on the card) opens the style's page; "Book" books
  * it.
  */
-export function StyleGallery({ onBook }: { onBook: (pick: StylePick) => void }) {
+export function StyleGallery({ onBook, onScan }: { onBook: (pick: StylePick) => void; onScan?: () => void }) {
   const [styles, setStyles] = useState<GalleryStyle[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const top = useRef<HTMLDivElement>(null);
+  // The style in front, kept while its photos are open so going back finds it again.
+  const [front, setFront] = useState(0);
+  // How tall the gallery's space is: the ring takes about half, the facts the rest.
+  const [room, setRoom] = useState(0);
+  const watch = useRef<ResizeObserver | null>(null);
+  const root = useCallback((el: HTMLDivElement | null) => {
+    watch.current?.disconnect();
+    if (!el || typeof ResizeObserver === "undefined") return;
+    watch.current = new ResizeObserver(() => setRoom(el.clientHeight));
+    watch.current.observe(el);
+  }, []);
 
   const load = useCallback(() => {
     setError(null);
@@ -70,14 +82,12 @@ export function StyleGallery({ onBook }: { onBook: (pick: StylePick) => void }) 
 
   // A style with nothing to show (no sketch, no photos) isn't listed.
   const shown = useMemo(() => (styles ?? []).filter((s) => framesOf(s).length > 0), [styles]);
+  const book = (s: GalleryStyle) =>
+    onBook({ style: s.cut, note: `Style: ${s.cut}\nAsk for: ${s.ask_for}`.slice(0, 500) });
 
-  // A style page, and back to the carousel, start at the top.
-  useEffect(() => {
-    top.current?.scrollIntoView?.({ block: "start" });
-  }, [open]);
-
+  let body: React.ReactNode;
   if (styles === null) {
-    return error ? (
+    body = error ? (
       <Notice
         action={
           <Button variant="outline" size="sm" onClick={load}>
@@ -90,34 +100,56 @@ export function StyleGallery({ onBook }: { onBook: (pick: StylePick) => void }) 
     ) : (
       <Loading>Getting the styles…</Loading>
     );
-  }
-
-  const style = shown.find((s) => s.cut_id === open);
-  if (style) {
-    return (
-      <div ref={top} className="scroll-mt-4">
-        <StylePage style={style} onBack={() => setOpen(null)} onBook={onBook} />
-      </div>
+  } else if (shown.length === 0) {
+    body = (
+      <p className="rounded-2xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+        No styles to show yet.
+      </p>
+    );
+  } else {
+    const at = Math.min(front, shown.length - 1);
+    const style = shown[at];
+    const opened = shown.find((s) => s.cut_id === open);
+    body = opened ? (
+      <StylePage style={opened} onBack={() => setOpen(null)} onBook={() => book(opened)} />
+    ) : (
+      <>
+        <h2 className="sr-only">Gallery</h2>
+        <Carousel
+          styles={shown}
+          start={at}
+          budget={room ? Math.round(room * 0.5) : 380}
+          onOpen={(s) => setOpen(s.cut_id)}
+          onFront={setFront}
+        />
+        {/* The facts scroll under the ring, which stays put; the buttons stay at the bottom. */}
+        <div className="-mx-4 min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-2 pb-4 [mask-image:linear-gradient(to_bottom,transparent,black_14px)]">
+          <StyleFacts key={style.cut_id} style={style} onScan={onScan} />
+        </div>
+        <Actions>
+          {style.media.length > 0 && (
+            <Button variant="outline" onClick={() => setOpen(style.cut_id)} className="h-11 flex-1 rounded-full">
+              <Images aria-hidden />
+              Photos ({style.media.length})
+            </Button>
+          )}
+          <Button onClick={() => book(style)} className="h-11 flex-[1.3] rounded-full">
+            Book this style
+          </Button>
+        </Actions>
+      </>
     );
   }
-
-  const book = (s: GalleryStyle) =>
-    onBook({ style: s.cut, note: `Style: ${s.cut}\nAsk for: ${s.ask_for}`.slice(0, 500) });
   return (
-    <div ref={top} className="scroll-mt-4 space-y-4">
-      <div>
-        <h2 className="text-xl font-semibold tracking-tight">Gallery</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Every style, and the shop's cuts of each.</p>
-      </div>
-      {shown.length === 0 ? (
-        <p className="rounded-2xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-          No styles to show yet.
-        </p>
-      ) : (
-        <Carousel styles={shown} onOpen={(s) => setOpen(s.cut_id)} onBook={book} />
-      )}
+    <div ref={root} className="flex h-full min-h-0 flex-col">
+      {body}
     </div>
   );
+}
+
+/** The buttons pinned under the gallery's scrolling part. */
+function Actions({ children }: { children: React.ReactNode }) {
+  return <div className="-mx-4 flex shrink-0 gap-2 border-t bg-background px-4 py-3">{children}</div>;
 }
 
 /** Whether to keep things still: the person asked for less motion, or to save data. */
@@ -159,11 +191,11 @@ export function ringSpot(d: number, n: number) {
   };
 }
 
-/** A card's shape: a little taller than a photo, to fill the screen. */
+/** A card's shape: a little taller than a photo. */
 const CARD_ASPECT = 3 / 4;
-/** Room over the front card for the ones behind it, and under it for its reflection, in card heights. */
+/** Room over the front card for the ones behind it, in card heights; under it, for the arrows, in px. */
 const ROOM_ABOVE = 0.16;
-const ROOM_BELOW = 0.2;
+const ROOM_BELOW = 46; // px: the arrows, over the reflection
 /** The spring the ring turns on: low and well damped, so it moves with weight and settles without a wobble. */
 const SPRING = { stiffness: 60, damping: 14.5 };
 /** The most styles one swipe turns the ring, however hard the flick. */
@@ -172,14 +204,12 @@ const MOST_PER_SWIPE = 2;
 const lessMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
 /**
- * How big the cards can be: as tall as the screen allows below the ring's top, leaving room
- * for the ones behind, the reflection and the row of names, and no wider than most of the screen.
+ * How big the cards can be for a ring `budget` px tall (the cards, the ones behind them and
+ * the arrows): no smaller than a card stays readable at, no wider than most of the screen.
  */
-function cardSize(top: number, screenW: number, screenH: number) {
-  const names = 64; // the row of names and the gap above it
-  const bottom = 28; // clear of the home bar
-  const byHeight = (screenH - top - names - bottom) / (1 + ROOM_ABOVE + ROOM_BELOW);
-  const h = Math.round(Math.max(260, Math.min(byHeight, (screenW * 0.72) / CARD_ASPECT, 440)));
+export function cardSize(budget: number, screenW: number) {
+  const byHeight = (budget - ROOM_BELOW) / (1 + ROOM_ABOVE);
+  const h = Math.round(Math.max(170, Math.min(byHeight, (screenW * 0.62) / CARD_ASPECT, 400)));
   return { w: Math.round(h * CARD_ASPECT), h };
 }
 
@@ -187,46 +217,46 @@ function cardSize(top: number, screenW: number, screenH: number) {
  * The carousel: the styles stand round a roundabout, the one in front facing you and playing,
  * the others going round the back, smaller, higher and in shade. Drag or flick to turn it: a
  * swipe moves it one style, a hard flick two at most, and it settles on a spring. Tap a style
- * on the side to bring it round, or a name below. The cards are pictures to tap, not things to
- * save or focus: the buttons on the front card and the names are the way in for a keyboard.
+ * on the side to bring it round, or the arrows below. The cards are pictures to tap, not things
+ * to save or focus: the arrows, and the facts' buttons under the ring, are the way in for a keyboard.
  */
 function Carousel({
   styles,
   onOpen,
-  onBook,
+  onFront,
+  start = 0,
+  budget = 380,
 }: {
   styles: GalleryStyle[];
   onOpen: (style: GalleryStyle) => void;
-  onBook: (style: GalleryStyle) => void;
+  /** Called with the index of the style in front whenever it changes. */
+  onFront?: (index: number) => void;
+  /** The style in front to begin with. */
+  start?: number;
+  /** How tall the ring can be, in px. */
+  budget?: number;
 }) {
   const n = styles.length;
   const ring = useRef<HTMLUListElement>(null);
-  const names = useRef<HTMLDivElement>(null);
   const cards = useRef<(HTMLLIElement | null)[]>([]);
   const shades = useRef<(HTMLSpanElement | null)[]>([]);
   // Where the ring is turned to, in styles (fractional while it moves), where it's heading and how fast.
-  const pos = useRef(0);
-  const goal = useRef(0);
+  const pos = useRef(start);
+  const goal = useRef(start);
   const speed = useRef(0);
   const frame = useRef(0);
   const drag = useRef<{ x: number; from: number; lastX: number; lastT: number; v: number } | null>(null);
   const moved = useRef(false);
-  const [front, setFront] = useState(0);
-  const [size, setSize] = useState({ w: 240, h: 320 });
+  const [front, setFront] = useState(start);
 
-  // Size the cards to the screen; again when it turns, not when a phone's address bar comes and goes.
+  // Size the cards to the ring's share of the space, and again when the phone turns.
+  const [screenW, setScreenW] = useState(() => window.innerWidth);
   useEffect(() => {
-    let width = 0;
-    const measure = () => {
-      if (Math.abs(window.innerWidth - width) < 1 && width) return;
-      width = window.innerWidth;
-      const top = (ring.current?.getBoundingClientRect().top ?? 0) + window.scrollY;
-      setSize(cardSize(top, window.innerWidth, window.innerHeight));
-    };
-    measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
+    const turned = () => setScreenW(window.innerWidth);
+    window.addEventListener("resize", turned);
+    return () => window.removeEventListener("resize", turned);
   }, []);
+  const size = useMemo(() => cardSize(budget, screenW), [budget, screenW]);
   const stepPx = size.w * 0.9; // how far a drag turns the ring one style
 
   // Put every card in its place for where the ring is now: done straight on the page each frame.
@@ -282,11 +312,10 @@ function Carousel({
   );
   const goTo = (i: number) => turnTo(goal.current + around(i - goal.current, n));
 
-  // Keep the front style's name in view in the row of names.
+  // The facts under the ring follow the style in front.
   useEffect(() => {
-    const chip = names.current?.children[front] as HTMLElement | undefined;
-    chip?.scrollIntoView?.({ inline: "center", block: "nearest", behavior: "smooth" });
-  }, [front]);
+    onFront?.(front);
+  }, [front, onFront]);
 
   const onPointerDown = (e: PointerEvent) => {
     if (e.button !== 0 || n < 2) return;
@@ -329,9 +358,9 @@ function Carousel({
     turnTo(goal.current + by);
   };
 
-  const height = Math.round(size.h * (1 + ROOM_ABOVE + ROOM_BELOW));
+  const height = Math.round(size.h * (1 + ROOM_ABOVE) + ROOM_BELOW);
   return (
-    <div className="-mx-4 space-y-3 overflow-x-clip">
+    <div className="relative -mx-4 overflow-x-clip">
       <ul
         ref={ring}
         aria-label="Styles"
@@ -370,12 +399,7 @@ function Carousel({
               style={{ width: size.w, height: size.h, top: size.h * ROOM_ABOVE, marginLeft: -size.w / 2 }}
               className="absolute left-1/2 origin-bottom will-change-transform [-webkit-box-reflect:below_6px_linear-gradient(transparent,transparent_80%,rgb(255_255_255/0.2))] [backface-visibility:hidden]"
             >
-              <Card
-                style={s}
-                playing={isFront}
-                onOpen={() => (isFront ? onOpen(s) : goTo(i))}
-                onBook={() => onBook(s)}
-              />
+              <Card style={s} playing={isFront} onOpen={() => (isFront ? onOpen(s) : goTo(i))} />
               {/* Cards fall into shade the further round the back they are. */}
               <span
                 aria-hidden
@@ -388,28 +412,31 @@ function Carousel({
           );
         })}
       </ul>
-      <div
-        ref={names}
-        role="group"
-        aria-label="Go to a style"
-        className="flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {styles.map((s, i) => (
-          <button
-            key={s.cut_id}
-            type="button"
-            aria-pressed={i === front}
-            onClick={() => goTo(i)}
-            className={cn(
-              "tap h-9 shrink-0 rounded-full border px-3.5 text-[13px] whitespace-nowrap transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-              i === front
-                ? "border-foreground bg-foreground text-background"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {s.cut}
-          </button>
-        ))}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[1100] flex items-center justify-center gap-2 *:pointer-events-auto">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Previous style"
+          onClick={() => turnTo(goal.current - 1)}
+          className="size-11 rounded-full"
+        >
+          <ChevronLeft aria-hidden className="size-5" />
+        </Button>
+        <p
+          aria-live="polite"
+          className="min-w-16 text-center font-mono text-[11px] tracking-wide text-muted-foreground"
+        >
+          {front + 1} of {n}
+        </p>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Next style"
+          onClick={() => turnTo(goal.current + 1)}
+          className="size-11 rounded-full"
+        >
+          <ChevronRight aria-hidden className="size-5" />
+        </Button>
       </div>
     </div>
   );
@@ -428,17 +455,7 @@ type Frame = { kind: "sketch" | "photo" | "video"; url: string; poster: string |
  * a few seconds, a video (muted) to its end. Elsewhere, or when the person asked for less
  * motion or to save data, it stays on its first picture and a video shows its still.
  */
-function Card({
-  style,
-  playing,
-  onOpen,
-  onBook,
-}: {
-  style: GalleryStyle;
-  playing: boolean;
-  onOpen: () => void;
-  onBook: () => void;
-}) {
+function Card({ style, playing, onOpen }: { style: GalleryStyle; playing: boolean; onOpen: () => void }) {
   const frames = useMemo(() => framesOf(style), [style]); // the same list each render, so its timer keeps going
   const [at, setAt] = useState(0);
   const still = holdStill();
@@ -529,102 +546,58 @@ function Card({
           ))}
         </div>
       )}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/80 via-black/40 to-transparent" />
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 space-y-3 p-4 max-[359px]:p-3">
-        <div>
-          <h3 className="text-[22px] leading-tight font-semibold tracking-tight text-white">{style.cut}</h3>
-          <p className="mt-0.5 flex items-center gap-1 text-[12px] text-white/80">
-            <Camera aria-hidden className="size-3.5" />
-            {style.media.length ? cuts(style.media.length) : "Photos soon"}
-          </p>
-        </div>
-        <div
-          inert={!playing}
-          className={cn(
-            "pointer-events-auto grid grid-cols-2 gap-2 transition-opacity duration-300",
-            !playing && "invisible opacity-0",
-          )}
-        >
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={onOpen}
-            aria-label={`See all cuts of ${style.cut}`}
-            className="h-10 min-w-0 rounded-full bg-white/90 px-2 text-black hover:bg-white"
-          >
-            <span className="max-[359px]:hidden">See all cuts</span>
-            <span className="hidden max-[359px]:inline">All cuts</span>
-          </Button>
-          <Button
-            size="sm"
-            onClick={onBook}
-            aria-label={`Book ${style.cut}`}
-            className="h-10 min-w-0 rounded-full border border-white/40 px-2 bg-black/40 text-white backdrop-blur hover:bg-black/60"
-          >
-            Book
-          </Button>
-        </div>
+      {/* The style in front is named in its facts below; the ones to the side, on the card. */}
+      <div
+        aria-hidden={playing}
+        className={cn("pointer-events-none transition-opacity duration-300", playing && "opacity-0")}
+      >
+        <div className="absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/75 to-transparent" />
+        <p className="absolute inset-x-3 bottom-3 text-[17px] leading-tight font-semibold tracking-tight text-white">
+          {style.cut}
+        </p>
       </div>
     </div>
   );
 }
 
-/** One style: its sketch and what to ask for, a way to book it, and every cut of it. */
-function StylePage({
-  style,
-  onBack,
-  onBook,
-}: {
-  style: GalleryStyle;
-  onBack: () => void;
-  onBook: (pick: StylePick) => void;
-}) {
+/**
+ * One style's photos and videos from the shop, up close on a tap, with a way back to the
+ * gallery (the same style in front) and Book pinned at the bottom. With no photos yet, its
+ * sketch.
+ */
+function StylePage({ style, onBack, onBook }: { style: GalleryStyle; onBack: () => void; onBook: () => void }) {
   const [viewing, setViewing] = useState<number | null>(null);
   const media: Media[] = style.media;
   return (
-    <section aria-labelledby="gallery-style" className="space-y-5">
-      <button
-        type="button"
-        onClick={onBack}
-        className="tap -ml-1 flex items-center gap-1 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-      >
-        <ChevronLeft aria-hidden className="size-4" /> Styles
-      </button>
-      <div className="flex gap-4">
-        <Cover style={style} className="aspect-[4/5] w-28 shrink-0 rounded-2xl" />
-        <div className="min-w-0 pt-1">
-          <p className="font-mono text-[10.5px] tracking-[0.08em] text-muted-foreground uppercase">
-            {media.length ? cuts(media.length) : "No photos yet"}
-          </p>
-          <h2 id="gallery-style" className="mt-1 text-[26px] leading-[1.05] font-light tracking-[-0.03em]">
+    <section aria-labelledby="gallery-style" className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center gap-2 pb-3">
+        <Button variant="ghost" size="sm" onClick={onBack} className="-ml-2 h-11 gap-1 rounded-full px-3">
+          <ChevronLeft aria-hidden className="size-4" /> Back
+        </Button>
+        <div className="min-w-0">
+          <h2 id="gallery-style" className="truncate text-lg font-semibold tracking-tight">
             {style.cut}
           </h2>
-          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{style.ask_for}</p>
+          <p className="text-xs text-muted-foreground">{media.length ? cuts(media.length) : "No photos yet"}</p>
         </div>
       </div>
-      <Button
-        className="w-full"
-        onClick={() =>
-          onBook({ style: style.cut, note: `Style: ${style.cut}\nAsk for: ${style.ask_for}`.slice(0, 500) })
-        }
-      >
-        Book this style
-      </Button>
-      <div>
-        <h3 className="font-mono text-[10.5px] tracking-[0.08em] text-muted-foreground uppercase">From the shop</h3>
+      <div className="-mx-4 min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
         {media.length === 0 ? (
-          <p className="mt-2 rounded-2xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-            No photos of this one yet. Book it and yours could be the first.
-          </p>
+          <div className="space-y-3">
+            <Cover style={style} className="mx-auto aspect-[3/4] w-3/5 rounded-3xl" />
+            <p className="rounded-2xl border border-dashed px-4 py-5 text-center text-sm text-muted-foreground">
+              No photos of this one yet. Book it and yours could be the first.
+            </p>
+          </div>
         ) : (
-          <ul aria-label={`Cuts of ${style.cut}`} className="mt-2 grid grid-cols-3 gap-1.5">
+          <ul aria-label={`Cuts of ${style.cut}`} className="grid grid-cols-2 gap-2">
             {media.map((m, i) => (
               <li key={m.url}>
                 <button
                   type="button"
                   onClick={() => setViewing(i)}
                   aria-label={`See ${m.kind} ${i + 1} of ${media.length} up close`}
-                  className="relative block aspect-square w-full overflow-hidden rounded-lg bg-muted outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  className="relative block aspect-[3/4] w-full overflow-hidden rounded-2xl bg-muted outline-none [-webkit-touch-callout:none] focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   {m.kind === "video" && !m.poster ? (
                     <video src={m.url} muted playsInline preload="metadata" className="size-full object-cover" />
@@ -634,13 +607,14 @@ function StylePage({
                       alt=""
                       loading="lazy"
                       decoding="async"
+                      draggable={false}
                       className="size-full object-cover"
                     />
                   )}
                   {m.kind === "video" && (
                     <Play
                       aria-hidden
-                      className="absolute top-1.5 left-1.5 size-5 rounded-full bg-black/55 p-1 text-white"
+                      className="absolute top-2 left-2 size-6 rounded-full bg-black/55 p-1.5 text-white"
                     />
                   )}
                 </button>
@@ -649,6 +623,11 @@ function StylePage({
           </ul>
         )}
       </div>
+      <Actions>
+        <Button onClick={onBook} className="h-11 flex-1 rounded-full">
+          Book this style
+        </Button>
+      </Actions>
       {viewing !== null && (
         <MediaViewer cut={style.cut} media={media} start={viewing} onClose={() => setViewing(null)} />
       )}
