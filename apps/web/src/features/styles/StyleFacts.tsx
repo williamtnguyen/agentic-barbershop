@@ -64,9 +64,12 @@ export function StyleFacts({
   style,
   onScan,
   mine = null,
+  actions = null,
 }: {
   style: GalleryStyle;
   onScan?: () => void;
+  /** The style's buttons (Photos, Book), shown under its name. */
+  actions?: React.ReactNode;
   /** Once the client has scanned: how well it suits them (null while it's worked out). */
   mine?: { fit: PersonalFit | null; scan: Scan } | null;
 }) {
@@ -90,6 +93,8 @@ export function StyleFacts({
           <span className="text-foreground">Ask for:</span> {style.ask_for}
         </p>
       </div>
+
+      {actions}
 
       {you && (
         <div className="space-y-1.5 rounded-2xl bg-muted px-3.5 py-3">

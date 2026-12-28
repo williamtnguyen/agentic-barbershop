@@ -254,7 +254,7 @@ describe("StyleGallery", () => {
     await user.click(within(grid).getByRole("button", { name: "See photo 2 of 2 up close" }));
     expect(within(screen.getByRole("dialog")).getByText("2 of 2")).toBeInTheDocument();
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
-    expect(screen.getByRole("button", { name: "Book this style" })).toBeInTheDocument(); // pinned here too
+    expect(screen.getByRole("button", { name: "Book this style" })).toBeInTheDocument(); // here too
     await user.click(screen.getByRole("button", { name: "Back" }));
     expect(await screen.findByRole("region", { name: "Quiff" })).toBeInTheDocument();
   });
@@ -269,6 +269,17 @@ describe("StyleGallery", () => {
     await user.click(screen.getByRole("button", { name: "Back" }));
     expect((await cards())[1]).toHaveAttribute("aria-current", "true");
     expect(screen.getByRole("region", { name: "Caesar cut" })).toBeInTheDocument();
+  });
+
+  it("puts Photos and Book under the style's name, in the facts that scroll, not pinned", async () => {
+    mockGallery();
+    render(<StyleGallery onBook={() => {}} />);
+    const facts = await screen.findByRole("region", { name: "Quiff" });
+    const book = within(facts).getByRole("button", { name: "Book this style" });
+    expect(within(facts).getByRole("button", { name: "Photos (2)" })).toBeInTheDocument();
+    // Before the face shapes, so it's in view without scrolling.
+    const shapes = within(facts).getByText("Face shapes it suits");
+    expect(book.compareDocumentPosition(shapes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("offers photos only for a style that has some", async () => {
