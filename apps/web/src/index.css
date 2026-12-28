@@ -81,6 +81,10 @@
    dark page a soft grey card, as dark pencil on a dark page wouldn't show. */
 @utility sketch-paper {
   background-color: #f4f4f5;
+  /* The sketches are the shop's: no long-press "Save image", no dragging them off. */
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  user-select: none;
   &:where([data-theme="dark"], [data-theme="dark"] *) {
     background-color: #d4d4d8;
   }

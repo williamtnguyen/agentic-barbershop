@@ -1,5 +1,5 @@
 import { Camera, ChevronLeft, Play } from "lucide-react";
-import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type PointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Loading } from "@/components/loading";
 import { Button } from "@/components/ui/button";
@@ -159,10 +159,36 @@ export function ringSpot(d: number, n: number) {
   };
 }
 
+/** A card's shape: a little taller than a photo, to fill the screen. */
+const CARD_ASPECT = 3 / 4;
+/** Room over the front card for the ones behind it, and under it for its reflection, in card heights. */
+const ROOM_ABOVE = 0.16;
+const ROOM_BELOW = 0.2;
+/** The spring the ring turns on: low and well damped, so it moves with weight and settles without a wobble. */
+const SPRING = { stiffness: 60, damping: 14.5 };
+/** The most styles one swipe turns the ring, however hard the flick. */
+const MOST_PER_SWIPE = 2;
+
+const lessMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
 /**
- * The carousel: the styles stand round a ring, the one in front facing you and playing, the
- * ones either side turning away into the distance. Drag or flick to spin it (it settles on the
- * nearest style), tap a style on the side to bring it round, or tap a name below.
+ * How big the cards can be: as tall as the screen allows below the ring's top, leaving room
+ * for the ones behind, the reflection and the row of names, and no wider than most of the screen.
+ */
+function cardSize(top: number, screenW: number, screenH: number) {
+  const names = 64; // the row of names and the gap above it
+  const bottom = 28; // clear of the home bar
+  const byHeight = (screenH - top - names - bottom) / (1 + ROOM_ABOVE + ROOM_BELOW);
+  const h = Math.round(Math.max(260, Math.min(byHeight, (screenW * 0.72) / CARD_ASPECT, 440)));
+  return { w: Math.round(h * CARD_ASPECT), h };
+}
+
+/**
+ * The carousel: the styles stand round a roundabout, the one in front facing you and playing,
+ * the others going round the back, smaller, higher and in shade. Drag or flick to turn it: a
+ * swipe moves it one style, a hard flick two at most, and it settles on a spring. Tap a style
+ * on the side to bring it round, or a name below. The cards are pictures to tap, not things to
+ * save or focus: the buttons on the front card and the names are the way in for a keyboard.
  */
 function Carousel({
   styles,
@@ -174,26 +200,88 @@ function Carousel({
   onBook: (style: GalleryStyle) => void;
 }) {
   const n = styles.length;
-  const sizer = useRef<HTMLDivElement>(null);
+  const ring = useRef<HTMLUListElement>(null);
   const names = useRef<HTMLDivElement>(null);
-  /** Where the ring is turned to, in styles: whole numbers when it's settled. */
-  const [pos, setPos] = useState(0);
-  const [dragging, setDragging] = useState(false);
-  const [width, setWidth] = useState(240);
-  const drag = useRef<{ x: number; pos: number; lastX: number; lastT: number; v: number } | null>(null);
+  const cards = useRef<(HTMLLIElement | null)[]>([]);
+  const shades = useRef<(HTMLSpanElement | null)[]>([]);
+  // Where the ring is turned to, in styles (fractional while it moves), where it's heading and how fast.
+  const pos = useRef(0);
+  const goal = useRef(0);
+  const speed = useRef(0);
+  const frame = useRef(0);
+  const drag = useRef<{ x: number; from: number; lastX: number; lastT: number; v: number } | null>(null);
   const moved = useRef(false);
-  const front = ((Math.round(pos) % n) + n) % n;
+  const [front, setFront] = useState(0);
+  const [size, setSize] = useState({ w: 240, h: 320 });
 
-  // The ring's size follows the card's.
+  // Size the cards to the screen; again when it turns, not when a phone's address bar comes and goes.
   useEffect(() => {
-    const measure = () => sizer.current?.offsetWidth && setWidth(sizer.current.offsetWidth);
+    let width = 0;
+    const measure = () => {
+      if (Math.abs(window.innerWidth - width) < 1 && width) return;
+      width = window.innerWidth;
+      const top = (ring.current?.getBoundingClientRect().top ?? 0) + window.scrollY;
+      setSize(cardSize(top, window.innerWidth, window.innerHeight));
+    };
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   }, []);
-  const stepPx = width * 0.75; // how far a drag turns the ring one style
+  const stepPx = size.w * 0.9; // how far a drag turns the ring one style
 
-  const goTo = (i: number) => setPos((p) => Math.round(p) + around(i - Math.round(p), n));
+  // Put every card in its place for where the ring is now: done straight on the page each frame.
+  const paint = useCallback(() => {
+    for (let i = 0; i < n; i++) {
+      const card = cards.current[i];
+      if (!card) continue;
+      const spot = ringSpot(around(i - pos.current, n), n);
+      card.style.transform = `perspective(1000px) translate3d(${spot.x}%, ${spot.y}%, 0) scale(${spot.scale}) rotateY(${spot.turn}deg)`;
+      card.style.zIndex = String(1000 - Math.round(spot.back * 900));
+      card.style.visibility = spot.shown ? "visible" : "hidden";
+      const shade = shades.current[i];
+      if (shade) shade.style.opacity = String(spot.back * 0.6);
+    }
+  }, [n]);
+  useLayoutEffect(paint, [paint, size]);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+
+  const settle = useCallback(() => {
+    cancelAnimationFrame(frame.current);
+    if (lessMotion() || typeof requestAnimationFrame === "undefined") {
+      pos.current = goal.current;
+      speed.current = 0;
+      paint();
+      return;
+    }
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.032, (now - last) / 1000);
+      last = now;
+      const off = pos.current - goal.current;
+      speed.current += (-SPRING.stiffness * off - SPRING.damping * speed.current) * dt;
+      pos.current += speed.current * dt;
+      if (Math.abs(pos.current - goal.current) < 0.0005 && Math.abs(speed.current) < 0.005) {
+        pos.current = goal.current;
+        speed.current = 0;
+        paint();
+        return;
+      }
+      paint();
+      frame.current = requestAnimationFrame(tick);
+    };
+    frame.current = requestAnimationFrame(tick);
+  }, [paint]);
+
+  const turnTo = useCallback(
+    (to: number) => {
+      goal.current = to;
+      setFront(((to % n) + n) % n);
+      settle();
+    },
+    [n, settle],
+  );
+  const goTo = (i: number) => turnTo(goal.current + around(i - goal.current, n));
+
   // Keep the front style's name in view in the row of names.
   useEffect(() => {
     const chip = names.current?.children[front] as HTMLElement | undefined;
@@ -202,7 +290,7 @@ function Carousel({
 
   const onPointerDown = (e: PointerEvent) => {
     if (e.button !== 0 || n < 2) return;
-    drag.current = { x: e.clientX, pos, lastX: e.clientX, lastT: e.timeStamp, v: 0 };
+    drag.current = { x: e.clientX, from: pos.current, lastX: e.clientX, lastT: e.timeStamp, v: 0 };
     moved.current = false;
   };
   const onPointerMove = (e: PointerEvent) => {
@@ -212,34 +300,48 @@ function Carousel({
     if (!moved.current) {
       if (Math.abs(dx) < 8) return;
       moved.current = true;
-      setDragging(true);
+      cancelAnimationFrame(frame.current); // catch it where it is
       e.currentTarget.setPointerCapture?.(e.pointerId);
     }
     const dt = e.timeStamp - d.lastT;
-    if (dt > 0) d.v = (e.clientX - d.lastX) / dt;
+    if (dt > 0) d.v = 0.7 * ((e.clientX - d.lastX) / dt) + 0.3 * d.v; // smoothed, in px/ms
     d.lastX = e.clientX;
     d.lastT = e.timeStamp;
-    setPos(d.pos - dx / stepPx);
+    // Past a style and a half from where it was heading, it pulls back like it's got weight.
+    let off = d.from - dx / stepPx - goal.current;
+    const free = MOST_PER_SWIPE - 0.5;
+    if (Math.abs(off) > free) off = Math.sign(off) * (free + (Math.abs(off) - free) * 0.25);
+    pos.current = goal.current + off;
+    paint();
   };
   const onPointerUp = () => {
     const d = drag.current;
     drag.current = null;
     if (!d || !moved.current) return;
-    setDragging(false);
-    const flick = Math.max(-2, Math.min(2, (-d.v * 140) / stepPx)); // a quick flick carries on a little
-    setPos((p) => Math.round(p + flick));
+    const v = (-d.v * 1000) / stepPx; // styles a second
+    const off = pos.current - goal.current;
+    let by = Math.round(off + v * 0.12);
+    // A short drag past a fifth of a card or so, or a quick flick, still moves one.
+    if (by === 0 && Math.abs(off) > 0.18) by = Math.sign(off);
+    else if (by === 0 && Math.abs(v) > 1.2) by = Math.sign(v);
+    by = Math.max(-MOST_PER_SWIPE, Math.min(MOST_PER_SWIPE, by));
+    speed.current = Math.max(-5, Math.min(5, v)); // carry the swipe's speed into the spring
+    turnTo(goal.current + by);
   };
 
+  const height = Math.round(size.h * (1 + ROOM_ABOVE + ROOM_BELOW));
   return (
-    <div className="-mx-4 space-y-4 overflow-hidden">
+    <div className="-mx-4 space-y-3 overflow-x-clip">
       <ul
+        ref={ring}
         aria-label="Styles"
         aria-roledescription="carousel"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        // A drag that spun the ring isn't also a tap on a card.
+        onContextMenu={(e) => e.preventDefault()}
+        // A drag that turned the ring isn't also a tap on a card.
         onClickCapture={(e) => {
           if (moved.current) {
             e.stopPropagation();
@@ -247,35 +349,26 @@ function Carousel({
             moved.current = false;
           }
         }}
-        className="relative touch-pan-y pt-16 pb-6 select-none"
+        style={{ height }}
+        className="relative touch-pan-y select-none [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none]"
       >
-        {/* Gives the ring its height: the size of one card. */}
-        <div ref={sizer} aria-hidden className="invisible mx-auto aspect-[4/5] w-[58%] max-w-[16.5rem]" />
         {/* The floor's shadow under the front card. */}
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-x-0 bottom-1 mx-auto h-8 w-[50%] max-w-[15rem] rounded-[50%] bg-black/30 blur-2xl dark:bg-black/60"
+          style={{ top: size.h * (1 + ROOM_ABOVE) - 18, width: size.w * 0.9 }}
+          className="pointer-events-none absolute left-1/2 h-9 -translate-x-1/2 rounded-[50%] bg-black/35 blur-xl dark:bg-black/70"
         />
         {styles.map((s, i) => {
-          const d = around(i - pos, n);
-          const spot = ringSpot(d, n);
           const isFront = i === front;
           return (
             <li
               key={s.cut_id}
-              aria-current={isFront ? "true" : undefined}
-              aria-hidden={spot.shown ? undefined : true}
-              style={{
-                transform: `perspective(900px) translate(${spot.x}%, ${spot.y}%) scale(${spot.scale}) rotateY(${spot.turn}deg)`,
-                zIndex: 100 - Math.round(spot.back * 90),
-                opacity: spot.shown ? 1 : 0,
+              ref={(el) => {
+                cards.current[i] = el;
               }}
-              className={cn(
-                "absolute inset-x-0 bottom-6 mx-auto w-[58%] max-w-[16.5rem] origin-bottom will-change-transform",
-                !dragging && "transition-[transform,opacity] duration-500 ease-[cubic-bezier(.2,.8,.2,1)]",
-                "motion-reduce:transition-none",
-                !spot.shown && "pointer-events-none",
-              )}
+              aria-current={isFront ? "true" : undefined}
+              style={{ width: size.w, height: size.h, top: size.h * ROOM_ABOVE, marginLeft: -size.w / 2 }}
+              className="absolute left-1/2 origin-bottom will-change-transform [-webkit-box-reflect:below_6px_linear-gradient(transparent,transparent_80%,rgb(255_255_255/0.2))] [backface-visibility:hidden]"
             >
               <Card
                 style={s}
@@ -283,11 +376,13 @@ function Carousel({
                 onOpen={() => (isFront ? onOpen(s) : goTo(i))}
                 onBook={() => onBook(s)}
               />
-              {/* Side cards fall into shade the further round they are. */}
+              {/* Cards fall into shade the further round the back they are. */}
               <span
                 aria-hidden
-                style={{ opacity: spot.back * 0.6 }}
-                className="pointer-events-none absolute inset-0 rounded-3xl bg-black transition-opacity duration-500"
+                ref={(el) => {
+                  shades.current[i] = el;
+                }}
+                className="pointer-events-none absolute inset-0 rounded-3xl bg-black opacity-0"
               />
             </li>
           );
@@ -344,7 +439,7 @@ function Card({
   onOpen: () => void;
   onBook: () => void;
 }) {
-  const frames = framesOf(style);
+  const frames = useMemo(() => framesOf(style), [style]); // the same list each render, so its timer keeps going
   const [at, setAt] = useState(0);
   const still = holdStill();
   const live = playing && !still;
@@ -360,8 +455,9 @@ function Card({
   }, [live, at, frames, next]);
 
   return (
-    <div className="relative aspect-[4/5] w-full overflow-hidden rounded-3xl bg-muted shadow-lg shadow-black/10">
-      <button type="button" tabIndex={-1} aria-hidden onClick={onOpen} className="absolute inset-0 block size-full">
+    <div className="relative size-full overflow-hidden rounded-3xl bg-muted shadow-[0_30px_50px_-20px_rgb(0_0_0/0.6),0_10px_20px_-10px_rgb(0_0_0/0.35)]">
+      {/* The picture: a place to tap, not a link, a button or an image to save. */}
+      <div aria-hidden data-picture onClick={onOpen} className="absolute inset-0 cursor-pointer">
         {frames.map((f, i) => (
           <span
             key={f.url}
@@ -378,10 +474,17 @@ function Card({
                 autoPlay
                 playsInline
                 onEnded={next}
-                className="size-full object-cover"
+                disablePictureInPicture
+                className="pointer-events-none size-full object-cover"
               />
             ) : f.kind === "video" && !f.poster ? (
-              <video src={f.url} muted playsInline preload="metadata" className="size-full object-cover" />
+              <video
+                src={f.url}
+                muted
+                playsInline
+                preload="metadata"
+                className="pointer-events-none size-full object-cover"
+              />
             ) : (
               <img
                 src={f.kind === "video" ? f.poster! : f.url}
@@ -389,7 +492,7 @@ function Card({
                 loading={i === 0 ? "eager" : "lazy"}
                 decoding="async"
                 draggable={false}
-                className={cn("size-full object-cover", f.kind === "sketch" && "sketch-paper")}
+                className={cn("pointer-events-none size-full object-cover", f.kind === "sketch" && "sketch-paper")}
               />
             )}
             {f.kind === "video" && !(live && i === at) && (
@@ -397,7 +500,12 @@ function Card({
             )}
           </span>
         ))}
-      </button>
+      </div>
+      {/* Light catching the top of the card, and its edge. */}
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-0 rounded-3xl bg-[linear-gradient(160deg,rgb(255_255_255/0.28),transparent_34%)] ring-1 ring-white/20 ring-inset"
+      />
       {frames.length > 1 && (
         // Story-style bars: one per picture, the current one filling up while it plays.
         <div aria-hidden className="pointer-events-none absolute inset-x-3 top-3 flex gap-1">
@@ -431,6 +539,7 @@ function Card({
           </p>
         </div>
         <div
+          inert={!playing}
           className={cn(
             "pointer-events-auto grid grid-cols-2 gap-2 transition-opacity duration-300",
             !playing && "invisible opacity-0",
