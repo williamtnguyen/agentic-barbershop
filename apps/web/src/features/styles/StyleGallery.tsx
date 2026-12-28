@@ -227,18 +227,28 @@ function around(x: number, n: number) {
 }
 
 /**
+ * The most styles on the ring at once: every style up to a dozen. Past that, the rest wait
+ * out of sight at the back and come round in turn, so it never crowds.
+ */
+export const RING_PLACES = 12;
+
+/**
  * Where a card sits on the roundabout, `d` styles round from the front (fractional while it
  * turns): along an oval seen from a little above, so cards going round the back get smaller,
  * rise and fall into shade, and each turns a little with the curve. Sizes are in card widths
  * and heights, so it fits any screen.
  */
 export function ringSpot(d: number, n: number) {
-  const step = 360 / Math.min(Math.max(n, 2), 6); // up to 6 places round; any more wait out of sight at the back
+  const places = Math.min(Math.max(n, 2), RING_PLACES);
+  const step = 360 / places;
+  // A bigger ring for more styles, so neighbours keep their room; and flatter, so the ones
+  // round the back don't stack too high over the front card.
+  const more = Math.max(places - 6, 0);
   const angle = (d * step * Math.PI) / 180;
   const back = (1 - Math.cos(angle)) / 2; // 0 in front, 1 right at the back
   return {
-    x: Math.sin(angle) * 74, // % of a card's width
-    y: -back * 74, // % of a card's height: the ones behind rise, so they show over the ones in front
+    x: Math.sin(angle) * (74 + 4 * more), // % of a card's width
+    y: -back * (74 - 2 * more), // % of a card's height: the ones behind rise, so they show over the ones in front
     scale: 1 - 0.6 * Math.sqrt(back),
     turn: Math.sin(angle) * 28, // degrees
     back,
@@ -513,6 +523,9 @@ type Frame = { kind: "sketch" | "photo" | "video"; url: string; poster: string |
 function Card({ style, playing, onOpen }: { style: GalleryStyle; playing: boolean; onOpen: () => void }) {
   const frames = useMemo(() => framesOf(style), [style]); // the same list each render, so its timer keeps going
   const [at, setAt] = useState(0);
+  // A video the browser wouldn't play (an iPhone in Low Power Mode, say): its still shows
+  // for as long as a picture would, instead of holding the card.
+  const [blocked, setBlocked] = useState<string | null>(null);
   const still = holdStill();
   const live = playing && !still;
   const next = useCallback(() => setAt((n) => (n + 1) % frames.length), [frames.length]);
@@ -522,9 +535,13 @@ function Card({ style, playing, onOpen }: { style: GalleryStyle; playing: boolea
   useEffect(() => {
     if (!live || frames.length < 2) return;
     const frame = frames[at];
-    const timer = setTimeout(next, frame?.kind === "video" ? VIDEO_MOST_MS : CARD_MS);
+    const playsOn = frame?.kind === "video" && blocked !== frame.url;
+    const timer = setTimeout(next, playsOn ? VIDEO_MOST_MS : CARD_MS);
     return () => clearTimeout(timer);
-  }, [live, at, frames, next]);
+  }, [live, at, frames, next, blocked]);
+  const play = useCallback((video: HTMLVideoElement | null) => {
+    video?.play()?.catch(() => setBlocked(video.dataset.url ?? null));
+  }, []);
 
   return (
     <div className="relative size-full overflow-hidden rounded-3xl bg-muted shadow-[0_30px_50px_-20px_rgb(0_0_0/0.6),0_10px_20px_-10px_rgb(0_0_0/0.35)]">
@@ -540,6 +557,8 @@ function Card({ style, playing, onOpen }: { style: GalleryStyle; playing: boolea
           >
             {f.kind === "video" && live && i === at ? (
               <video
+                ref={play}
+                data-url={f.url}
                 src={f.url}
                 poster={f.poster ?? undefined}
                 muted
@@ -566,9 +585,6 @@ function Card({ style, playing, onOpen }: { style: GalleryStyle; playing: boolea
                 draggable={false}
                 className={cn("pointer-events-none size-full object-cover", f.kind === "sketch" && "sketch-paper")}
               />
-            )}
-            {f.kind === "video" && !(live && i === at) && (
-              <Play aria-hidden className="absolute top-8 left-3 size-7 rounded-full bg-black/55 p-1.5 text-white" />
             )}
           </span>
         ))}
