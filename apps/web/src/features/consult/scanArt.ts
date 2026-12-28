@@ -125,7 +125,11 @@ const FADE = 220;
 /** The photo's rounded corners on the left, in canvas pixels (about 8px on a phone). */
 const CORNER = 38;
 
-/** Draw the scan picture on a SCAN_SIZE canvas, with `labels` (one per SCAN_LINES) on the lines. */
+/**
+ * Draw the scan picture on a SCAN_SIZE canvas, with `labels` (one per SCAN_LINES) on the
+ * lines. `reveal` draws the lines on one after another (ScanResult.tsx): 1.5 is the first
+ * line with its label and half the second; the default is all of them.
+ */
 export function drawScan(
   ctx: CanvasRenderingContext2D,
   photo: CanvasImageSource & { width: number; height: number },
@@ -134,7 +138,9 @@ export function drawScan(
   labels: string[],
   ink: Ink,
   hairline: Hairline | null = null,
+  reveal: number = SCAN_LINES.length,
 ) {
+  const shown = (i: number) => Math.min(1, Math.max(0, reveal - i));
   const { width: W, height: H } = SCAN_SIZE;
   const faceX = (landmarks[LANDMARKS.cheekLeft].x + landmarks[LANDMARKS.cheekRight].x) / 2;
   const crop = scanCrop(photo.width, photo.height, faceX);
@@ -206,15 +212,20 @@ export function drawScan(
   ctx.fillStyle = GREEN;
   ctx.lineWidth = 3 * BOLD;
   SCAN_LINES.forEach(({ from, to }, i) => {
+    const part = shown(i);
+    if (part <= 0) return;
     const a = at(LANDMARKS[from]);
-    const b = at(LANDMARKS[to]);
+    const end = at(LANDMARKS[to]);
+    // Drawn from one end toward the other, an ease-out so it lands softly.
+    const t = 1 - (1 - part) ** 2;
+    const b = { x: a.x + (end.x - a.x) * t, y: a.y + (end.y - a.y) * t };
     ctx.setLineDash(i === 0 ? [10 * BOLD, 9 * BOLD] : []);
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
     ctx.stroke();
     ctx.setLineDash([]);
-    for (const p of [a, b]) {
+    for (const p of part >= 1 ? [a, b] : [a]) {
       ctx.beginPath();
       ctx.arc(p.x, p.y, 5 * BOLD, 0, Math.PI * 2);
       ctx.fill();
@@ -240,26 +251,30 @@ export function drawScan(
   const widths = labels.map((text) => (text ? ctx.measureText(text).width + 34 : 0));
   placeLabels(at, widths).forEach(({ anchor, x, y, width }, i) => {
     const text = labels[i];
-    if (!text) return;
+    // A line's label fades in as the line lands.
+    const alpha = Math.min(1, Math.max(0, (shown(i) - 0.7) / 0.3));
+    if (!text || alpha <= 0) return;
+    ctx.globalAlpha = alpha;
     const left = x - width / 2;
     // The pointer: out to the right from the point, then over to the label.
     if (anchor.x < left - 16) {
       ctx.strokeStyle = ink.accent;
       ctx.lineWidth = 1.2 * BOLD;
-      ctx.globalAlpha = 0.85;
+      ctx.globalAlpha = 0.85 * alpha;
       ctx.beginPath();
       ctx.moveTo(anchor.x, anchor.y);
       const elbow = Math.max(anchor.x + 10, left - 26);
       ctx.lineTo(elbow, y);
       ctx.lineTo(left, y);
       ctx.stroke();
-      ctx.globalAlpha = 1;
+      ctx.globalAlpha = alpha;
     }
     ctx.fillStyle = ink.accent;
     pill(ctx, left, y - LABEL_HEIGHT / 2, width, LABEL_HEIGHT);
     ctx.fill();
     ctx.fillStyle = ink.onAccent;
     ctx.fillText(text, x, y + 2);
+    ctx.globalAlpha = 1;
   });
 }
 

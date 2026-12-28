@@ -52,6 +52,50 @@ describe("StylePicks", () => {
       .getAllByRole("radio")
       .find((r) => r.getAttribute("aria-checked") === "true")?.textContent;
 
+  it("says what the face asks for and how well each pick suits it, counting up the first time", async () => {
+    const picks = {
+      asks_for: [
+        { dimension: "height", label: "Height on top" },
+        { dimension: "side_width", label: "Close sides" },
+      ],
+      picks: [
+        { ...POMPADOUR, fit: "great", match: 98 },
+        { ...FRENCH_CROP, fit: "good", match: 44, statement: true },
+      ],
+    };
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify(picks), { status: 200 }));
+    const round = { ...profile(), shapes: [{ shape: "round", confidence: 0.5 }] };
+    render(<StylePicks face={FACE} profile={round} onBook={() => {}} />);
+
+    const build = await builder("Pompadour");
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/consult\/picks$/);
+    const asks = screen.getByRole("region", { name: "Your round face asks for" });
+    expect(
+      within(asks)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["Height on top", "Close sides"]);
+    const cards = screen.getByRole("list", { name: "Styles for you" });
+    expect(screen.getByText("Your top 2")).toBeInTheDocument();
+    within(cards).getByRole("button", { name: "Pompadour, Top pick, Great match, 98%" });
+    const bold = within(cards).getByRole("button", { name: "French crop, Bold option, Good match, 44%" });
+    expect(within(build).getByText(/Great for you/)).toHaveTextContent("Great for you · 98%");
+
+    // A tap finishes the reveal: every number shows as it ends.
+    expect(bold).toHaveTextContent("0%");
+    act(() => void bold.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+    expect(bold).toHaveTextContent("44%");
+  });
+
+  it("says a face with nothing to correct suits most styles", async () => {
+    fetchMock.mockImplementation(
+      async () => new Response(JSON.stringify({ asks_for: [], picks: [POMPADOUR] }), { status: 200 }),
+    );
+    render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} />);
+    await builder("Pompadour");
+    expect(screen.getByText(/Your oval face suits most styles/)).toBeInTheDocument();
+  });
+
   it("shows the picks as bases to choose, and builds the top one as we'd suggest", async () => {
     render(<StylePicks face={FACE} profile={profile()} onBook={() => {}} />);
     const build = await builder("French crop");

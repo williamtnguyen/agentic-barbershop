@@ -127,6 +127,8 @@ class Recommendation(BaseModel):
     beard: str | None
     score: float
     weeks_between_cuts: int
+    # A statement cut (P15): shown as the bold option unless the client asked for bold.
+    statement: bool = False
     # Months to grow the top out first: 0 means it can be cut today; None means the current
     # length isn't known.
     months_to_grow: int | None = None
@@ -396,6 +398,7 @@ def recommend(
                 beard=beard.name if beard else None,
                 score=round(score, 3),
                 weeks_between_cuts=side.weeks_between_cuts,
+                statement=cut.statement,
                 months_to_grow=months_to_grow(cut, hair),
                 cut_ask_for=cut.ask_for,
                 ask_for=f"{cut.ask_for} {side.ask_for}"

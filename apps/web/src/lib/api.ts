@@ -840,6 +840,23 @@ export interface StyleRecommendation {
   side_options?: SideOption[];
   /** Beards to pick from, the recommended one marked; empty when they said no beard. */
   beard_options?: BeardOption[];
+  /** How well it suits this client, and how much of what their face asks for it gives (0-100). */
+  fit?: StyleFit;
+  match?: number;
+  /** A statement cut: the bold option, unless the client asked for something bold. */
+  statement?: boolean;
+}
+
+/** What a face asks of a haircut, in a few words: "Height on top", "Close sides". */
+export interface Ask {
+  dimension: string;
+  label: string;
+}
+
+export interface Picks {
+  /** Strongest first; empty for a face with nothing to correct. */
+  asks_for: Ask[];
+  picks: StyleRecommendation[];
 }
 
 export interface SideOption {
@@ -863,16 +880,14 @@ export interface BeardOption {
   recommended: boolean;
 }
 
-export async function getStyles(
-  face: FaceProfileRequest,
-  hair: Hair,
-  preferences: StylePreferences,
-): Promise<StyleRecommendation[]> {
-  return request<StyleRecommendation[]>("/consult/styles", {
+export async function getPicks(face: FaceProfileRequest, hair: Hair, preferences: StylePreferences): Promise<Picks> {
+  const body = await request<Picks | StyleRecommendation[]>("/consult/picks", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ face, hair, preferences }),
   });
+  // The picks alone, as /consult/styles answers.
+  return Array.isArray(body) ? { asks_for: [], picks: body } : body;
 }
 
 /** A style in the public gallery: one that's on, with the shop's photos and videos of it. */
@@ -908,6 +923,8 @@ export interface PersonalFit {
   holds: boolean;
   /** Months to grow the top out first; null when the length on top isn't known. */
   months_to_grow: number | null;
+  /** How much of what their face asks for it gives, 0-100 (missing from older servers). */
+  match?: number;
 }
 
 /** Every style that's on, rated for one scan. The measurements are used for this request only. */

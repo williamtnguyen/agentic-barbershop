@@ -16,7 +16,8 @@ import { grabPhoto } from "./photo";
 import { HOLD_STILL } from "./quality";
 import { FaceGuideArt, ScanTips } from "./ScanIntro";
 import { toRequest } from "./request";
-import { ScanResult } from "./ScanResult";
+import { at, useCountUp, useReveal } from "./reveal";
+import { LINE_MS, ScanResult } from "./ScanResult";
 import { type StylePick, StylePicks } from "./StylePicks";
 
 export { toRequest } from "./request";
@@ -52,6 +53,38 @@ const TRACKING_STALLED = "Face tracking stopped responding. Try again.";
 /** Longest wait for face tracking to load, and then for its first frame, before saying so. */
 const LOAD_TIMEOUT_MS = 20_000;
 const FIRST_FRAME_TIMEOUT_MS = 10_000;
+
+/** After the scan's lines draw on (ScanResult.tsx): when the closest shapes' bars fill. */
+const SHAPES_AT = (i: number) => 150 + 3 * LINE_MS + i * 160;
+
+function ShapeBar({ shape, share, i, animate }: { shape: string; share: number; i: number; animate: boolean }) {
+  const percent = Math.round(share * 100);
+  const count = useCountUp(percent, animate, { delay: SHAPES_AT(i), duration: 800 });
+  return (
+    <li className="grid grid-cols-[5rem_1fr_2.5rem] items-center gap-3 text-sm">
+      <span className="capitalize">{shape}</span>
+      <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+        <div
+          className={cn("h-full rounded-full bg-primary", animate && "reveal-fill")}
+          style={{ width: `${percent}%`, ...at(SHAPES_AT(i)) }}
+        />
+      </div>
+      <span className="text-right text-xs text-muted-foreground tabular-nums">{Math.round(count)}%</span>
+    </li>
+  );
+}
+
+/** The closest face shapes, their bars filling once the scan has drawn on. */
+function ShapeBars({ profile }: { profile: FaceProfile }) {
+  const { animate, skip } = useReveal(profile, "shapes");
+  return (
+    <ul className="space-y-2" aria-label="Closest shapes" onPointerDown={animate ? skip : undefined}>
+      {profile.shapes.slice(0, 3).map((s, i) => (
+        <ShapeBar key={s.shape} shape={s.shape} share={s.confidence} i={i} animate={animate} />
+      ))}
+    </ul>
+  );
+}
 
 /** A finished consult, kept by the app so it survives switching tabs. */
 export interface ConsultResult {
@@ -588,22 +621,7 @@ export function ConsultPanel({
             />
           )}
 
-          <ul className="space-y-2" aria-label="Closest shapes">
-            {profile.shapes.slice(0, 3).map((s) => (
-              <li key={s.shape} className="grid grid-cols-[5rem_1fr_2.5rem] items-center gap-3 text-sm">
-                <span className="capitalize">{s.shape}</span>
-                <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                  <div
-                    className="h-full rounded-full bg-primary"
-                    style={{ width: `${Math.round(s.confidence * 100)}%` }}
-                  />
-                </div>
-                <span className="text-right text-xs text-muted-foreground tabular-nums">
-                  {Math.round(s.confidence * 100)}%
-                </span>
-              </li>
-            ))}
-          </ul>
+          <ShapeBars profile={profile} />
 
           <details className="group rounded-2xl border text-sm">
             <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-muted-foreground pointer-coarse:min-h-11">

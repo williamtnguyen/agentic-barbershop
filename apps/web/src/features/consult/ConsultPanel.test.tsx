@@ -89,7 +89,7 @@ describe("ConsultPanel", () => {
     fetchMock = vi.fn(async (input: string) => {
       const path = String(input);
       if (path.endsWith("/consult/read")) return new Response(JSON.stringify(HAIR_READ), { status: 200 });
-      const body = path.endsWith("/consult/styles") ? STYLES : PROFILE;
+      const body = path.endsWith("/consult/picks") ? STYLES : PROFILE;
       return new Response(JSON.stringify(body), { status: 200 });
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -345,7 +345,7 @@ describe("ConsultPanel", () => {
     fetchMock.mockImplementation(async (input: string) => {
       const path = String(input);
       if (path.endsWith("/consult/read")) return new Response("{}", { status: 502 });
-      return new Response(JSON.stringify(path.endsWith("/consult/styles") ? STYLES : PROFILE), { status: 200 });
+      return new Response(JSON.stringify(path.endsWith("/consult/picks") ? STYLES : PROFILE), { status: 200 });
     });
     render(<ConsultPanel />);
     await userEvent.setup().click(screen.getByRole("button", { name: "Start camera" }));
