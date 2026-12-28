@@ -1,0 +1,149 @@
+"""How well each cut suits each face shape, for showing on a style (the Gallery).
+
+The consult ranks cuts for one measured face (style_match.recommend). This answers the
+other way round: for one cut, which face shapes it suits. It scores the cut against a
+typical face of each shape with the same goals and effects the consult uses, so the two
+can't disagree, and turns the score into a level.
+
+A level comes from how well the cut meets the face's goals, not from its place in a
+ranking: a ranking also marks down statement cuts and upkeep, which says nothing about
+whether a cut suits a face. An oval face has nothing to correct, so every cut suits it
+(P1).
+
+The table for the built-in catalog is in docs/consult/STYLE_FIT.md; regenerate it from
+services/agent with `uv run python -m agent_service.consult.style_fit > <that file>`.
+"""
+
+from functools import cache
+from typing import Literal
+
+from agent_service.consult.catalog import BASE_CUTS, SIDES_BY_ID, BaseCut
+from agent_service.consult.face_profile import FaceMeasurements
+from agent_service.consult.style_match import Goal, _effect, goals_for
+
+Shape = Literal["oval", "round", "square", "oblong", "heart", "diamond", "triangle"]
+Fit = Literal["great", "good", "neutral", "avoid"]
+
+# A typical face of each shape: clearly that shape, not an extreme one. The bands these
+# fall in are face_profile.THRESHOLDS.
+_EVERY_FACE = {
+    "chin_to_jaw_width": 0.38,
+    "temple_to_cheek_width": 0.9,
+    "chin_length_to_face_length": 0.2,
+    "lower_to_middle_third": 1.0,
+}
+_RATIOS = (
+    "length_to_cheek_width",
+    "forehead_to_cheek_width",
+    "jaw_to_cheek_width",
+    "jaw_angle_deg",
+)
+TYPICAL_FACES: dict[Shape, dict[str, float]] = {
+    shape: dict(zip(_RATIOS, ratios, strict=True))
+    for shape, ratios in {
+        # face length, forehead and jaw width (each over cheekbone width), jaw angle
+        "oval": (1.31, 0.76, 0.80, 134),
+        "round": (1.12, 0.76, 0.82, 146),
+        "square": (1.25, 0.80, 0.92, 122),
+        "oblong": (1.55, 0.76, 0.80, 134),
+        "heart": (1.30, 0.88, 0.68, 136),
+        "diamond": (1.32, 0.64, 0.68, 134),
+        "triangle": (1.30, 0.64, 0.92, 132),
+    }.items()
+}
+SHAPES: tuple[Shape, ...] = tuple(TYPICAL_FACES)
+
+# What a beard does (chin length, fullness at the jaw) isn't the haircut's job.
+_BEARD_ONLY = {"chin_length"}
+
+
+@cache
+def _goals(shape: Shape) -> tuple[Goal, ...]:
+    face = FaceMeasurements(**_EVERY_FACE, **TYPICAL_FACES[shape])
+    return tuple(g for g in goals_for(face) if g.dimension not in _BEARD_ONLY)
+
+
+def _score(cut: BaseCut, shape: Shape) -> float:
+    """How well the cut, with its best sides for this face, meets the face's goals."""
+    goals = _goals(shape)
+    return max(
+        sum(g.weight * _effect(g.dimension, cut, SIDES_BY_ID[side]) for g in goals)
+        for side in cut.sides
+    )
+
+
+@cache
+def _best(shape: Shape) -> float:
+    """The best score any built-in cut gets for this face: what 'great' is measured against."""
+    return max(_score(cut, shape) for cut in BASE_CUTS)
+
+
+def _level(score: float, best: float) -> Fit:
+    if best < 0.2:
+        return "great"  # nothing to correct: anything goes (P1)
+    if score >= 0.5 * best:
+        return "great"
+    if score >= 0.1 * best:
+        return "good"
+    if score > -0.25 * best:
+        return "neutral"
+    return "avoid"
+
+
+def fit_by_shape(cut: BaseCut) -> dict[Shape, Fit]:
+    """Which face shapes the cut suits. The goals per shape are worked out once; scoring one
+    cut is a few dozen multiplications."""
+    return {shape: _level(_score(cut, shape), _best(shape)) for shape in SHAPES}
+
+
+SYMBOL = {"great": "✓✓", "good": "✓", "neutral": "–", "avoid": "✗"}
+
+
+def fit_table_markdown() -> str:
+    """docs/consult/STYLE_FIT.md: every built-in cut against every face shape."""
+    head = "| Style | " + " | ".join(s.capitalize() for s in SHAPES if s != "oval") + " |"
+    rule = "|---" * len(SHAPES) + "|"
+    rows = []
+    for cut in BASE_CUTS:
+        fit = fit_by_shape(cut)
+        bold = " (bold)" if cut.statement else ""
+        cells = " | ".join(SYMBOL[fit[s]] for s in SHAPES if s != "oval")
+        rows.append(f"| {cut.name}{bold} | {cells} |")
+    return f"""# Which face shapes each style suits
+
+Generated from the consult's own rules by `agent_service/consult/style_fit.py`; don't edit
+by hand. Change the principles (PRINCIPLES.md) or the catalog and regenerate:
+
+    cd services/agent
+    uv run python -m agent_service.consult.style_fit > ../../docs/consult/STYLE_FIT.md
+
+Each style is scored against a typical face of each shape, with the same goals and effects
+the consult ranks cuts with, so this table, the Gallery's "face shapes it suits" and the
+consult's picks always agree. An oval face suits every style (P1), so it has no column.
+Bold styles suit faces like any other; the consult only holds them back until a client
+asks for something bold (P15).
+
+✓✓ great · ✓ good · – neutral · ✗ avoid
+
+{head}
+{rule}
+{chr(10).join(rows)}
+
+## How a face shape turns into goals
+
+- **Round or short:** height on top, close sides, some sharper lines; no heavy fringe (P4, P9).
+- **Oblong or long:** no extra height, a little width at the sides, a fringe (P3, P9).
+- **Square or angular jaw:** soft texture (or sharp lines, if the client wants to show the
+  jaw off), no bulk at the sides (P5).
+- **Heart:** a fringe, a softer outline, fullness toward the jaw and nape (P6).
+- **Diamond:** a fringe and some width at the temples, fullness at the chin (P7).
+- **Triangle:** volume and width up top, nothing heavy at the jaw (P8).
+- **Oval:** nothing to correct (P1).
+
+The sides count at half the weight of the top: the top decides which style suits a face,
+the sides which fade or taper goes with it.
+"""
+
+
+if __name__ == "__main__":
+    print(fit_table_markdown(), end="")

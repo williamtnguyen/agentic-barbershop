@@ -91,7 +91,8 @@ BASE_CUTS: tuple[BaseCut, ...] = (
         "buzz_cut",
         "Buzz cut",
         "very short",
-        {"side_width": -1, "softness": -1},
+        # Flat to the head: it takes height away rather than leaving it as it was (P2, P9).
+        {"height": -0.5, "side_width": -1, "softness": -1},
         ALL_TEXTURES,
         ("even", *FADES, *TAPERS),
         "Same guard all over the top, clean lined-up edges.",

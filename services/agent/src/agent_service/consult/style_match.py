@@ -6,13 +6,17 @@
    jaw wants weight moved down (P6). An average face has no strong goals, so most cuts
    score about the same (P1).
 2. Score: for each base cut with each side treatment it allows, sum goal weight x effect,
-   plus a small versatility prior that breaks ties for balanced faces. Cuts the client's
+   plus a small versatility prior that breaks ties for balanced faces. The sides count at
+   half weight: the top decides which style suits a face, the sides only which fade or
+   taper goes with it. (At full weight a high fade earned a buzz cut nearly the score of
+   a pompadour on a round face.) Cuts the client's
    hair texture won't hold are left out (P13); when the texture isn't known yet, so are
    cuts made only for curly or coily hair. Penalties for fine or thinning hair under a
    cut that needs density (P11), a hairline it would expose (P10), and more upkeep or a
    different length than the client wants (P12, P15). When the photo gives the current
    length on top, a cut that needs months of growth first ranks a little lower.
-3. Keep the best side treatment per base cut, rank, and attach the reasons.
+3. Keep the best side treatment per base cut, rank, and attach the reasons. Statement
+   cuts come after every everyday cut unless the client asked for something bold (P15).
 
 Deterministic, so the same profile always gets the same ranking; the consultation agent
 personalizes the top few.
@@ -178,6 +182,7 @@ def goals_for(m: FaceMeasurements, prefs: Preferences | None = None) -> list[Goa
     want("side_width", -0.8 * short, "P4", "close sides keep a shorter face from reading wide")
     want("softness", -0.5 * round_, "P4", "some sharper lines add angles to a rounder face")
     want("chin_length", 0.6 * short, "P4", "length at the chin lengthens a shorter face")
+    want("forehead_cover", -0.6 * short, "P9", "a heavy fringe would shorten a shorter face")
 
     # P5: angular jaw, soften or emphasize.
     if prefs.jaw == "emphasize":
@@ -228,8 +233,15 @@ def goals_for(m: FaceMeasurements, prefs: Preferences | None = None) -> list[Goa
     return goals
 
 
+# How much the sides count next to the top (see the module docstring).
+SIDE_WEIGHT = 0.5
+
+
 def _effect(dimension: Dimension, *items: BaseCut | SideTreatment | Beard) -> float:
-    return sum(item.effects.get(dimension, 0.0) for item in items)
+    return sum(
+        item.effects.get(dimension, 0.0) * (SIDE_WEIGHT if isinstance(item, SideTreatment) else 1)
+        for item in items
+    )
 
 
 def _hairline_exposure_penalty(m: FaceMeasurements) -> float:
@@ -257,7 +269,11 @@ def _penalties(
     if cut.needs_density and (hair.density == "fine" or hair.thinning):
         penalty += 1.0
         cautions.append("needs thicker hair to hold its shape (P11)")
-    exposure = _hairline_exposure_penalty(m) * cut.exposes_hairline
+    hairline = _hairline_exposure_penalty(m)
+    if cut.top in ("very short", "short"):
+        # Short tops make a receding or high hairline less noticeable (P10, P11).
+        penalty -= 0.8 * hairline
+    exposure = hairline * cut.exposes_hairline
     if exposure >= 0.2:
         penalty += 1.5 * exposure
         cautions.append("pulls hair off the forehead, which shows the hairline more (P10)")
@@ -291,6 +307,22 @@ def _best_beard(goals: list[Goal], prefs: Preferences) -> Beard | None:
     scored = [(sum(g.weight * _effect(g.dimension, b) for g in relevant), b) for b in BEARDS]
     score, beard = max(scored, key=lambda pair: pair[0])
     return beard if score > 0.1 and beard.id != "clean" else None
+
+
+def _bold_last(by_score: list, cuts: Sequence[BaseCut], prefs: Preferences) -> list:
+    """Statement cuts are a choice the client makes on purpose (P15). A client who wants
+    something bold gets them on merit; one who wants classic cuts doesn't get them; one who
+    hasn't said gets everyday cuts first and at most one statement cut after the top three,
+    as the bold option."""
+    if prefs.look == "bold":
+        return by_score
+    statement = {c.id for c in cuts if c.statement}
+    everyday = [kv for kv in by_score if kv[0] not in statement]
+    bold = [kv for kv in by_score if kv[0] in statement]
+    if prefs.look == "classic":
+        return everyday + bold
+    rest = sorted(everyday[3:] + bold[:1], key=lambda kv: (-kv[1][0], kv[0]))
+    return everyday[:3] + rest + bold[1:]
 
 
 def recommend(
@@ -335,7 +367,8 @@ def recommend(
             if cut.id not in best or score > best[cut.id][0]:
                 best[cut.id] = (score, side, cautions)
 
-    ranked = sorted(best.items(), key=lambda kv: (-kv[1][0], kv[0]))[:limit]
+    ranked = _bold_last(sorted(best.items(), key=lambda kv: (-kv[1][0], kv[0])), cuts, prefs)
+    ranked = ranked[:limit]
     by_id = {c.id: c for c in cuts}
     out = []
     for cut_id, (score, side, cautions) in ranked:
