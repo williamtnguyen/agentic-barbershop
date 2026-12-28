@@ -16,5 +16,5 @@
     "types": ["node", "vite/client", "vitest/globals", "@testing-library/jest-dom"],
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src", "vite.config.ts", "brand-html.ts", "legal-pages.ts"]
+  "include": ["src", "vite.config.ts", "brand-html.ts", "legal-pages.ts", "face-models.ts", "face-models.test.ts"]
 }

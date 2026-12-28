@@ -6,6 +6,7 @@ import react from "@vitejs/plugin-react";
 import { loadEnv, type Plugin } from "vite";
 
 import { brandHtml } from "./brand-html.ts";
+import { faceModels, localModels } from "./face-models.ts";
 import { legalPages } from "./legal-pages.ts";
 import { defineConfig } from "vitest/config";
 
@@ -18,12 +19,17 @@ const MEDIAPIPE_VERSION: string = existsSync(mediapipeDir + "package.json")
  * Serves MediaPipe's engine (WebAssembly) from our own site at /mediapipe/<version>/
  * instead of a third-party CDN: from node_modules in development (gzipped, which also
  * helps over Codespaces port forwarding), copied into the build otherwise. The version in
- * the path lets browsers cache it for good. Only the variant FilesetResolver loads by
- * default is included. Deployed, infra uploads a pre-compressed copy (see infra/lib/engine.ts).
+ * the path lets browsers cache it for good. Deployed, infra uploads a pre-compressed copy (see infra/lib/engine.ts).
  */
 function mediapipeEngine(): Plugin {
   const dir = mediapipeDir + "wasm/";
-  const files = ["vision_wasm_internal.js", "vision_wasm_internal.wasm"];
+  // The plain engine for the page's thread, the module one for face tracking's worker.
+  const files = [
+    "vision_wasm_internal.js",
+    "vision_wasm_internal.wasm",
+    "vision_wasm_module_internal.js",
+    "vision_wasm_module_internal.wasm",
+  ];
   const prefix = `/mediapipe/${MEDIAPIPE_VERSION}/`;
   const gzipped = new Map<string, Buffer>();
   return {
@@ -50,11 +56,15 @@ function mediapipeEngine(): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(async ({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "VITE_");
+  // Tests use Google's addresses and download nothing.
+  const models = faceModels(process.env.VITEST ? null : await localModels());
   return {
-    plugins: [react(), tailwindcss(), mediapipeEngine(), brandHtml(env), legalPages(env)],
-    define: { __MEDIAPIPE_VERSION__: JSON.stringify(MEDIAPIPE_VERSION) },
+    plugins: [react(), tailwindcss(), mediapipeEngine(), models.plugin, brandHtml(env), legalPages(env)],
+    define: { __MEDIAPIPE_VERSION__: JSON.stringify(MEDIAPIPE_VERSION), ...models.urls },
+    // Face tracking's worker is a module, in development too (workerAnalyzer.ts).
+    worker: { format: "es" as const },
     resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
     server: {
       port: 5173,
@@ -66,7 +76,7 @@ export default defineConfig(({ mode }) => {
         "/api": {
           target: "http://localhost:8000",
           changeOrigin: true,
-          rewrite: (p) => p.replace(/^\/api/, ""),
+          rewrite: (p: string) => p.replace(/^\/api/, ""),
         },
       },
     },

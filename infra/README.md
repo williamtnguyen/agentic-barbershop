@@ -105,6 +105,10 @@ aws lambda update-function-configuration --profile beta --function-name "$fn" \
   browser's developer tools (Network → a request → Timing): `square` is time waiting on
   Square (and how many calls), `app` is ours, and `cold` appears on the first request
   after a start. CloudWatch has the same per request: search the API's logs for `timing`.
+- **Face tracking on clients' phones.** Each device that opens the camera sends how long
+  face tracking took to set up: search the API's logs for `setup` (`tracking=worker` or
+  `page`, `face=GPU` or `CPU`, how long the client waited, then each step). The models are
+  uploaded under `models/<hash>/` with a year of caching, like the engine under `mediapipe/`.
 
 ## First deploy to beta (from a codespace)
 

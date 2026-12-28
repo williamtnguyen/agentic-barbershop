@@ -9,8 +9,8 @@ import { cn } from "@/lib/utils";
 
 import type { Capture, FrameState } from "./analyzer";
 import { type ConsultView, ConsultSteps, stepIndex, VIEW_LABELS, VIEWS } from "./ConsultSteps";
-import { loadFaceTracking, preloadFaceTracking } from "./faceTracking";
-import { loadTimes } from "./loadTimes";
+import { canTrackInWorker, loadFaceTracking, preloadFaceTracking, releaseFaceTracking } from "./faceTracking";
+import { loadTimes, reportLoadTimes } from "./loadTimes";
 import { drawFace, type FaceConnections } from "./overlay";
 import { grabPhoto } from "./photo";
 import { HOLD_STILL } from "./quality";
@@ -180,6 +180,7 @@ export function ConsultPanel({
   const [copied, setCopied] = useState(false);
   // Development only: how long the client waited for face tracking after the camera started.
   const [waited, setWaited] = useState<number | null>(null);
+  const waitedMs = useRef<number | undefined>(undefined);
 
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -206,9 +207,36 @@ export function ConsultPanel({
     report.current({ capture, profile, hairRead: hairRead ?? null, photoUrl, view, reached, hair });
   }, [step, capture, profile, hairRead, photoUrl, view, reached, hair]);
 
-  // The back button: show the step its history entry holds, if the client has reached it.
   const latest = useRef({ reached, step });
   latest.current = { reached, step };
+
+  // Switching apps or tabs mid-scan turns the camera off (the scan starts over on return),
+  // and closing or reloading the page also frees face tracking, so the next page doesn't
+  // start while this one still holds the camera and the graphics chip.
+  useEffect(() => {
+    function onHidden() {
+      if (document.visibilityState !== "hidden") return;
+      const { step } = latest.current;
+      if (step !== "starting" && step !== "live") return;
+      attempt.current++;
+      stopCamera();
+      setStep("intro");
+    }
+    function onPageHide() {
+      reportLoadTimes();
+      attempt.current++;
+      stopCamera();
+      releaseFaceTracking();
+    }
+    document.addEventListener("visibilitychange", onHidden);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHidden);
+      window.removeEventListener("pagehide", onPageHide);
+    };
+  }, [stopCamera]);
+
+  // The back button: show the step its history entry holds, if the client has reached it.
   useEffect(() => {
     function onPopState(event: PopStateEvent) {
       const entry = entryOf(event.state);
@@ -266,7 +294,7 @@ export function ConsultPanel({
   }
 
   async function start() {
-    attempt.current++;
+    const id = ++attempt.current;
     go("scan");
     setReached("scan");
     setStep("starting");
@@ -280,10 +308,11 @@ export function ConsultPanel({
     setNudge("");
     setProgress(0);
 
-    // Set up face tracking now, while the camera asks for permission and starts. It holds
-    // the page for a moment on a phone, so the picture stays hidden behind a spinner until
-    // it's done: setting it up in view froze the picture (analyzer.ts).
+    // Face tracking, usually set up since the tab opened; otherwise it sets up now, while
+    // the camera asks for permission and starts.
     const tracking = loadFaceTracking();
+    let tracked = false;
+    tracking.then(() => (tracked = true)).catch(() => {});
     tracking.catch(() => {}); // handled below; the camera may fail first
 
     // 1. The camera.
@@ -293,6 +322,11 @@ export function ConsultPanel({
         video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 960 } },
         audio: false,
       });
+      if (id !== attempt.current) {
+        // The client left while the camera asked or started.
+        media.getTracks().forEach((t) => t.stop());
+        return;
+      }
       stream.current = media;
       const el = video.current!;
       el.srcObject = media;
@@ -317,8 +351,12 @@ export function ConsultPanel({
     }
     setWaited(null);
     const cameraAt = performance.now();
+    // In a worker, the picture shows as soon as the camera does, with a note until the face
+    // guide is ready. On the page's thread (the fallback) it stays behind the spinner until
+    // set up, because setting up in view froze the picture (analyzer.ts).
+    if (tracked || canTrackInWorker()) setPictureReady(true);
 
-    // 2. Face tracking, set up since Start camera was tapped; then fade the picture in.
+    // 2. Face tracking; then the face guide starts.
     let loaded;
     try {
       loaded = await withTimeout(tracking, LOAD_TIMEOUT_MS);
@@ -331,7 +369,8 @@ export function ConsultPanel({
     if (stream.current !== media) return; // the client left or restarted meanwhile
     setPictureReady(true);
     setStep("live");
-    setWaited(performance.now() - cameraAt);
+    waitedMs.current = performance.now() - cameraAt;
+    setWaited(waitedMs.current);
     const { analyzer, connections } = loaded;
     meshConnections = connections;
     stopTracking.current = analyzer.stop;
@@ -362,6 +401,7 @@ export function ConsultPanel({
 
   async function finish(done: Capture) {
     const id = ++attempt.current;
+    reportLoadTimes(waitedMs.current);
     const photo = video.current ? grabPhoto(video.current) : Promise.resolve(null); // copies the frame now
     stopCamera();
     setCapture(done);
@@ -465,7 +505,7 @@ export function ConsultPanel({
           )}
         />
         <canvas ref={canvas} className="absolute inset-0 size-full -scale-x-100 object-cover" aria-hidden />
-        {(step === "starting" || !pictureReady) && (
+        {!pictureReady ? (
           <p
             role="status"
             className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-sm text-white/80"
@@ -474,6 +514,16 @@ export function ConsultPanel({
             <LoaderCircle className="size-7 motion-safe:animate-spin" aria-hidden />
             Getting the camera ready…
           </p>
+        ) : (
+          step === "starting" && (
+            <p
+              role="status"
+              className="absolute inset-x-3 bottom-3 flex items-center justify-center gap-2 rounded-full bg-black/60 px-4 py-2 text-sm font-medium text-white backdrop-blur"
+            >
+              <LoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden />
+              Getting the face guide ready…
+            </p>
+          )
         )}
         {step === "live" && (
           <div className="absolute inset-x-3 bottom-3">

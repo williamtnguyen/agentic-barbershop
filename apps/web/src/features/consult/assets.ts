@@ -3,18 +3,17 @@
  * download them ahead of time without loading MediaPipe itself.
  */
 
-// MediaPipe's engine is served from our own site (see vite.config.ts); the models load
-// from Google's storage the first time, then from the browser cache.
+// MediaPipe's engine and models are served from our own site, cached for good (see
+// vite.config.ts and face-models.ts).
 export const WASM_BASE = `${import.meta.env.BASE_URL}mediapipe/${__MEDIAPIPE_VERSION__}`;
-export const FACE_MODEL =
-  "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
-export const HAIR_MODEL =
-  "https://storage.googleapis.com/mediapipe-models/image_segmenter/hair_segmenter/float32/latest/hair_segmenter.tflite";
+export const FACE_MODEL = __FACE_MODEL_URL__;
+export const HAIR_MODEL = __HAIR_MODEL_URL__;
 
-/** Every file setting up face tracking fetches, biggest wait first. */
-export const FACE_TRACKING_FILES = [
-  `${WASM_BASE}/vision_wasm_internal.wasm`,
-  `${WASM_BASE}/vision_wasm_internal.js`,
-  FACE_MODEL,
-  HAIR_MODEL,
-];
+/**
+ * Every file setting up face tracking fetches, biggest wait first: with the engine's module
+ * build for the worker (workerAnalyzer.ts), or the plain one for the page's thread.
+ */
+export function faceTrackingFiles(inWorker: boolean) {
+  const engine = `${WASM_BASE}/vision_wasm${inWorker ? "_module" : ""}_internal`;
+  return [`${engine}.wasm`, `${engine}.js`, FACE_MODEL, HAIR_MODEL];
+}

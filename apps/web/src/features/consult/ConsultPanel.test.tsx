@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Analyzer, Capture, FrameState } from "./analyzer";
 import { ConsultPanel, settled } from "./ConsultPanel";
-import { FACE_MODEL, FACE_TRACKING_FILES } from "./assets";
+import { FACE_MODEL, faceTrackingFiles } from "./assets";
 import { resetFaceTracking } from "./faceTracking";
 import { HOLD_STILL } from "./quality";
 import { HAIR_READ, STYLES } from "./styleFixtures";
@@ -54,10 +54,11 @@ const fakeAnalyzer: Analyzer = {
     captured = onCapture;
   },
   stop: () => {},
-  close: () => {},
+  close: vi.fn(),
 };
 
-const tracking = vi.hoisted(() => ({ create: vi.fn() }));
+const tracking = vi.hoisted(() => ({ create: vi.fn(), worker: vi.fn() }));
+vi.mock("./workerAnalyzer", () => ({ createWorkerAnalyzer: () => tracking.worker() }));
 
 // jsdom can't draw video frames; a scan "takes" this photo.
 const PHOTO = vi.hoisted(() => ({ blob: null as Blob | null }));
@@ -72,7 +73,7 @@ describe("ConsultPanel", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
   const stopTrack = vi.fn();
   /** Requests to the API, leaving out face tracking's files downloading in the background. */
-  const apiCalls = () => fetchMock.mock.calls.filter(([input]) => !FACE_TRACKING_FILES.includes(String(input)));
+  const apiCalls = () => fetchMock.mock.calls.filter(([input]) => !faceTrackingFiles(false).includes(String(input)));
 
   beforeEach(() => {
     resetFaceTracking();
@@ -155,11 +156,37 @@ describe("ConsultPanel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Camera access is off");
   });
 
+  it("turns the camera off when the client switches away mid-scan, ready to start again", async () => {
+    render(<ConsultPanel />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Start camera" }));
+    act(() => frame({ check: { ok: false, nudge: "Move a little closer" }, landmarks: null, progress: 0 }));
+
+    stopTrack.mockClear();
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+
+    expect(stopTrack).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Start camera" })).toBeInTheDocument();
+    expect(fakeAnalyzer.close).not.toHaveBeenCalled(); // kept set up for the next try
+  });
+
+  it("frees face tracking when the page goes away", async () => {
+    vi.mocked(fakeAnalyzer.close).mockClear();
+    render(<ConsultPanel />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Start camera" }));
+    await screen.findByText("Looking for your face");
+    stopTrack.mockClear();
+    act(() => void window.dispatchEvent(new Event("pagehide")));
+    expect(stopTrack).toHaveBeenCalled();
+    await vi.waitFor(() => expect(fakeAnalyzer.close).toHaveBeenCalled());
+  });
+
   it("downloads face tracking when the tab opens, and sets it up only on Start camera", async () => {
     render(<ConsultPanel />);
     // Downloading doesn't hold the page; setting up does, so opening the tab only downloads.
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith(FACE_MODEL, { priority: "low" }));
-    expect(fetchMock.mock.calls.map(([input]) => input)).toEqual(FACE_TRACKING_FILES);
+    expect(fetchMock.mock.calls.map(([input]) => input)).toEqual(faceTrackingFiles(false));
     expect(tracking.create).not.toHaveBeenCalled();
 
     const user = userEvent.setup();
@@ -190,6 +217,50 @@ describe("ConsultPanel", () => {
     expect(container.querySelector("video")).not.toHaveClass("opacity-0");
     act(() => frame({ check: { ok: false, nudge: "Move back a little" }, landmarks: null, progress: 0 }));
     expect(screen.getByRole("status")).toHaveTextContent("Move back a little");
+  });
+
+  describe("where face tracking runs in a worker", () => {
+    function workerReady() {
+      let resolve!: () => void;
+      const ready = new Promise<void>((r) => (resolve = r));
+      tracking.worker.mockReset().mockImplementation(async () => {
+        await ready;
+        return { analyzer: fakeAnalyzer, connections: { mesh: [], contours: [], irises: [] }, delegate: "GPU" };
+      });
+      return resolve;
+    }
+    beforeEach(() => {
+      vi.stubGlobal("Worker", class {});
+      vi.stubGlobal("createImageBitmap", () => {});
+      vi.stubGlobal("OffscreenCanvas", class {});
+    });
+
+    it("sets up as the tab opens, and shows the picture before the face guide is ready", async () => {
+      const ready = workerReady();
+      const { container } = render(<ConsultPanel />);
+      await vi.waitFor(() => expect(tracking.worker).toHaveBeenCalledTimes(1)); // no Start camera yet
+      expect(apiCalls()).toEqual([]);
+
+      await userEvent.setup().click(screen.getByRole("button", { name: "Start camera" }));
+      expect(await screen.findByRole("status")).toHaveTextContent("Getting the face guide ready…");
+      expect(container.querySelector("video")).not.toHaveClass("opacity-0");
+
+      await act(async () => ready());
+      expect(await screen.findByRole("status")).toHaveTextContent("Looking for your face");
+      expect(tracking.worker).toHaveBeenCalledTimes(1);
+      expect(tracking.create).not.toHaveBeenCalled();
+    });
+
+    it("sets up on the page on Start camera when the worker failed", async () => {
+      tracking.worker.mockReset().mockRejectedValue(new Error("no WebGL in workers"));
+      render(<ConsultPanel />);
+      await act(async () => {}); // the tab's setup fails, without trying the page
+      expect(tracking.create).not.toHaveBeenCalled();
+
+      await userEvent.setup().click(screen.getByRole("button", { name: "Start camera" }));
+      expect(await screen.findByRole("status")).toHaveTextContent("Looking for your face");
+      expect(tracking.create).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("says so when face tracking can't load, and lets the client retry", async () => {

@@ -388,9 +388,9 @@ export class ShopStack extends Stack {
     new s3deploy.BucketDeployment(this, "SiteFiles", {
       sources: [s3deploy.Source.asset(path.resolve(props.webDist))],
       destinationBucket: site,
-      // The face-tracking engine is uploaded pre-compressed below; excluded paths are also
-      // left alone when this deployment prunes old files.
-      exclude: ["mediapipe/*.wasm"],
+      // The face-tracking engine is uploaded pre-compressed below, and its models with a year
+      // of caching; excluded paths are also left alone when this deployment prunes old files.
+      exclude: ["mediapipe/*.wasm", "models/*"],
       distribution,
       distributionPaths: ["/*"],
     });
@@ -406,6 +406,20 @@ export class ShopStack extends Stack {
         // The path has the MediaPipe version in it, so a new version is a new file.
         cacheControl: [s3deploy.CacheControl.fromString("public, max-age=31536000, immutable")],
         // Old versions stay until the bucket is cleaned; the site files must not be pruned.
+        prune: false,
+      });
+    }
+
+    // Face tracking's models, when the build could fetch them (apps/web/face-models.ts). The
+    // path has the file's hash in it, so a new model is a new file.
+    const modelsDir = path.join(path.resolve(props.webDist), "models");
+    if (fs.existsSync(modelsDir)) {
+      new s3deploy.BucketDeployment(this, "FaceTrackingModels", {
+        sources: [s3deploy.Source.asset(modelsDir)],
+        destinationBucket: site,
+        destinationKeyPrefix: "models/",
+        contentType: "application/octet-stream",
+        cacheControl: [s3deploy.CacheControl.fromString("public, max-age=31536000, immutable")],
         prune: false,
       });
     }

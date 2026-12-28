@@ -25,6 +25,8 @@ beforeAll(() => {
   fs.writeFileSync(path.join(webDist, "index.html"), "<!doctype html>");
   fs.writeFileSync(path.join(webDist, "mediapipe", "1.2.3", "vision_wasm_internal.js"), "engine();");
   fs.writeFileSync(path.join(webDist, "mediapipe", "1.2.3", "vision_wasm_internal.wasm"), "\0asm".repeat(1000));
+  fs.mkdirSync(path.join(webDist, "models", "0123456789ab"), { recursive: true });
+  fs.writeFileSync(path.join(webDist, "models", "0123456789ab", "face_landmarker.task"), "model");
   buildDir = path.join(dir, "build");
 });
 
@@ -316,11 +318,22 @@ describe("face-tracking engine", () => {
     const site = deployments.find((d) => d.Exclude);
     const engine = deployments.find((d) => d.DestinationBucketKeyPrefix === "mediapipe/");
 
-    expect(site.Exclude).toEqual(["mediapipe/*.wasm"]);
+    expect(site.Exclude).toEqual(["mediapipe/*.wasm", "models/*"]);
     expect(engine.Prune).toBe(false);
     expect(engine.SystemMetadata).toEqual({
       "content-type": "application/wasm",
       "content-encoding": "gzip",
+      "cache-control": "public, max-age=31536000, immutable",
+    });
+  });
+
+  it("uploads the models apart too, with a year of caching (their paths carry their hash)", () => {
+    const template = shop("beta");
+    const deployments = Object.values(template.findResources("Custom::CDKBucketDeployment")).map((r) => r.Properties);
+    const models = deployments.find((d) => d.DestinationBucketKeyPrefix === "models/");
+    expect(models.Prune).toBe(false);
+    expect(models.SystemMetadata).toEqual({
+      "content-type": "application/octet-stream",
       "cache-control": "public, max-age=31536000, immutable",
     });
   });
