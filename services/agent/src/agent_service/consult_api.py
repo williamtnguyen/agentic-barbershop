@@ -118,6 +118,48 @@ def fit(body: FitRequest, request: Request) -> list[PersonalFit]:
     return fit_for(active_cuts(request.app.state.get_photo_store()), body.face, body.hair)
 
 
+SetupStep = Literal["engine", "face model", "warm-up", "hair model", "hair warm-up"]
+
+
+class SetupTime(BaseModel):
+    label: SetupStep
+    ms: int = Field(ge=0, le=600_000)
+
+
+class SetupTimes(BaseModel):
+    """How long face tracking took to set up on a client's device (loadTimes.ts in the web app)."""
+
+    steps: list[SetupTime] = Field(max_length=12)
+    tracking: Literal["worker", "page"] | None = None
+    face: Literal["GPU", "CPU"] | None = None
+    hair: Literal["GPU", "CPU", "failed"] | None = None
+    waited_ms: int | None = Field(default=None, ge=0, le=600_000)
+
+
+@router.post("/setup-times", status_code=204)
+async def setup_times(request: Request) -> Response:
+    """Log one device's face tracking setup, to find slow starts (CloudWatch: "setup").
+
+    Sent as a beacon in plain text (no CORS preflight), so the body is read as JSON here
+    whatever its type. Only the fixed step names and numbers are logged."""
+    body = await request.body()
+    if len(body) > 4096:
+        raise HTTPException(413, "Too large.")
+    try:
+        times = SetupTimes.model_validate_json(body)
+    except ValueError as error:
+        raise HTTPException(422, "Not setup times.") from error
+    logger.info(
+        "setup tracking=%s face=%s hair=%s waited=%s %s",
+        times.tracking or "?",
+        times.face or "?",
+        times.hair or "?",
+        f"{times.waited_ms}ms" if times.waited_ms is not None else "?",
+        " ".join(f"{step.label.replace(' ', '_')}={step.ms}ms" for step in times.steps),
+    )
+    return Response(status_code=204)
+
+
 @router.get("/gallery")
 def gallery(request: Request, response: Response) -> list[GalleryStyle]:
     """Every style that's on, with the shop's photos and videos of it, for the public

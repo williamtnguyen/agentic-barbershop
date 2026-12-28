@@ -238,3 +238,47 @@ print(any(m == "strands" or m.startswith("strands.") for m in sys.modules))
 """
     out = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "False", out.stderr
+
+
+def _client():
+    from agent_service.square.fake import FakeSquareGateway
+
+    return TestClient(create_app(backend=FakeSquareGateway(LA)))
+
+
+def test_face_tracking_setup_times_are_logged_from_a_plain_text_beacon(caplog):
+    body = {
+        "steps": [{"label": "engine", "ms": 410}, {"label": "face model", "ms": 1180}],
+        "tracking": "worker",
+        "face": "GPU",
+        "hair": "CPU",
+        "waited_ms": 950,
+    }
+    with caplog.at_level("INFO", logger="agent_service.consult_api"):
+        response = _client().post(
+            "/consult/setup-times", content=json.dumps(body), headers={"content-type": "text/plain"}
+        )
+    assert response.status_code == 204
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("setup ")]
+    assert lines == [
+        "setup tracking=worker face=GPU hair=CPU waited=950ms engine=410ms face_model=1180ms"
+    ]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "not json",
+        json.dumps({"steps": [{"label": "anything a client writes", "ms": 1}]}),
+        json.dumps({"steps": [{"label": "engine", "ms": -1}]}),
+        json.dumps({"steps": [{"label": "engine", "ms": 1}] * 13}),
+        "x" * 5000,
+    ],
+)
+def test_setup_times_log_only_known_steps_and_numbers(body, caplog):
+    with caplog.at_level("INFO", logger="agent_service.consult_api"):
+        response = _client().post(
+            "/consult/setup-times", content=body, headers={"content-type": "text/plain"}
+        )
+    assert response.status_code in (413, 422)
+    assert not [r for r in caplog.records if r.getMessage().startswith("setup ")]

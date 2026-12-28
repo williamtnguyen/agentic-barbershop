@@ -14,6 +14,9 @@ interface ImportMetaEnv {
 
 /** The installed @mediapipe/tasks-vision version (vite.config.ts). */
 declare const __MEDIAPIPE_VERSION__: string;
+/** Face tracking's models: on our own site, or Google's storage where the build couldn't fetch them (face-models.ts). */
+declare const __FACE_MODEL_URL__: string;
+declare const __HAIR_MODEL_URL__: string;
 
 // Font packages are CSS-only imports.
 declare module "@fontsource/*";
