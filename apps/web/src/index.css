@@ -282,6 +282,13 @@
 
 /* Skeleton's sheen (components/skeleton.tsx). */
 /* The gallery card's story bar filling while a picture shows (StyleGallery.tsx). */
+@keyframes facts-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
 @keyframes story-fill {
   from {
     transform: scaleX(0);

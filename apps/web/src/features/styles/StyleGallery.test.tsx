@@ -4,28 +4,50 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { GalleryStyle } from "@/lib/api";
 
-import { CARD_MS, ringSpot, StyleGallery } from "./StyleGallery";
+import { CARD_MS, cardSize, ringSpot, StyleGallery } from "./StyleGallery";
 
 const photo = (cut: string, n: number) => ({
   kind: "photo" as const,
   url: `/style-photos/${cut}/${n}.jpg`,
   poster: null,
 });
+const FACTS = {
+  fit: {},
+  textures: ["straight", "wavy", "curly"],
+  min_top_inches: 1,
+  needs_density: false,
+  weeks_between_cuts: [3, 5],
+} satisfies Partial<GalleryStyle>;
+const style = (s: Pick<GalleryStyle, "cut_id" | "cut" | "ask_for" | "media"> & Partial<GalleryStyle>): GalleryStyle =>
+  ({ ...FACTS, ...s }) as GalleryStyle;
 const STYLES: GalleryStyle[] = [
-  {
+  style({
     cut_id: "quiff",
     cut: "Quiff",
     ask_for: "Up and back at the front.",
     media: [photo("quiff", 1), photo("quiff", 2)],
-  },
-  {
+    fit: {
+      oval: "great",
+      round: "great",
+      square: "good",
+      oblong: "avoid",
+      heart: "neutral",
+      diamond: "avoid",
+      triangle: "good",
+    },
+    textures: ["straight", "wavy"],
+    min_top_inches: 3,
+    needs_density: true,
+    weeks_between_cuts: [2, 5],
+  }),
+  style({
     cut_id: "caesar", // no sketch: starts on its video
     cut: "Caesar cut",
     ask_for: "Short, forward, lined up.",
     media: [{ kind: "video", url: "/style-photos/caesar/v.mp4", poster: "/style-photos/caesar/v.jpg" }],
-  },
-  { cut_id: "edgar", cut: "Edgar cut", ask_for: "Blunt fringe.", media: [] }, // a sketch, no photos yet
-  { cut_id: "flat_top", cut: "Flat top", ask_for: "Flat and square.", media: [] }, // nothing to show
+  }),
+  style({ cut_id: "edgar", cut: "Edgar cut", ask_for: "Blunt fringe.", media: [] }), // a sketch, no photos yet
+  style({ cut_id: "flat_top", cut: "Flat top", ask_for: "Flat and square.", media: [] }), // nothing to show
 ];
 
 function mockGallery(styles: GalleryStyle[] | "fail" = STYLES) {
@@ -58,12 +80,11 @@ describe("StyleGallery", () => {
     mockGallery();
     render(<StyleGallery onBook={() => {}} />);
     const all = await cards();
-    expect(all.map((c) => c.querySelector("h3")?.textContent)).toEqual(["Quiff", "Caesar cut", "Edgar cut"]); // no Flat top
+    expect(all.map((c) => c.querySelector("p")?.textContent)).toEqual(["Quiff", "Caesar cut", "Edgar cut"]); // no Flat top
     expect(all[0]).toHaveAttribute("aria-current", "true");
     expect(showing(all[0])).toBe("/style-art/quiff.webp"); // its sketch first
     expect(all[0].querySelector("img")).toHaveClass("sketch-paper");
-    expect(all[2]).toHaveTextContent("Photos soon");
-    expect(screen.getByRole("group", { name: "Go to a style" })).toHaveTextContent("QuiffCaesar cutEdgar cut");
+    expect(screen.getByText("1 of 3")).toBeInTheDocument();
   });
 
   it("plays through the front card's pictures, and leaves the others on their first", async () => {
@@ -106,14 +127,17 @@ describe("StyleGallery", () => {
     expect(showing(quiff)).toBe("/style-art/quiff.webp");
   });
 
-  it("jumps to a style from its name", async () => {
+  it("turns to the next and previous style with the arrows, round and round", async () => {
     mockGallery();
     const user = userEvent.setup();
     render(<StyleGallery onBook={() => {}} />);
     await cards();
-    await user.click(screen.getByRole("button", { name: "Edgar cut" }));
-    expect((await cards())[2]).toHaveAttribute("aria-current", "true");
-    expect(screen.getByRole("button", { name: "Edgar cut" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Next style" }));
+    expect((await cards())[1]).toHaveAttribute("aria-current", "true");
+    expect(screen.getByText("2 of 3")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Previous style" }));
+    await user.click(screen.getByRole("button", { name: "Previous style" }));
+    expect((await cards())[2]).toHaveAttribute("aria-current", "true"); // back round to the last
   });
 
   it("brings a style round when its card on the side is tapped, and opens it from the front", async () => {
@@ -129,41 +153,74 @@ describe("StyleGallery", () => {
   });
 
   it("turns at most two styles for one swipe, however hard", async () => {
-    const many = ["quiff", "curtains", "edgar", "pompadour", "mod_cut", "wolf_cut", "brush_back"].map((id) => ({
-      cut_id: id,
-      cut: id,
-      ask_for: "",
-      media: [],
-    }));
+    const many = ["quiff", "curtains", "edgar", "pompadour", "mod_cut", "wolf_cut", "brush_back"].map((id) =>
+      style({ cut_id: id, cut: id, ask_for: "", media: [] }),
+    );
     mockGallery(many);
     render(<StyleGallery onBook={() => {}} />);
     const ring = await screen.findByRole("list", { name: "Styles" });
     fireEvent.pointerDown(ring, { button: 0, clientX: 300, pointerId: 1 });
     for (let x = 280; x > -3000; x -= 400) fireEvent.pointerMove(ring, { clientX: x, pointerId: 1 });
     fireEvent.pointerUp(ring, { pointerId: 1 });
-    expect(screen.getByRole("button", { name: "edgar", pressed: true })).toBeInTheDocument();
+    expect(screen.getByText("3 of 7")).toBeInTheDocument(); // two on, not six
   });
 
   it("makes the cards pictures to tap, not buttons or links to focus", async () => {
     mockGallery();
     render(<StyleGallery onBook={() => {}} />);
-    const [quiff, crop] = await cards();
-    expect(
-      within(quiff)
-        .getAllByRole("button")
-        .map((b) => b.getAttribute("aria-label")),
-    ).toEqual(["See all cuts of Quiff", "Book Quiff"]);
-    for (const b of within(crop).queryAllByRole("button")) expect(b.closest("[inert]")).not.toBeNull(); // out of reach
-    expect(quiff.querySelector("[tabindex], a")).toBeNull();
+    const [quiff] = await cards();
+    expect(within(quiff).queryAllByRole("button")).toEqual([]);
+    expect(quiff.querySelector("[tabindex], a, button")).toBeNull();
     for (const img of quiff.querySelectorAll("img")) expect(img).toHaveAttribute("draggable", "false");
   });
 
-  it("shows only the front card's buttons", async () => {
+  it("shows the front style's facts under the ring, and follows it round", async () => {
     mockGallery();
+    const user = userEvent.setup();
     render(<StyleGallery onBook={() => {}} />);
-    await cards();
-    expect(screen.getByRole("button", { name: "Book Quiff" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Book Edgar cut" }).parentElement).toHaveClass("invisible");
+    const facts = await screen.findByRole("region", { name: "Quiff" });
+    expect(within(facts).getByText("Up and back at the front.")).toBeInTheDocument();
+    const shapes = within(facts)
+      .getAllByRole("listitem", { name: /: / })
+      .map((li) => li.getAttribute("aria-label"));
+    expect(shapes).toEqual(
+      expect.arrayContaining([
+        "Oval: great",
+        "Round: great",
+        "Long: not ideal",
+        "Heart: okay",
+        "Straight: works",
+        "Curly: doesn't hold",
+      ]),
+    );
+    expect(within(facts).getByText("3 in or more")).toBeInTheDocument();
+    expect(within(facts).getByText("Thick is best")).toBeInTheDocument();
+    expect(within(facts).getByText("2–5 weeks")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Next style" }));
+    const next = await screen.findByRole("region", { name: "Caesar cut" });
+    expect(within(next).queryByText("Face shapes it suits")).toBeNull(); // no ratings sent: none shown
+    expect(within(next).getByText("3–5 weeks")).toBeInTheDocument();
+  });
+
+  it("offers a scan to make the ratings personal", async () => {
+    mockGallery();
+    const onScan = vi.fn();
+    const user = userEvent.setup();
+    const { unmount } = render(<StyleGallery onBook={() => {}} onScan={onScan} />);
+    await user.click(await screen.findByRole("button", { name: /Scan your face to personalise these ratings/ }));
+    expect(onScan).toHaveBeenCalled();
+    unmount();
+    render(<StyleGallery onBook={() => {}} />);
+    await screen.findByRole("region", { name: "Quiff" });
+    expect(screen.queryByRole("button", { name: /Scan your face/ })).toBeNull();
+  });
+
+  it("sizes the cards to the ring's share of the space", () => {
+    const tall = cardSize(380, 390);
+    expect(tall.h).toBeGreaterThan(cardSize(320, 390).h); // less room, smaller cards
+    expect(cardSize(200, 375).h).toBe(170); // never smaller than this
+    expect(cardSize(900, 320).w).toBeLessThanOrEqual(320 * 0.62 + 1); // never wider than most of the screen
+    expect(tall.w / tall.h).toBeCloseTo(0.75, 1);
   });
 
   it("lays the cards round a roundabout: smaller, higher and turned away going round the back", () => {
@@ -180,13 +237,13 @@ describe("StyleGallery", () => {
     expect(ringSpot(4, 12).shown).toBe(false); // past the back: out of sight
   });
 
-  it("opens a style's page with all its cuts, up close on a tap, and goes back", async () => {
+  it("opens a style's photos, up close on a tap, and goes back to the same style", async () => {
     mockGallery();
     const user = userEvent.setup();
     render(<StyleGallery onBook={() => {}} />);
-    await user.click(await screen.findByRole("button", { name: "See all cuts of Quiff" }));
+    await screen.findByRole("region", { name: "Quiff" });
+    await user.click(screen.getByRole("button", { name: "Photos (2)" }));
     expect(screen.getByRole("heading", { name: "Quiff" })).toBeInTheDocument();
-    expect(screen.getByText("Up and back at the front.")).toBeInTheDocument();
     const grid = screen.getByRole("list", { name: "Cuts of Quiff" });
     expect(Array.from(grid.querySelectorAll("img")).map((i) => i.getAttribute("src"))).toEqual([
       "/style-photos/quiff/1.jpg",
@@ -195,16 +252,40 @@ describe("StyleGallery", () => {
     await user.click(within(grid).getByRole("button", { name: "See photo 2 of 2 up close" }));
     expect(within(screen.getByRole("dialog")).getByText("2 of 2")).toBeInTheDocument();
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
-    await user.click(screen.getByRole("button", { name: "Styles" }));
-    expect(await screen.findByRole("list", { name: "Styles" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Book this style" })).toBeInTheDocument(); // pinned here too
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByRole("region", { name: "Quiff" })).toBeInTheDocument();
   });
 
-  it("books a style from its card, with what to ask for as the note", async () => {
+  it("comes back from a style's photos with that style still in front", async () => {
+    mockGallery();
+    const user = userEvent.setup();
+    render(<StyleGallery onBook={() => {}} />);
+    await screen.findByRole("region", { name: "Quiff" });
+    await user.click(screen.getByRole("button", { name: "Next style" }));
+    await user.click(await screen.findByRole("button", { name: "Photos (1)" }));
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect((await cards())[1]).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("region", { name: "Caesar cut" })).toBeInTheDocument();
+  });
+
+  it("offers photos only for a style that has some", async () => {
+    mockGallery();
+    const user = userEvent.setup();
+    render(<StyleGallery onBook={() => {}} />);
+    await screen.findByRole("region", { name: "Quiff" });
+    await user.click(screen.getByRole("button", { name: "Previous style" })); // round to Edgar cut
+    await screen.findByRole("region", { name: "Edgar cut" });
+    expect(screen.queryByRole("button", { name: /^Photos/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Book this style" })).toBeInTheDocument();
+  });
+
+  it("books the front style, with what to ask for as the note", async () => {
     mockGallery();
     const onBook = vi.fn();
     const user = userEvent.setup();
     render(<StyleGallery onBook={onBook} />);
-    await user.click(await screen.findByRole("button", { name: "Book Quiff" }));
+    await user.click(await screen.findByRole("button", { name: "Book this style" }));
     expect(onBook).toHaveBeenCalledWith({ style: "Quiff", note: "Style: Quiff\nAsk for: Up and back at the front." });
   });
 

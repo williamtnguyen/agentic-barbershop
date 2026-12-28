@@ -12,18 +12,22 @@ gallery lists every style that's on with its photos, for anyone to browse.
 import base64
 import binascii
 import logging
-from typing import Literal
+from typing import Literal, get_args
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from agent_service.booking_api import Human
+from agent_service.consult.catalog import SIDES_BY_ID, Texture
 from agent_service.consult.face_profile import FaceMeasurements, FaceProfile, profile
 from agent_service.consult.hair_read import HairRead, read_hair
+from agent_service.consult.style_fit import Fit, Shape, fit_by_shape
 from agent_service.consult.style_match import Hair, Preferences, Recommendation, recommend
 from agent_service.style_catalog import active_cuts
 from agent_service.style_photos import PREFIX, MemoryPhotoStore, photos_by_cut
 from agent_service.usage import READ_PAUSED, record_model_call
+
+TEXTURES: tuple[Texture, ...] = get_args(Texture)  # straight to coily
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +94,13 @@ class GalleryStyle(BaseModel):
     cut: str
     # What to ask for, in the client's words: the style page's description.
     ask_for: str
+    # Which face shapes it suits, from the consult's own rules (consult/style_fit.py).
+    fit: dict[Shape, Fit] = Field(default_factory=dict)
+    # The hair it holds in, what it needs, and how often it's cut, whichever sides.
+    textures: list[Texture] = Field(default_factory=list)
+    min_top_inches: float = 0
+    needs_density: bool = False
+    weeks_between_cuts: tuple[int, int] = (4, 4)
     # The shop's photos and videos of it, in the owner's order (each added with the
     # client's OK to show it).
     media: list[Media] = Field(default_factory=list)
@@ -111,6 +122,14 @@ def gallery(request: Request, response: Response) -> list[GalleryStyle]:
             cut=cut.name,
             ask_for=cut.ask_for,
             media=[Media(kind=p.kind, url=p.url, poster=p.poster) for p in photos.get(cut.id, [])],
+            fit=fit_by_shape(cut),
+            textures=[t for t in TEXTURES if t in cut.textures],
+            min_top_inches=cut.min_top_inches,
+            needs_density=cut.needs_density,
+            weeks_between_cuts=(
+                min(SIDES_BY_ID[s].weeks_between_cuts for s in cut.sides),
+                max(SIDES_BY_ID[s].weeks_between_cuts for s in cut.sides),
+            ),
         )
         for cut in active_cuts(store)
     ]
