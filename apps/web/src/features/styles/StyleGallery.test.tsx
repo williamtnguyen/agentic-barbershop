@@ -355,6 +355,20 @@ describe("StyleGallery", () => {
     expect(within(facts).getByText("Heads up: Needs thicker hair to hold its shape.")).toBeInTheDocument();
   });
 
+  it("starts on the focused style, reports the one in front, and scans from it", async () => {
+    mockGallery();
+    const onFocus = vi.fn();
+    const onScan = vi.fn();
+    const user = userEvent.setup();
+    render(<StyleGallery onBook={() => {}} focus="edgar" onFocus={onFocus} onScan={onScan} />);
+    expect(await screen.findByRole("region", { name: "Edgar cut" })).toBeInTheDocument();
+    expect((await cards())[2]).toHaveAttribute("aria-current", "true");
+    await user.click(screen.getByRole("button", { name: "Next style" }));
+    expect(onFocus).toHaveBeenLastCalledWith("quiff");
+    await user.click(await screen.findByRole("button", { name: /Scan your face/ }));
+    expect(onScan).toHaveBeenCalledWith(expect.objectContaining({ cut_id: "quiff" }));
+  });
+
   it("says when the styles can't be loaded, and tries again", async () => {
     const fetchMock = mockGallery("fail");
     const user = userEvent.setup();

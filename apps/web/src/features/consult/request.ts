@@ -35,12 +35,24 @@ export interface Scan {
 
 const SHAPES = new Set(["oval", "round", "square", "oblong", "heart", "diamond", "triangle"]);
 
-export function scanOf(capture: Capture, shapes: { shape: string }[], hairRead: HairRead | null): Scan {
+export function scanOf(
+  capture: Capture,
+  shapes: { shape: string }[],
+  hairRead: HairRead | null,
+  answers: Hair | null = null,
+): Scan {
   const hair: Hair = {};
   if (hairRead?.texture) hair.texture = hairRead.texture;
   if (hairRead?.density) hair.density = hairRead.density;
   if (hairRead?.thinning) hair.thinning = true;
   if (hairRead?.top_length_inches != null) hair.current_top_inches = hairRead.top_length_inches;
+  // What the client said on the styles step wins: they know their hair better than a photo.
+  if (answers) {
+    delete hair.texture;
+    delete hair.density;
+    delete hair.thinning;
+    Object.assign(hair, answers);
+  }
   const closest = shapes[0]?.shape;
   return {
     face: toRequest(capture),

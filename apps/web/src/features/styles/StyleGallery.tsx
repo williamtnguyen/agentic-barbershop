@@ -61,11 +61,18 @@ export function StyleGallery({
   onBook,
   onScan,
   scan = null,
+  focus = null,
+  onFocus,
 }: {
   onBook: (pick: StylePick) => void;
-  onScan?: () => void;
+  /** Opens the consult to scan, from the style in front. */
+  onScan?: (style: GalleryStyle) => void;
   /** The client's scan, once they've done one: the styles are rated for them. */
   scan?: Scan | null;
+  /** The style to show in front: the last one seen, or one opened from the consult. */
+  focus?: string | null;
+  /** Called with the style in front whenever it changes. */
+  onFocus?: (cutId: string) => void;
 }) {
   const [styles, setStyles] = useState<GalleryStyle[] | null>(null);
   // How well each style suits this client, once they've scanned: by style id.
@@ -83,8 +90,9 @@ export function StyleGallery({
   }, [scan]);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  // The style in front, kept while its photos are open so going back finds it again.
-  const [front, setFront] = useState(0);
+  // The style in front once the client turns the ring (kept while its photos are open, so
+  // going back finds it again); until then, the focused one.
+  const [front, setFront] = useState<number | null>(null);
   // How tall the gallery's space is: the ring takes about half, the facts the rest.
   const [room, setRoom] = useState(0);
   const watch = useRef<ResizeObserver | null>(null);
@@ -105,6 +113,8 @@ export function StyleGallery({
 
   // A style with nothing to show (no sketch, no photos) isn't listed.
   const shown = useMemo(() => (styles ?? []).filter((s) => framesOf(s).length > 0), [styles]);
+  const reportFocus = useRef(onFocus);
+  reportFocus.current = onFocus;
   const book = (s: GalleryStyle) =>
     onBook({ style: s.cut, note: `Style: ${s.cut}\nAsk for: ${s.ask_for}`.slice(0, 500) });
 
@@ -130,7 +140,14 @@ export function StyleGallery({
       </p>
     );
   } else {
-    const at = Math.min(front, shown.length - 1);
+    const at = Math.min(
+      front ??
+        Math.max(
+          0,
+          shown.findIndex((s) => s.cut_id === focus),
+        ),
+      shown.length - 1,
+    );
     const style = shown[at];
     const opened = shown.find((s) => s.cut_id === open);
     body = opened ? (
@@ -143,14 +160,17 @@ export function StyleGallery({
           start={at}
           budget={room ? Math.round(room * 0.5) : 380}
           onOpen={(s) => setOpen(s.cut_id)}
-          onFront={setFront}
+          onFront={(i) => {
+            setFront(i);
+            reportFocus.current?.(shown[i].cut_id);
+          }}
         />
         {/* The facts scroll under the ring, which stays put; the buttons stay at the bottom. */}
         <div className="-mx-4 min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-2 pb-4 [mask-image:linear-gradient(to_bottom,transparent,black_14px)]">
           <StyleFacts
             key={style.cut_id}
             style={style}
-            onScan={onScan}
+            onScan={onScan ? () => onScan(style) : undefined}
             mine={scan ? { fit: mine?.get(style.cut_id) ?? null, scan } : null}
           />
         </div>

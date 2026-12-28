@@ -219,6 +219,7 @@ describe("ConsultPanel", () => {
       photoUrl: null,
       view: "styles",
       reached: "styles",
+      hair: {}, // the answers so far: none
     });
 
     unmount();
@@ -264,6 +265,7 @@ describe("ConsultPanel", () => {
       photoUrl: expect.toSatisfy((url: unknown) => url === null || typeof url === "string"),
       view: "styles",
       reached: "styles",
+      hair: expect.objectContaining({ texture: "wavy" }), // the answers, from the photo until changed
     });
   });
 

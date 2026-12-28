@@ -59,9 +59,17 @@ export function App() {
   const [consult, setConsult] = useState<ConsultResult | null>(null);
   // The gallery rates styles for this scan once there is one (in memory, never stored).
   const scan = useMemo(
-    () => (consult ? scanOf(consult.capture, consult.profile.shapes, consult.hairRead) : null),
+    () => (consult ? scanOf(consult.capture, consult.profile.shapes, consult.hairRead, consult.hair) : null),
     [consult],
   );
+  // The style in front in the gallery, kept across tabs; and the one a scan was started from.
+  const [galleryStyle, setGalleryStyle] = useState<string | null>(null);
+  const [scanFrom, setScanFrom] = useState<{ cutId: string; name: string } | null>(null);
+  function openInGallery(cutId: string) {
+    setGalleryStyle(cutId);
+    setScanFrom(null);
+    changeTab("gallery");
+  }
   const [shopOpen, setShopOpen] = useState(false);
   const [chosen, setChosen] = useState<ChosenStyle | null>(null);
 
@@ -167,14 +175,36 @@ export function App() {
             {/* Not kept mounted: leaving the tab unmounts it, which turns the camera off. */}
             <TabsContent value="consult" className="min-h-0 overflow-y-auto overscroll-contain">
               <Suspense fallback={<Loading />}>
-                <ConsultPanel remembered={consult} onResult={setConsult} onBook={bookStyle} />
+                <ConsultPanel
+                  remembered={consult}
+                  onResult={setConsult}
+                  onBook={bookStyle}
+                  onGallery={openInGallery}
+                  back={
+                    scanFrom
+                      ? {
+                          label: `Back to ${scanFrom.name} in the Gallery`,
+                          onBack: () => openInGallery(scanFrom.cutId),
+                        }
+                      : null
+                  }
+                />
               </Suspense>
             </TabsContent>
             {/* The gallery scrolls inside: its ring stays put while the facts under it scroll. */}
             <TabsContent value="gallery" className="flex min-h-0 flex-col">
               <Suspense fallback={<Loading />}>
                 <div className="flex min-h-0 flex-1 flex-col px-4 pt-3">
-                  <StyleGallery onBook={bookStyle} onScan={() => changeTab("consult")} scan={scan} />
+                  <StyleGallery
+                    onBook={bookStyle}
+                    onScan={(style) => {
+                      setScanFrom({ cutId: style.cut_id, name: style.cut });
+                      changeTab("consult");
+                    }}
+                    scan={scan}
+                    focus={galleryStyle}
+                    onFocus={setGalleryStyle}
+                  />
                 </div>
               </Suspense>
             </TabsContent>
