@@ -67,6 +67,10 @@ shows a 200 response. A 403 means the URL in Square doesn't exactly match `SITE_
 `/api/square/webhook` (the signature covers it) or the key is wrong. From then on every
 cancellation, on the site, in chat or in Square, is announced from the webhook, once.
 
+Optionally add the events `booking.created` and `catalog.version.updated` to the same
+subscription: they clear what the API remembers of availability and the service list
+sooner (see **Speed** below). Without them it refreshes within a minute and five minutes.
+
 In a codespace that already has the sandbox token as a Codespaces secret, nothing needs
 pasting:
 
@@ -86,6 +90,21 @@ fn=$(aws lambda list-functions --profile beta \
 aws lambda update-function-configuration --profile beta --function-name "$fn" \
   --description "settings reloaded $(date -u +%FT%TZ)" >/dev/null
 ```
+
+## Speed
+
+- **Warm ping.** A `KeepWarm` schedule pings the API function every five minutes, so most
+  visitors find a server already loaded rather than waiting a few seconds for a cold
+  start. Because the server stays loaded, a changed parameter still needs the forced
+  restart above.
+- **Remembered from Square.** Each server keeps the service list for five minutes and
+  availability for a minute (`square/cache.py`); a booking made, moved or cancelled
+  through the site clears it at once. Square still refuses a slot that's taken, so a
+  stale minute can't double-book.
+- **Where the time goes.** Every API response has a `Server-Timing` header, shown in the
+  browser's developer tools (Network → a request → Timing): `square` is time waiting on
+  Square (and how many calls), `app` is ours, and `cold` appears on the first request
+  after a start. CloudWatch has the same per request: search the API's logs for `timing`.
 
 ## First deploy to beta (from a codespace)
 

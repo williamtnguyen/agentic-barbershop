@@ -178,6 +178,18 @@ export class ShopStack extends Stack {
       targets: [new targets.LambdaFunction(remindersFn, { retryAttempts: 2 })],
     });
 
+    // Every five minutes, a ping that keeps one API server loaded, so most visitors don't
+    // wait for a cold start (loading the app and its settings takes a few seconds). The
+    // handler answers it at once (aws_lambda.is_warm_ping): about 9,000 tiny calls a
+    // month, inside Lambda's free tier. Unlike provisioned concurrency it keeps one server
+    // warm, not a promise of one, which is plenty for a solo shop.
+    new events.Rule(this, "KeepWarm", {
+      schedule: events.Schedule.rate(Duration.minutes(5)),
+      targets: [
+        new targets.LambdaFunction(fn, { event: events.RuleTargetInput.fromObject({ warm: true }), retryAttempts: 0 }),
+      ],
+    });
+
     // --- Saved data ---------------------------------------------------------------------
     // Small files the app keeps for itself, such as the leaderboard's counts for months
     // that have settled (leaderboard.py). Private; Square stays the record, so any file

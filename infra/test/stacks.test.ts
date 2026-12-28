@@ -189,6 +189,17 @@ describe("ShopStack", () => {
     template.hasResourceProperties("AWS::Events::Rule", { ScheduleExpression: "cron(0 * * * ? *)" });
   });
 
+  it("pings the API every five minutes to keep a server warm", () => {
+    const template = shop("beta");
+    const rules = template.findResources("AWS::Events::Rule", {
+      Properties: { ScheduleExpression: "rate(5 minutes)" },
+    });
+    const targets = Object.values(rules).flatMap((r) => r.Properties.Targets);
+    expect(targets).toHaveLength(1);
+    expect(JSON.parse(targets[0].Input)).toEqual({ warm: true });
+    expect(JSON.stringify(targets[0].Arn)).toContain("Api");
+  });
+
   it("saves the leaderboard's counts daily in a private bucket the API can only read", () => {
     // (The API writes style photos to the same bucket, only under their own prefixes.)
     const template = shop("beta");

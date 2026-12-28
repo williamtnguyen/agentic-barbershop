@@ -36,6 +36,7 @@ from agent_service.square.backend import BookingBackend
 from agent_service.square.client import SquareError, normalize_phone
 from agent_service.square.models import Booking, Service
 from agent_service.texting import TextingError, textable
+from agent_service.timing import in_context
 from agent_service.waitlist import day_label, full_days
 
 logger = logging.getLogger(__name__)
@@ -295,7 +296,9 @@ def next_openings(backend: Backend, now: Now) -> list[NextOpening]:
     try:
         services = backend.list_services()
         with ThreadPoolExecutor(max_workers=4) as pool:
-            found = list(pool.map(lambda s: next_opening(backend, s, now), services))
+            # Each in the request's context, so its Square time counts (timing.py).
+            look = in_context(lambda s: next_opening(backend, s, now))
+            found = list(pool.map(look, services))
     except SquareError as error:
         logger.exception("availability overview failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, SQUARE_DOWN) from error

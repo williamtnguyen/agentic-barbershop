@@ -6,14 +6,15 @@ pre-fill the consult's hair questions (the client can change them) and feed the 
 scoring as typed answers. The photo is used for this one request and never stored.
 """
 
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
-from strands import Agent
-from strands.models import Model
 
 from agent_service.consult.catalog import Texture
 from agent_service.consult.style_match import Density
+
+if TYPE_CHECKING:
+    from strands.models import Model
 
 SYSTEM_PROMPT = """\
 You help a barber prepare for a consultation. You get one photo of a client taken by \
@@ -51,8 +52,10 @@ class HairRead(BaseModel):
     note: str = Field(default="", max_length=400, description="One or two sentences to the client.")
 
 
-def read_hair(model: Model, photo: bytes) -> HairRead:
+def read_hair(model: "Model", photo: bytes) -> HairRead:
     """Ask the model what the photo shows. `photo` is a JPEG."""
+    from strands import Agent  # loaded on first use (see app.py)
+
     agent = Agent(model=model, system_prompt=SYSTEM_PROMPT, tools=[], callback_handler=None)
     result = agent(
         [

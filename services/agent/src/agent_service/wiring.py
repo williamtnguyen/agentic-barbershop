@@ -1,11 +1,15 @@
 """Build the model and Square backend from settings."""
 
-from strands.models import Model
+from typing import TYPE_CHECKING
 
 from agent_service.settings import Settings
 from agent_service.square.backend import BookingBackend
+from agent_service.square.cache import CachedBackend
 from agent_service.square.client import SquareGateway
 from agent_service.square.fake import FakeSquareGateway
+
+if TYPE_CHECKING:
+    from strands.models import Model
 
 
 def build_backend(settings: Settings) -> BookingBackend:
@@ -14,10 +18,11 @@ def build_backend(settings: Settings) -> BookingBackend:
     from agent_service.appointment_texts import TextingBackend
     from agent_service.texting import build_texter
 
+    # The live shop remembers its service list and availability briefly (square/cache.py).
     square: BookingBackend = (
         FakeSquareGateway(settings.tz)
         if settings.square_mode == "fake"
-        else SquareGateway.from_settings(settings)
+        else CachedBackend(SquareGateway.from_settings(settings))  # type: ignore[assignment]
     )
     texter = build_texter(settings)
     if texter is None:
@@ -32,7 +37,7 @@ def build_backend(settings: Settings) -> BookingBackend:
     )  # type: ignore[return-value]
 
 
-def build_model(settings: Settings, model_id: str = "") -> Model:
+def build_model(settings: Settings, model_id: str = "") -> "Model":
     """The configured model; `model_id` swaps in another model from the same provider."""
     if settings.model_provider == "anthropic":
         from strands.models.anthropic import AnthropicModel
