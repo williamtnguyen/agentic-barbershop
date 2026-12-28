@@ -32,6 +32,7 @@ export const SKETCHED = new Set([
   "mullet",
   "two_block",
   "textured_crop",
+  "split_70_30",
 ]);
 
 /** Built-in styles sketched under another name: the same cut. */
@@ -45,7 +46,7 @@ const SAME_AS: Record<string, string> = {
 /** Words in a style's id or name that say which sketch it is, most specific first. */
 const BY_WORDS: [RegExp, string][] = [
   [/\b(70\W*30|7\W*3)\b/, "split_70_30"],
-  [/\b(60\W*40|6\W*4)\b/, "split_60_40"],
+  [/\b(60\W*40|6\W*4)\b/, "split_70_30"], // close enough to share a sketch
   [/curtain|middle\W*part|center\W*part/, "curtains"],
   [/comb\W*over|side\W*part/, "side_part"],
   [/faux\W*hawk|fo\W*hawk|mohawk/, "faux_hawk"],

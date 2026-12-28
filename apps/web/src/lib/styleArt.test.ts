@@ -30,11 +30,19 @@ describe("sketchFor", () => {
 
   it("matches the owner's own styles by the words they were added with, or their name", () => {
     expect(sketchFor("custom_70_30_split", "70/30 split", ALL)?.key).toBe("split_70_30");
-    expect(sketchFor("custom_60_40_split", "Soft part", ALL)?.key).toBe("split_60_40"); // renamed
-    expect(sketchFor("custom_soft_part", "6:4 split", ALL)?.key).toBe("split_60_40");
+    expect(sketchFor("custom_60_40_split", "Soft part", ALL)?.key).toBe("split_70_30"); // renamed; shares the 70/30's
+    expect(sketchFor("custom_soft_part", "6:4 split", ALL)?.key).toBe("split_70_30");
     expect(sketchFor("custom_korean_7_3", "Korean 7:3", ALL)?.key).toBe("split_70_30");
     expect(sketchFor("custom_curtain_bangs", "Curtain bangs", ALL)?.key).toBe("curtains");
     expect(sketchFor("custom_low_crop", "Low crop", ALL)).toBeNull();
+  });
+
+  it("has the 70/30 split, which the 60/40 shares", () => {
+    expect(sketchFor("custom_70_30", "70/30 split")).toEqual({
+      key: "split_70_30",
+      url: "/style-art/split_70_30.webp",
+    });
+    expect(sketchFor("custom_60_40", "60/40 split")?.key).toBe("split_70_30");
   });
 
   it("has the mullet and two-block, by id or by the owner's own name for them", () => {
