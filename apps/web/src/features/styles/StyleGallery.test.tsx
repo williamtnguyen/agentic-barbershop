@@ -277,6 +277,7 @@ describe("StyleGallery", () => {
     const facts = await screen.findByRole("region", { name: "Quiff" });
     const book = within(facts).getByRole("button", { name: "Book this style" });
     expect(within(facts).getByRole("button", { name: "Photos (2)" })).toBeInTheDocument();
+    expect(book).toHaveClass("h-9", "tap"); // slim to look at, 44px to tap on a phone
     // Before the face shapes, so it's in view without scrolling.
     const shapes = within(facts).getByText("Face shapes it suits");
     expect(book.compareDocumentPosition(shapes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

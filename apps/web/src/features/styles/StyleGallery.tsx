@@ -175,12 +175,16 @@ export function StyleGallery({
             actions={
               <Actions>
                 {style.media.length > 0 && (
-                  <Button variant="outline" onClick={() => setOpen(style.cut_id)} className="h-11 flex-1 rounded-full">
+                  <Button
+                    variant="outline"
+                    onClick={() => setOpen(style.cut_id)}
+                    className="tap h-9 flex-1 rounded-full"
+                  >
                     <Images aria-hidden />
                     Photos ({style.media.length})
                   </Button>
                 )}
-                <Button onClick={() => book(style)} className="h-11 flex-[1.3] rounded-full">
+                <Button onClick={() => book(style)} className="tap h-9 flex-[1.3] rounded-full">
                   Book this style
                 </Button>
               </Actions>
@@ -197,7 +201,8 @@ export function StyleGallery({
   );
 }
 
-/** A style's buttons, near the top of what scrolls so they're in view without scrolling. */
+/** A style's buttons, near the top of what scrolls so they're in view without scrolling:
+ * slim to look at, with the full 44px to tap on a phone (`tap`). */
 function Actions({ children }: { children: React.ReactNode }) {
   return <div className="flex gap-2">{children}</div>;
 }
@@ -633,7 +638,7 @@ function StylePage({ style, onBack, onBook }: { style: GalleryStyle; onBack: () 
       </div>
       <div className="-mx-4 min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 pb-4">
         <Actions>
-          <Button onClick={onBook} className="h-11 flex-1 rounded-full">
+          <Button onClick={onBook} className="tap h-9 flex-1 rounded-full">
             Book this style
           </Button>
         </Actions>
