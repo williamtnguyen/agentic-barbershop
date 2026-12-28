@@ -165,26 +165,28 @@ export function StyleGallery({
             reportFocus.current?.(shown[i].cut_id);
           }}
         />
-        {/* The facts scroll under the ring, which stays put; the buttons stay at the bottom. */}
+        {/* The facts scroll under the ring, which stays put; the buttons come first, in view. */}
         <div className="-mx-4 min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-2 pb-4 [mask-image:linear-gradient(to_bottom,transparent,black_14px)]">
           <StyleFacts
             key={style.cut_id}
             style={style}
             onScan={onScan ? () => onScan(style) : undefined}
             mine={scan ? { fit: mine?.get(style.cut_id) ?? null, scan } : null}
+            actions={
+              <Actions>
+                {style.media.length > 0 && (
+                  <Button variant="outline" onClick={() => setOpen(style.cut_id)} className="h-11 flex-1 rounded-full">
+                    <Images aria-hidden />
+                    Photos ({style.media.length})
+                  </Button>
+                )}
+                <Button onClick={() => book(style)} className="h-11 flex-[1.3] rounded-full">
+                  Book this style
+                </Button>
+              </Actions>
+            }
           />
         </div>
-        <Actions>
-          {style.media.length > 0 && (
-            <Button variant="outline" onClick={() => setOpen(style.cut_id)} className="h-11 flex-1 rounded-full">
-              <Images aria-hidden />
-              Photos ({style.media.length})
-            </Button>
-          )}
-          <Button onClick={() => book(style)} className="h-11 flex-[1.3] rounded-full">
-            Book this style
-          </Button>
-        </Actions>
       </>
     );
   }
@@ -195,9 +197,9 @@ export function StyleGallery({
   );
 }
 
-/** The buttons pinned under the gallery's scrolling part. */
+/** A style's buttons, near the top of what scrolls so they're in view without scrolling. */
 function Actions({ children }: { children: React.ReactNode }) {
-  return <div className="-mx-4 flex shrink-0 gap-2 border-t bg-background px-4 py-3">{children}</div>;
+  return <div className="flex gap-2">{children}</div>;
 }
 
 /** Whether to keep things still: the person asked for less motion, or to save data. */
@@ -629,7 +631,12 @@ function StylePage({ style, onBack, onBook }: { style: GalleryStyle; onBack: () 
           <p className="text-xs text-muted-foreground">{media.length ? cuts(media.length) : "No photos yet"}</p>
         </div>
       </div>
-      <div className="-mx-4 min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
+      <div className="-mx-4 min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 pb-4">
+        <Actions>
+          <Button onClick={onBook} className="h-11 flex-1 rounded-full">
+            Book this style
+          </Button>
+        </Actions>
         {media.length === 0 ? (
           <div className="space-y-3">
             <Cover style={style} className="mx-auto aspect-[3/4] w-3/5 rounded-3xl" />
@@ -671,11 +678,6 @@ function StylePage({ style, onBack, onBook }: { style: GalleryStyle; onBack: () 
           </ul>
         )}
       </div>
-      <Actions>
-        <Button onClick={onBook} className="h-11 flex-1 rounded-full">
-          Book this style
-        </Button>
-      </Actions>
       {viewing !== null && (
         <MediaViewer cut={style.cut} media={media} start={viewing} onClose={() => setViewing(null)} />
       )}
