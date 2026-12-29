@@ -8,6 +8,7 @@ import { type Media, MediaViewer } from "@/features/consult/MediaViewer";
 import type { Scan } from "@/features/consult/request";
 import type { StylePick } from "@/features/consult/StylePicks";
 import { type GalleryStyle, getFit, getGallery, type PersonalFit } from "@/lib/api";
+import { hapticTick } from "@/lib/haptics";
 import { sketchFor } from "@/lib/styleArt";
 import { cn } from "@/lib/utils";
 
@@ -233,38 +234,69 @@ function around(x: number, n: number) {
 export const RING_PLACES = 12;
 
 /**
- * Where a card sits on the roundabout, `d` styles round from the front (fractional while it
- * turns): along an oval seen from a little above, so cards going round the back get smaller,
- * rise and fall into shade, and each turns a little with the curve. Sizes are in card widths
- * and heights, so it fits any screen.
+ * Where a card sits on the loop, `d` styles round from the front (fractional while it
+ * turns): a wide, flat ring, wider than the screen, so the styles slide in from one side
+ * and off the other. The one in front stands out: the next ones out are at once smaller,
+ * in shade and turned away, more so further round; the far side is out of sight. Sizes are
+ * in card widths and heights, so it fits any screen.
  */
 export function ringSpot(d: number, n: number) {
-  const places = Math.min(Math.max(n, 2), RING_PLACES);
+  // Places round the loop: one per style up to a dozen, and never fewer than ten, so a
+  // few styles still stand close, side by side.
+  const places = Math.min(Math.max(n, 10), RING_PLACES);
   const step = 360 / places;
-  // A bigger ring for more styles, so neighbours keep their room; and flatter, so the ones
-  // round the back don't stack too high over the front card.
-  const more = Math.max(places - 6, 0);
   const angle = (d * step * Math.PI) / 180;
   const back = (1 - Math.cos(angle)) / 2; // 0 in front, 1 right at the back
+  const near = Math.min(1, Math.abs(d)); // 0 in front, 1 from the next one out
   return {
-    x: Math.sin(angle) * (74 + 4 * more), // % of a card's width
-    y: -back * (74 - 2 * more), // % of a card's height: the ones behind rise, so they show over the ones in front
-    scale: 1 - 0.6 * Math.sqrt(back),
-    turn: Math.sin(angle) * 28, // degrees
+    x: Math.sin(angle) * 150, // % of a card's width: past the screen's edges by the third one out
+    y: back * 8, // % of a card's height: settling a little lower going round
+    scale: 1 - 0.3 * near - 0.2 * back,
+    turn: Math.sin(angle) * 35, // degrees
     back,
-    shown: Math.abs(d * step) <= 180,
+    shade: near * (0.35 + 0.35 * back),
+    shown: Math.abs(d * step) <= 110, // three each side; the far side stays out of sight
   };
 }
 
 /** A card's shape: a little taller than a photo. */
 const CARD_ASPECT = 3 / 4;
-/** Room over the front card for the ones behind it, in card heights; under it, for the arrows, in px. */
-const ROOM_ABOVE = 0.16;
+/** Room over the front card, in card heights; under it, for the arrows, in px. */
+const ROOM_ABOVE = 0.04;
 const ROOM_BELOW = 46; // px: the arrows, over the reflection
-/** The spring the ring turns on: low and well damped, so it moves with weight and settles without a wobble. */
-const SPRING = { stiffness: 60, damping: 14.5 };
-/** The most styles one swipe turns the ring, however hard the flick. */
-const MOST_PER_SWIPE = 2;
+/** The spring the ring turns on: quick, and damped just enough to land without a wobble. */
+const SPRING = { stiffness: 120, damping: 20 };
+/** The most styles one swipe turns the ring: a hard flick runs through a few, not all of them. */
+const MOST_PER_SWIPE = 4;
+/**
+ * How strongly each style holds the front while dragging (0 none, under 1): the ring moves
+ * slower than the finger near a style and faster between two, so leaving one feels like
+ * slipping out of a notch.
+ */
+const NOTCH = 0.45;
+/** Styles a second: a flick at least this fast moves on even from a short drag. */
+const FLICK = 1.8;
+/** A finger still this long (ms) before letting go isn't flicking. */
+const STILL_MS = 90;
+
+/** Where a drag to `raw` (in styles) turns the ring: each style holds it a little (NOTCH). */
+export function notched(raw: number) {
+  return raw - (NOTCH * Math.sin(2 * Math.PI * raw)) / (2 * Math.PI);
+}
+
+/**
+ * How many styles a swipe moves the ring, from how far it was dragged (`off`, in styles
+ * from the one in front) and how fast it was going when let go (`v`, styles a second).
+ * Moving on takes a drag past halfway or a real flick; anything less springs back. A hard
+ * flick carries on through a few, up to MOST_PER_SWIPE.
+ */
+export function swipeBy(off: number, v: number) {
+  const flick = Math.abs(v) >= FLICK && Math.sign(v) !== -Math.sign(off);
+  if (Math.abs(off) < 0.5 && !flick) return 0;
+  let by = Math.round(off + v * 0.22);
+  if (by === 0) by = Math.sign(flick ? v : off);
+  return Math.max(-MOST_PER_SWIPE, Math.min(MOST_PER_SWIPE, by));
+}
 
 const lessMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
@@ -279,10 +311,11 @@ export function cardSize(budget: number, screenW: number) {
 }
 
 /**
- * The carousel: the styles stand round a roundabout, the one in front facing you and playing,
- * the others going round the back, smaller, higher and in shade. Drag or flick to turn it: a
- * swipe moves it one style, a hard flick two at most, and it settles on a spring. Tap a style
- * on the side to bring it round, or the arrows below. The cards are pictures to tap, not things
+ * The carousel: the styles stand round a wide loop, the one in front facing you and playing,
+ * the others smaller and in shade, sliding off the screen's sides. Drag or flick to turn it:
+ * each style holds the front like a notch, with a tick where the phone can, so it takes a
+ * drag past halfway or a real flick to move on, and a hard flick runs through a few. It
+ * settles on a spring. Tap a style on the side to bring it round, or the arrows below. The cards are pictures to tap, not things
  * to save or focus: the arrows, and the facts' buttons under the ring, are the way in for a keyboard.
  */
 function Carousel({
@@ -324,8 +357,15 @@ function Carousel({
   const size = useMemo(() => cardSize(budget, screenW), [budget, screenW]);
   const stepPx = size.w * 0.9; // how far a drag turns the ring one style
 
-  // Put every card in its place for where the ring is now: done straight on the page each frame.
+  // Put every card in its place for where the ring is now: done straight on the page each
+  // frame, with a tick each time another style comes to the front.
+  const ticked = useRef(start);
   const paint = useCallback(() => {
+    const whole = Math.round(pos.current);
+    if (whole !== ticked.current) {
+      ticked.current = whole;
+      hapticTick();
+    }
     for (let i = 0; i < n; i++) {
       const card = cards.current[i];
       if (!card) continue;
@@ -334,7 +374,7 @@ function Carousel({
       card.style.zIndex = String(1000 - Math.round(spot.back * 900));
       card.style.visibility = spot.shown ? "visible" : "hidden";
       const shade = shades.current[i];
-      if (shade) shade.style.opacity = String(spot.back * 0.6);
+      if (shade) shade.style.opacity = String(spot.shade);
     }
   }, [n]);
   useLayoutEffect(paint, [paint, size]);
@@ -348,9 +388,10 @@ function Carousel({
       paint();
       return;
     }
-    let last = performance.now();
+    // Timed by the frames' own clock, from the first one: never a step back or a jump.
+    let last: number | null = null;
     const tick = (now: number) => {
-      const dt = Math.min(0.032, (now - last) / 1000);
+      const dt = last === null ? 1 / 60 : Math.max(0, Math.min(0.032, (now - last) / 1000));
       last = now;
       const off = pos.current - goal.current;
       speed.current += (-SPRING.stiffness * off - SPRING.damping * speed.current) * dt;
@@ -401,25 +442,23 @@ function Carousel({
     if (dt > 0) d.v = 0.7 * ((e.clientX - d.lastX) / dt) + 0.3 * d.v; // smoothed, in px/ms
     d.lastX = e.clientX;
     d.lastT = e.timeStamp;
-    // Past a style and a half from where it was heading, it pulls back like it's got weight.
-    let off = d.from - dx / stepPx - goal.current;
+    // Each style holds the front a little as the finger moves (notched); past a few styles
+    // from where it was heading, it pulls back like it's got weight.
+    let off = notched(d.from - dx / stepPx) - goal.current;
     const free = MOST_PER_SWIPE - 0.5;
     if (Math.abs(off) > free) off = Math.sign(off) * (free + (Math.abs(off) - free) * 0.25);
     pos.current = goal.current + off;
     paint();
   };
-  const onPointerUp = () => {
+  const onPointerUp = (e: PointerEvent) => {
     const d = drag.current;
     drag.current = null;
     if (!d || !moved.current) return;
-    const v = (-d.v * 1000) / stepPx; // styles a second
-    const off = pos.current - goal.current;
-    let by = Math.round(off + v * 0.12);
-    // A short drag past a fifth of a card or so, or a quick flick, still moves one.
-    if (by === 0 && Math.abs(off) > 0.18) by = Math.sign(off);
-    else if (by === 0 && Math.abs(v) > 1.2) by = Math.sign(v);
-    by = Math.max(-MOST_PER_SWIPE, Math.min(MOST_PER_SWIPE, by));
-    speed.current = Math.max(-5, Math.min(5, v)); // carry the swipe's speed into the spring
+    // Styles a second; none if the finger stopped before letting go, so a held drag
+    // settles where it is rather than flicking on.
+    const v = e.timeStamp - d.lastT > STILL_MS ? 0 : (-d.v * 1000) / stepPx;
+    const by = swipeBy(pos.current - goal.current, v);
+    speed.current = Math.max(-8, Math.min(8, v)); // carry the swipe's speed into the spring
     turnTo(goal.current + by);
   };
 

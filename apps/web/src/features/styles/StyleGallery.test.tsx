@@ -4,8 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Scan } from "@/features/consult/request";
 import type { GalleryStyle, PersonalFit } from "@/lib/api";
+import { hapticTick } from "@/lib/haptics";
 
-import { CARD_MS, cardSize, ringSpot, StyleGallery } from "./StyleGallery";
+import { CARD_MS, cardSize, notched, ringSpot, StyleGallery, swipeBy } from "./StyleGallery";
 
 const photo = (cut: string, n: number) => ({
   kind: "photo" as const,
@@ -72,10 +73,13 @@ const showing = (card: HTMLElement) => {
   return layer?.querySelector("img, video")?.getAttribute("src");
 };
 
+vi.mock("@/lib/haptics", () => ({ hapticTick: vi.fn() }));
+
 describe("StyleGallery", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.mocked(hapticTick).mockClear();
   });
 
   it("shows each style with something to show as a card, the first in front", async () => {
@@ -170,7 +174,7 @@ describe("StyleGallery", () => {
     expect(document.getElementById("gallery-style")).toHaveTextContent("Caesar cut");
   });
 
-  it("turns at most two styles for one swipe, however hard", async () => {
+  it("turns a few styles at most for one swipe, however hard", async () => {
     const many = ["quiff", "curtains", "edgar", "pompadour", "mod_cut", "wolf_cut", "brush_back"].map((id) =>
       style({ cut_id: id, cut: id, ask_for: "", media: [] }),
     );
@@ -178,9 +182,52 @@ describe("StyleGallery", () => {
     render(<StyleGallery onBook={() => {}} />);
     const ring = await screen.findByRole("list", { name: "Styles" });
     fireEvent.pointerDown(ring, { button: 0, clientX: 300, pointerId: 1 });
-    for (let x = 280; x > -3000; x -= 400) fireEvent.pointerMove(ring, { clientX: x, pointerId: 1 });
+    for (let x = 280; x > -6000; x -= 400) fireEvent.pointerMove(ring, { clientX: x, pointerId: 1 });
     fireEvent.pointerUp(ring, { pointerId: 1 });
-    expect(screen.getByText("3 of 7")).toBeInTheDocument(); // two on, not six
+    expect(screen.getByText("5 of 7")).toBeInTheDocument(); // four on, not all of them
+  });
+
+  it("springs back from a short drag, moves on past halfway, and ticks as a style comes to the front", async () => {
+    mockGallery([STYLES[0], STYLES[1], STYLES[0]].map((s, i) => ({ ...s, cut_id: `${s.cut_id}${i}` })));
+    render(<StyleGallery onBook={() => {}} />);
+    const ring = await screen.findByRole("list", { name: "Styles" });
+    // A drag in five even steps, 40 ms apart, held a moment before letting go.
+    const drag = async (to: number) => {
+      fireEvent.pointerDown(ring, { button: 0, clientX: 300, pointerId: 1 });
+      for (let k = 1; k <= 5; k++) {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        fireEvent.pointerMove(ring, { clientX: 300 + ((to - 300) * k) / 5, pointerId: 1 });
+      }
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      fireEvent.pointerUp(ring, { pointerId: 1 });
+    };
+    await drag(250); // a fifth of a card or so
+    expect(screen.getByText("1 of 3")).toBeInTheDocument();
+    expect(hapticTick).not.toHaveBeenCalled();
+    await drag(60); // most of a card
+    expect(screen.getByText("2 of 3")).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 800)); // settled, without a wobble back
+    expect(hapticTick).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds each style at the front a little while dragging, like a notch", () => {
+    expect(notched(0)).toBe(0);
+    expect(notched(1)).toBeCloseTo(1);
+    expect(notched(0.5)).toBeCloseTo(0.5);
+    // Slower than the finger near a style, faster between two.
+    expect(notched(0.1)).toBeLessThan(0.1);
+    expect(notched(0.4) - notched(0.3)).toBeGreaterThan(0.1);
+  });
+
+  it("moves on for a drag past halfway or a real flick, and carries a hard flick through a few", () => {
+    expect(swipeBy(0.3, 0)).toBe(0); // a short drag springs back
+    expect(swipeBy(0.3, 0.8)).toBe(0); // so does a gentle push
+    expect(swipeBy(0.55, 0)).toBe(1);
+    expect(swipeBy(0.2, 2)).toBe(1); // a flick
+    expect(swipeBy(-0.2, -2)).toBe(-1);
+    expect(swipeBy(0.3, -3)).toBe(0); // flicked back the other way: stays
+    expect(swipeBy(1, 12)).toBe(4); // a hard flick: a few, not all
+    expect(swipeBy(0.6, 6)).toBe(2);
   });
 
   it("makes the cards pictures to tap, not buttons or links to focus", async () => {
@@ -241,28 +288,29 @@ describe("StyleGallery", () => {
     expect(tall.w / tall.h).toBeCloseTo(0.75, 1);
   });
 
-  it("lays the cards round a roundabout: smaller, higher and turned away going round the back", () => {
-    expect(ringSpot(0, 6)).toMatchObject({ x: 0, y: -0, scale: 1, turn: 0, shown: true });
+  it("lays the cards round a wide loop that runs off the screen's sides, the front one standing out", () => {
+    expect(ringSpot(0, 6)).toMatchObject({ x: 0, y: 0, scale: 1, turn: 0, shade: 0, shown: true });
     const right = ringSpot(1, 6);
     const left = ringSpot(-1, 6);
     expect(right.x).toBeGreaterThan(0);
     expect(left.x).toBeCloseTo(-right.x);
-    expect(right.scale).toBeLessThan(1);
-    const back = ringSpot(3, 6);
-    expect(back.x).toBeCloseTo(0);
-    expect(back.scale).toBeLessThan(ringSpot(2, 6).scale);
-    expect(back.y).toBeLessThan(ringSpot(2, 6).y); // higher up
+    // The next one out is at once clearly smaller and in shade.
+    expect(right.scale).toBeLessThan(0.75);
+    expect(right.shade).toBeGreaterThan(0.3);
+    expect(ringSpot(0.5, 6).scale).toBeLessThan(1);
+    // Further round: off the screen's side, then out of sight.
+    expect(ringSpot(3, 12).x).toBeCloseTo(150);
+    expect(ringSpot(3, 12).shown).toBe(true);
+    expect(ringSpot(4, 12).shown).toBe(false);
+    expect(ringSpot(3, 6).shown).toBe(true); // a few styles stand as close as ten would
+    expect(ringSpot(1, 3).x).toBeCloseTo(ringSpot(1, 10).x);
   });
 
-  it("shows every style up to a dozen round the ring, and brings any more round from the back", () => {
+  it("brings a dozen styles round, and any more in turn", () => {
     const placed = (n: number) => Array.from({ length: n }, (_, i) => ringSpot(i > n / 2 ? i - n : i, n));
-    expect(placed(12).every((spot) => spot.shown)).toBe(true);
-    expect(ringSpot(6, 12)).toMatchObject({ back: 1 }); // the 7th of 12 right at the back
-    // A bigger ring for more styles: neighbours keep about their room.
-    expect(ringSpot(1, 12).x).toBeGreaterThan(ringSpot(1, 6).x * 0.75);
-    const shown = placed(16).filter((spot) => spot.shown);
-    expect(shown).toHaveLength(13); // 12 places, the one at the back counted from both sides
-    expect(ringSpot(7, 16).shown).toBe(false); // waiting out of sight
+    expect(placed(12).filter((spot) => spot.shown)).toHaveLength(7); // the front and three each side
+    expect(ringSpot(1, 12).x).toBeCloseTo(75);
+    expect(placed(16).filter((spot) => spot.shown)).toHaveLength(7);
   });
 
   it("opens a style's photos, up close on a tap, and goes back to the same style", async () => {
