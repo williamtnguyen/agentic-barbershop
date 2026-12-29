@@ -101,6 +101,7 @@ describe("StyleGallery", () => {
     await act(() => vi.advanceTimersByTimeAsync(CARD_MS));
     expect(showing(quiff)).toBe("/style-photos/quiff/2.jpg");
     expect(showing(crop)).toBe("/style-photos/caesar/v.jpg"); // not in front: the video's still
+    expect(crop.querySelector("svg.lucide-play")).toBeNull(); // with no play button: nothing plays there
   });
 
   it("plays a video in the front card to its end, muted, then moves on", async () => {
@@ -112,6 +113,21 @@ describe("StyleGallery", () => {
     expect(video.muted).toBe(true);
     expect(video.autoplay).toBe(true);
     fireEvent.ended(video);
+    expect(showing(crop)).toBe("/style-photos/caesar/1.jpg");
+  });
+
+  it("moves on from a video the browser won't play as soon as a picture would", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockRejectedValue(
+      new DOMException("Low Power Mode", "NotAllowedError"),
+    );
+    mockGallery([{ ...STYLES[1], media: [...STYLES[1].media, photo("caesar", 1)] }, STYLES[0]]);
+    render(<StyleGallery onBook={() => {}} />);
+    const [crop] = await cards();
+    await vi.waitFor(() => expect(HTMLMediaElement.prototype.play).toHaveBeenCalled());
+    await act(async () => {}); // the refusal lands
+    // Well before a video's 15 seconds are up.
+    await act(() => vi.advanceTimersByTimeAsync(2 * CARD_MS));
     expect(showing(crop)).toBe("/style-photos/caesar/1.jpg");
   });
 
@@ -236,7 +252,17 @@ describe("StyleGallery", () => {
     expect(back.x).toBeCloseTo(0);
     expect(back.scale).toBeLessThan(ringSpot(2, 6).scale);
     expect(back.y).toBeLessThan(ringSpot(2, 6).y); // higher up
-    expect(ringSpot(4, 12).shown).toBe(false); // past the back: out of sight
+  });
+
+  it("shows every style up to a dozen round the ring, and brings any more round from the back", () => {
+    const placed = (n: number) => Array.from({ length: n }, (_, i) => ringSpot(i > n / 2 ? i - n : i, n));
+    expect(placed(12).every((spot) => spot.shown)).toBe(true);
+    expect(ringSpot(6, 12)).toMatchObject({ back: 1 }); // the 7th of 12 right at the back
+    // A bigger ring for more styles: neighbours keep about their room.
+    expect(ringSpot(1, 12).x).toBeGreaterThan(ringSpot(1, 6).x * 0.75);
+    const shown = placed(16).filter((spot) => spot.shown);
+    expect(shown).toHaveLength(13); // 12 places, the one at the back counted from both sides
+    expect(ringSpot(7, 16).shown).toBe(false); // waiting out of sight
   });
 
   it("opens a style's photos, up close on a tap, and goes back to the same style", async () => {
