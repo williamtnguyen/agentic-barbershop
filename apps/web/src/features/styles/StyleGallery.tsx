@@ -94,15 +94,6 @@ export function StyleGallery({
   // The style in front once the client turns the ring (kept while its photos are open, so
   // going back finds it again); until then, the focused one.
   const [front, setFront] = useState<number | null>(null);
-  // How tall the gallery's space is: the ring takes about half, the facts the rest.
-  const [room, setRoom] = useState(0);
-  const watch = useRef<ResizeObserver | null>(null);
-  const root = useCallback((el: HTMLDivElement | null) => {
-    watch.current?.disconnect();
-    if (!el || typeof ResizeObserver === "undefined") return;
-    watch.current = new ResizeObserver(() => setRoom(el.clientHeight));
-    watch.current.observe(el);
-  }, []);
 
   const load = useCallback(() => {
     setError(null);
@@ -114,6 +105,12 @@ export function StyleGallery({
 
   // A style with nothing to show (no sketch, no photos) isn't listed.
   const shown = useMemo(() => (styles ?? []).filter((s) => framesOf(s).length > 0), [styles]);
+  const strip = useStrip(!open && shown.length > 0);
+  // Opening a style's photos, or going back, starts at the top of the page.
+  const page = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    page.current?.closest("[role=tabpanel]")?.scrollTo?.({ top: 0 });
+  }, [open]);
   const reportFocus = useRef(onFocus);
   reportFocus.current = onFocus;
   const book = (s: GalleryStyle) =>
@@ -156,18 +153,37 @@ export function StyleGallery({
     ) : (
       <>
         <h2 className="sr-only">Gallery</h2>
-        <Carousel
-          styles={shown}
-          start={at}
-          budget={room ? Math.round(room * 0.5) : 380}
-          onOpen={(s) => setOpen(s.cut_id)}
-          onFront={(i) => {
-            setFront(i);
-            reportFocus.current?.(shown[i].cut_id);
-          }}
-        />
-        {/* The facts scroll under the ring, which stays put; the buttons come first, in view. */}
-        <div className="-mx-4 min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-2 pb-4 [mask-image:linear-gradient(to_bottom,transparent,black_14px)]">
+        {/* The ring shrinks as the page scrolls, to a strip pinned at the top (useStrip). */}
+        <div
+          ref={strip.ref}
+          style={{ height: strip.full + GRIP }}
+          className="group sticky top-0 z-10 -mx-4 origin-top px-4 will-change-transform before:pointer-events-none before:absolute before:inset-y-0 before:-right-[100vw] before:-left-[100vw] before:-z-10 before:bg-background"
+        >
+          <Carousel
+            styles={shown}
+            start={at}
+            budget={strip.full}
+            onOpen={(s) => setOpen(s.cut_id)}
+            onFront={(i) => {
+              setFront(i);
+              reportFocus.current?.(shown[i].cut_id);
+            }}
+          />
+          {/* A grip under the ring, like a sheet's: a hint that it shrinks to show more, and
+              a way to do it (or grow it back) without scrolling. Kept full size in the strip. */}
+          <button
+            type="button"
+            onClick={strip.toggle}
+            aria-label={strip.shrunk ? "Show the styles bigger" : "Shrink the styles to see more"}
+            style={{ transform: "scale(var(--spread, 1))" }}
+            className="absolute inset-x-0 bottom-0 mx-auto flex h-5 w-16 origin-bottom items-center justify-center pointer-coarse:h-6 [-webkit-tap-highlight-color:transparent] before:absolute before:-inset-x-2 before:-inset-y-3"
+          >
+            <span aria-hidden className="h-1 w-9 rounded-full bg-foreground/20" />
+          </button>
+        </div>
+        {/* The facts follow the ring up the page; the buttons come first, in view. Tall enough
+            for the ring to shrink all the way, however short they are. */}
+        <div className="pt-2 pb-6" style={{ minHeight: strip.below }}>
           <StyleFacts
             key={style.cut_id}
             style={style}
@@ -195,11 +211,7 @@ export function StyleGallery({
       </>
     );
   }
-  return (
-    <div ref={root} className="flex h-full min-h-0 flex-col">
-      {body}
-    </div>
-  );
+  return <div ref={page}>{body}</div>;
 }
 
 /** A style's buttons, near the top of what scrolls so they're in view without scrolling:
@@ -257,6 +269,80 @@ export function ringSpot(d: number, n: number) {
     shade: near * (0.35 + 0.35 * back),
     shown: Math.abs(d * step) <= 110, // three each side; the far side stays out of sight
   };
+}
+
+/** How small the ring gets when shrunk to a strip, as a share of its full height. */
+export const STRIP = 0.45;
+
+/**
+ * How the ring shrinks as the page scrolls: the space it takes at the top follows the
+ * facts up, so they get the screen, down to a strip (STRIP) pinned at the top that can still
+ * be swiped. Done by scaling straight on the page each scroll, with no re-render. Returns
+ * the ring's full height (a little under half the screen, so the style's name and buttons
+ * show under it before scrolling) and how tall the facts must be for it to shrink all the way.
+ */
+export function shrunkBy(scrolled: number, full: number) {
+  return Math.min(1, Math.max(0, scrolled / (full * (1 - STRIP))));
+}
+
+/** Room under the ring for its grip, in px. */
+const GRIP = 18;
+
+function useStrip(on: boolean) {
+  const [screen, setScreen] = useState(() => window.innerHeight);
+  useEffect(() => {
+    const resized = () => setScreen(window.innerHeight);
+    window.addEventListener("resize", resized);
+    return () => window.removeEventListener("resize", resized);
+  }, []);
+  const full = Math.round(screen * 0.42);
+  const [view, setView] = useState(screen);
+  const [shrunk, setShrunk] = useState(false);
+  const el = useRef<HTMLDivElement | null>(null);
+  const scroller = () => el.current?.closest<HTMLElement>("[role=tabpanel]") ?? null;
+  const ref = useCallback((node: HTMLDivElement | null) => {
+    el.current = node;
+  }, []);
+  useEffect(() => {
+    const node = el.current;
+    if (!on || !node) return;
+    // The tab's panel scrolls; the page itself, where there's no panel (tests, a page of its own).
+    const panel = scroller();
+    const top = () => (panel ? panel.scrollTop : window.scrollY);
+    let frame = 0;
+    const apply = () => {
+      frame = 0;
+      const shrunk = shrunkBy(top(), full + GRIP);
+      const scale = 1 - (1 - STRIP) * shrunk;
+      node.style.transform = `scale(${scale})`;
+      node.style.setProperty("--shrunk", String(shrunk));
+      node.style.setProperty("--spread", String(1 / scale));
+      // Neighbours spaced a little wider in the strip, not as far as the shrink would undo:
+      // with a dozen styles, they stay close.
+      node.style.setProperty("--spread-x", String(1 + 0.2 * shrunk));
+      node.toggleAttribute("data-strip", shrunk > 0.4);
+      setShrunk(shrunk > 0.5);
+    };
+    const onScroll = () => {
+      frame ||= requestAnimationFrame(apply);
+    };
+    setView(panel?.clientHeight ?? window.innerHeight);
+    apply();
+    (panel ?? window).addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      (panel ?? window).removeEventListener("scroll", onScroll);
+    };
+  }, [on, full]);
+  // Scroll just far enough to shrink the ring all the way, or back to the top.
+  const toggle = useCallback(() => {
+    const to = shrunk ? 0 : Math.ceil((full + GRIP) * (1 - STRIP));
+    const motion = lessMotion() ? "auto" : "smooth";
+    const panel = scroller();
+    if (panel) panel.scrollTo?.({ top: to, behavior: motion });
+    else window.scrollTo?.({ top: to, behavior: motion });
+  }, [shrunk, full]);
+  return { ref, full, below: Math.max(0, view - (full + GRIP) * STRIP), shrunk, toggle };
 }
 
 /** A card's shape: a little taller than a photo. */
@@ -343,7 +429,7 @@ function Carousel({
   const goal = useRef(start);
   const speed = useRef(0);
   const frame = useRef(0);
-  const drag = useRef<{ x: number; from: number; lastX: number; lastT: number; v: number } | null>(null);
+  const drag = useRef<{ x: number; from: number; lastX: number; lastT: number; v: number; px: number } | null>(null);
   const moved = useRef(false);
   const [front, setFront] = useState(start);
 
@@ -370,7 +456,8 @@ function Carousel({
       const card = cards.current[i];
       if (!card) continue;
       const spot = ringSpot(around(i - pos.current, n), n);
-      card.style.transform = `perspective(1000px) translate3d(${spot.x}%, ${spot.y}%, 0) scale(${spot.scale}) rotateY(${spot.turn}deg)`;
+      // --spread widens the loop again when it's shrunk to a strip, so it still runs off the sides.
+      card.style.transform = `perspective(1000px) translate3d(calc(${spot.x}% * var(--spread-x, 1)), ${spot.y}%, 0) scale(${spot.scale}) rotateY(${spot.turn}deg)`;
       card.style.zIndex = String(1000 - Math.round(spot.back * 900));
       card.style.visibility = spot.shown ? "visible" : "hidden";
       const shade = shades.current[i];
@@ -425,7 +512,11 @@ function Carousel({
 
   const onPointerDown = (e: PointerEvent) => {
     if (e.button !== 0 || n < 2) return;
-    drag.current = { x: e.clientX, from: pos.current, lastX: e.clientX, lastT: e.timeStamp, v: 0 };
+    // A drag turns the ring a style per card it crosses, as the cards look: smaller when the
+    // ring is shrunk to a strip (StyleGallery).
+    const el = ring.current;
+    const shown = el && el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1;
+    drag.current = { x: e.clientX, from: pos.current, lastX: e.clientX, lastT: e.timeStamp, v: 0, px: stepPx * shown };
     moved.current = false;
   };
   const onPointerMove = (e: PointerEvent) => {
@@ -444,7 +535,7 @@ function Carousel({
     d.lastT = e.timeStamp;
     // Each style holds the front a little as the finger moves (notched); past a few styles
     // from where it was heading, it pulls back like it's got weight.
-    let off = notched(d.from - dx / stepPx) - goal.current;
+    let off = notched(d.from - dx / d.px) - goal.current;
     const free = MOST_PER_SWIPE - 0.5;
     if (Math.abs(off) > free) off = Math.sign(off) * (free + (Math.abs(off) - free) * 0.25);
     pos.current = goal.current + off;
@@ -456,7 +547,7 @@ function Carousel({
     if (!d || !moved.current) return;
     // Styles a second; none if the finger stopped before letting go, so a held drag
     // settles where it is rather than flicking on.
-    const v = e.timeStamp - d.lastT > STILL_MS ? 0 : (-d.v * 1000) / stepPx;
+    const v = e.timeStamp - d.lastT > STILL_MS ? 0 : (-d.v * 1000) / d.px;
     const by = swipeBy(pos.current - goal.current, v);
     speed.current = Math.max(-8, Math.min(8, v)); // carry the swipe's speed into the spring
     turnTo(goal.current + by);
@@ -464,7 +555,15 @@ function Carousel({
 
   const height = Math.round(size.h * (1 + ROOM_ABOVE) + ROOM_BELOW);
   return (
-    <div className="relative -mx-4 overflow-x-clip">
+    // As wide as the screen, also when shrunk to a strip (--spread undoes the shrink), so
+    // the loop still runs off the sides.
+    <div
+      className="relative overflow-x-clip"
+      style={{
+        width: "calc((100% + 2rem) * var(--spread, 1))",
+        marginLeft: "calc((100% - (100% + 2rem) * var(--spread, 1)) / 2)",
+      }}
+    >
       <ul
         ref={ring}
         aria-label="Styles"
@@ -516,7 +615,11 @@ function Carousel({
           );
         })}
       </ul>
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[1100] flex items-center justify-center gap-2 *:pointer-events-auto">
+      {/* The arrows fade out as the ring shrinks to a strip, where they'd be too small to tap. */}
+      <div
+        style={{ opacity: "clamp(0, calc(1 - var(--shrunk, 0) * 2.5), 1)" }}
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-[1100] flex items-center justify-center gap-2 *:pointer-events-auto group-data-[strip]:*:pointer-events-none"
+      >
         <Button
           variant="ghost"
           size="icon"
@@ -679,8 +782,8 @@ function StylePage({ style, onBack, onBook }: { style: GalleryStyle; onBack: () 
   const [viewing, setViewing] = useState<number | null>(null);
   const media: Media[] = style.media;
   return (
-    <section aria-labelledby="gallery-style" className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-2 pb-3">
+    <section aria-labelledby="gallery-style">
+      <div className="flex items-center gap-2 pb-3">
         <Button variant="ghost" size="sm" onClick={onBack} className="-ml-2 h-11 gap-1 rounded-full px-3">
           <ChevronLeft aria-hidden className="size-4" /> Back
         </Button>
@@ -691,7 +794,7 @@ function StylePage({ style, onBack, onBook }: { style: GalleryStyle; onBack: () 
           <p className="text-xs text-muted-foreground">{media.length ? cuts(media.length) : "No photos yet"}</p>
         </div>
       </div>
-      <div className="-mx-4 min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 pb-4">
+      <div className="space-y-3 pb-6">
         <Actions>
           <Button onClick={onBook} className="tap h-9 flex-1 rounded-full">
             Book this style
