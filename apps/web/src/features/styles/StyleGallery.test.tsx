@@ -6,7 +6,7 @@ import type { Scan } from "@/features/consult/request";
 import type { GalleryStyle, PersonalFit } from "@/lib/api";
 import { hapticTick } from "@/lib/haptics";
 
-import { CARD_MS, cardSize, notched, ringSpot, StyleGallery, swipeBy } from "./StyleGallery";
+import { CARD_MS, cardSize, notched, ringSpot, shrunkBy, STRIP, StyleGallery, swipeBy } from "./StyleGallery";
 
 const photo = (cut: string, n: number) => ({
   kind: "photo" as const,
@@ -204,10 +204,61 @@ describe("StyleGallery", () => {
     await drag(250); // a fifth of a card or so
     expect(screen.getByText("1 of 3")).toBeInTheDocument();
     expect(hapticTick).not.toHaveBeenCalled();
+    await new Promise((resolve) => setTimeout(resolve, 600)); // settled back
     await drag(60); // most of a card
     expect(screen.getByText("2 of 3")).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 800)); // settled, without a wobble back
     expect(hapticTick).toHaveBeenCalledTimes(1);
+  });
+
+  it("shrinks the ring to a strip pinned at the top as the page scrolls, and back", async () => {
+    mockGallery(STYLES);
+    render(
+      <div role="tabpanel" style={{ height: 700, overflowY: "auto" }}>
+        <StyleGallery onBook={() => {}} />
+      </div>,
+    );
+    const ring = await screen.findByRole("list", { name: "Styles" });
+    const strip = ring.closest<HTMLElement>(".sticky")!;
+    const panel = screen.getByRole("tabpanel");
+    expect(strip.style.transform).toBe("scale(1)");
+
+    const scrollTo = async (top: number) => {
+      panel.scrollTop = top;
+      fireEvent.scroll(panel);
+      await act(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+    };
+    await scrollTo(2000);
+    expect(strip.style.transform).toBe(`scale(${STRIP})`);
+    expect(strip).toHaveAttribute("data-strip"); // the arrows stop taking taps
+    expect(screen.getByRole("button", { name: "Show the styles bigger" })).toBeInTheDocument();
+    await scrollTo(0);
+    expect(strip.style.transform).toBe("scale(1)");
+    expect(strip).not.toHaveAttribute("data-strip");
+  });
+
+  it("has a grip under the ring that shrinks it to see more, and grows it back", async () => {
+    mockGallery(STYLES);
+    render(
+      <div role="tabpanel" style={{ height: 700, overflowY: "auto" }}>
+        <StyleGallery onBook={() => {}} />
+      </div>,
+    );
+    const panel = screen.getByRole("tabpanel");
+    const scrollTo = vi.fn();
+    panel.scrollTo = scrollTo as typeof panel.scrollTo;
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Shrink the styles to see more" }));
+    expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: expect.any(Number) }));
+    expect(scrollTo.mock.calls[0][0].top).toBeGreaterThan(0);
+  });
+
+  it("shrinks the ring as fast as the page scrolls, so the facts stay right under it", () => {
+    const full = 300;
+    expect(shrunkBy(0, full)).toBe(0);
+    // Scrolled 60 px: the ring is 60 px shorter, its bottom where the facts now start.
+    const scrolled = 60;
+    expect(full * (1 - (1 - STRIP) * shrunkBy(scrolled, full))).toBeCloseTo(full - scrolled);
+    expect(shrunkBy(5000, full)).toBe(1);
   });
 
   it("holds each style at the front a little while dragging, like a notch", () => {

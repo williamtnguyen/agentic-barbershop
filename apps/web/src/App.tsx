@@ -191,10 +191,10 @@ export function App() {
                 />
               </Suspense>
             </TabsContent>
-            {/* The gallery scrolls inside: its ring stays put while the facts under it scroll. */}
-            <TabsContent value="gallery" className="flex min-h-0 flex-col">
+            {/* The gallery scrolls as one page: the ring scrolls away above the facts. */}
+            <TabsContent value="gallery" className="min-h-0 overflow-y-auto overscroll-contain">
               <Suspense fallback={<Loading />}>
-                <div className="flex min-h-0 flex-1 flex-col px-4 pt-3">
+                <div className="px-4 pt-3">
                   <StyleGallery
                     onBook={bookStyle}
                     onScan={(style) => {
