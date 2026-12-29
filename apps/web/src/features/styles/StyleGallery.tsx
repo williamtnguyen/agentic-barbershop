@@ -153,10 +153,12 @@ export function StyleGallery({
     ) : (
       <>
         <h2 className="sr-only">Gallery</h2>
+        {/* A place for the page's scroll to snap to: the top, with the ring full size (useStrip). */}
+        <div aria-hidden className="h-0 snap-start" />
         {/* The ring shrinks as the page scrolls, to a strip pinned at the top (useStrip). */}
         <div
           ref={strip.ref}
-          style={{ height: strip.full + GRIP }}
+          style={{ height: strip.box }}
           className="group sticky top-0 z-10 -mx-4 origin-top px-4 will-change-transform before:pointer-events-none before:absolute before:inset-y-0 before:-right-[100vw] before:-left-[100vw] before:-z-10 before:bg-background"
         >
           <Carousel
@@ -171,42 +173,46 @@ export function StyleGallery({
           />
           {/* A grip under the ring, like a sheet's: a hint that it shrinks to show more, and
               a way to do it (or grow it back) without scrolling. Kept full size in the strip. */}
-          <button
-            type="button"
-            onClick={strip.toggle}
-            aria-label={strip.shrunk ? "Show the styles bigger" : "Shrink the styles to see more"}
-            style={{ transform: "scale(var(--spread, 1))" }}
-            className="absolute inset-x-0 bottom-0 mx-auto flex h-5 w-16 origin-bottom items-center justify-center pointer-coarse:h-6 [-webkit-tap-highlight-color:transparent] before:absolute before:-inset-x-2 before:-inset-y-3"
-          >
-            <span aria-hidden className="h-1 w-9 rounded-full bg-foreground/20" />
-          </button>
+          {strip.shrinks && (
+            <button
+              type="button"
+              onClick={strip.toggle}
+              aria-label={strip.shrunk ? "Show the styles bigger" : "Shrink the styles to see more"}
+              style={{ transform: "scale(var(--spread, 1))" }}
+              className="absolute inset-x-0 bottom-0 mx-auto flex h-5 w-16 origin-bottom items-center justify-center pointer-coarse:h-6 [-webkit-tap-highlight-color:transparent] before:absolute before:-inset-x-2 before:-inset-y-3"
+            >
+              <span aria-hidden className="h-1 w-9 rounded-full bg-foreground/20" />
+            </button>
+          )}
         </div>
-        {/* The facts follow the ring up the page; the buttons come first, in view. Tall enough
-            for the ring to shrink all the way, however short they are. */}
-        <div className="pt-2 pb-6" style={{ minHeight: strip.below }}>
-          <StyleFacts
-            key={style.cut_id}
-            style={style}
-            onScan={onScan ? () => onScan(style) : undefined}
-            mine={scan ? { fit: mine?.get(style.cut_id) ?? null, scan } : null}
-            actions={
-              <Actions>
-                {style.media.length > 0 && (
-                  <Button
-                    variant="outline"
-                    onClick={() => setOpen(style.cut_id)}
-                    className="tap h-9 flex-1 rounded-full"
-                  >
-                    <Images aria-hidden />
-                    Photos ({style.media.length})
+        {/* The facts follow the ring up the page, the other place it snaps to; the buttons
+            come first, in view. Tall enough for the ring to shrink all the way. */}
+        <div className="snap-start" style={{ minHeight: strip.below }}>
+          <div ref={strip.factsRef} className="pt-2 pb-6">
+            <StyleFacts
+              key={style.cut_id}
+              style={style}
+              onScan={onScan ? () => onScan(style) : undefined}
+              mine={scan ? { fit: mine?.get(style.cut_id) ?? null, scan } : null}
+              actions={
+                <Actions>
+                  {style.media.length > 0 && (
+                    <Button
+                      variant="outline"
+                      onClick={() => setOpen(style.cut_id)}
+                      className="tap h-9 flex-1 rounded-full"
+                    >
+                      <Images aria-hidden />
+                      Photos ({style.media.length})
+                    </Button>
+                  )}
+                  <Button onClick={() => book(style)} className="tap h-9 flex-[1.3] rounded-full">
+                    Book this style
                   </Button>
-                )}
-                <Button onClick={() => book(style)} className="tap h-9 flex-[1.3] rounded-full">
-                  Book this style
-                </Button>
-              </Actions>
-            }
-          />
+                </Actions>
+              }
+            />
+          </div>
         </div>
       </>
     );
@@ -271,23 +277,34 @@ export function ringSpot(d: number, n: number) {
   };
 }
 
-/** How small the ring gets when shrunk to a strip, as a share of its full height. */
-export const STRIP = 0.45;
-
-/**
- * How the ring shrinks as the page scrolls: the space it takes at the top follows the
- * facts up, so they get the screen, down to a strip (STRIP) pinned at the top that can still
- * be swiped. Done by scaling straight on the page each scroll, with no re-render. Returns
- * the ring's full height (a little under half the screen, so the style's name and buttons
- * show under it before scrolling) and how tall the facts must be for it to shrink all the way.
- */
-export function shrunkBy(scrolled: number, full: number) {
-  return Math.min(1, Math.max(0, scrolled / (full * (1 - STRIP))));
-}
-
+/** The smallest the ring shrinks to, as a share of its full height, however tall the facts. */
+export const SMALLEST = 0.45;
 /** Room under the ring for its grip, in px. */
 const GRIP = 18;
 
+/**
+ * How far the ring shrinks to fit the facts under it: just enough for them to show in full
+ * in a screen `view` px tall, and no further than SMALLEST. `box` is the ring's full height
+ * (with its grip), `facts` how tall the facts are. Returns the shrunk ring's height and its
+ * scale; a scale of 1 when they fit already.
+ */
+export function stripFor(view: number, box: number, facts: number) {
+  const height = Math.min(box, Math.max(box * SMALLEST, view - facts));
+  return { height, scale: height / box };
+}
+
+/** How far a page scrolled `scrolled` px has shrunk the ring, 0 to 1, when shrinking takes `travel` px. */
+export function shrunkBy(scrolled: number, travel: number) {
+  return travel > 0 ? Math.min(1, Math.max(0, scrolled / travel)) : 0;
+}
+
+/**
+ * The ring shrinks as the page scrolls, as fast as the facts rise, so they stay right under
+ * it, down to a strip pinned at the top: just small enough for the facts to show in full.
+ * It snaps: let go and it goes all the way, shrunk or full, never in between (the page's
+ * scroll snaps to the two). Facts too long for the screen scroll on under the strip. The
+ * shrink is a scale written straight on the page each frame, with no re-render.
+ */
 function useStrip(on: boolean) {
   const [screen, setScreen] = useState(() => window.innerHeight);
   useEffect(() => {
@@ -295,33 +312,59 @@ function useStrip(on: boolean) {
     window.addEventListener("resize", resized);
     return () => window.removeEventListener("resize", resized);
   }, []);
+  // A little under half the screen, so the style's name and buttons show under it at first.
   const full = Math.round(screen * 0.42);
+  const box = full + GRIP;
   const [view, setView] = useState(screen);
+  const [facts, setFacts] = useState(0);
   const [shrunk, setShrunk] = useState(false);
   const el = useRef<HTMLDivElement | null>(null);
   const scroller = () => el.current?.closest<HTMLElement>("[role=tabpanel]") ?? null;
   const ref = useCallback((node: HTMLDivElement | null) => {
     el.current = node;
   }, []);
+  // How tall the facts are, as the style in front changes.
+  const watch = useRef<ResizeObserver | null>(null);
+  const factsRef = useCallback((node: HTMLDivElement | null) => {
+    watch.current?.disconnect();
+    if (!node || typeof ResizeObserver === "undefined") return;
+    watch.current = new ResizeObserver(() => setFacts(node.offsetHeight));
+    watch.current.observe(node);
+  }, []);
+
+  const { height, scale: smallest } = stripFor(view, box, facts);
+  const travel = box - height; // px of scrolling that shrinks it all the way
+
   useEffect(() => {
     const node = el.current;
     if (!on || !node) return;
     // The tab's panel scrolls; the page itself, where there's no panel (tests, a page of its own).
     const panel = scroller();
-    const top = () => (panel ? panel.scrollTop : window.scrollY);
+    // The ring pins (and starts shrinking) once the page has scrolled up to it: whatever
+    // sits above it in the panel, measured where it would be unpinned (the mark before it).
+    const mark = node.previousElementSibling;
+    const offset =
+      panel && mark ? mark.getBoundingClientRect().top - panel.getBoundingClientRect().top + panel.scrollTop : 0;
+    const top = () => (panel ? panel.scrollTop : window.scrollY) - offset;
+    if (panel) {
+      // Two places to stop: the top, and shrunk (the facts' start, under the strip).
+      panel.style.scrollSnapType = travel > 0 ? "y mandatory" : "";
+      panel.style.scrollPaddingTop = `${height}px`;
+    }
     let frame = 0;
     const apply = () => {
       frame = 0;
-      const shrunk = shrunkBy(top(), full + GRIP);
-      const scale = 1 - (1 - STRIP) * shrunk;
+      const k = shrunkBy(top(), travel);
+      const scale = 1 - (1 - smallest) * k;
       node.style.transform = `scale(${scale})`;
-      node.style.setProperty("--shrunk", String(shrunk));
+      // Undo the shrink across, so the loop still runs off both sides of the screen, with
+      // its styles about as far apart as before.
       node.style.setProperty("--spread", String(1 / scale));
-      // Neighbours spaced a little wider in the strip, not as far as the shrink would undo:
-      // with a dozen styles, they stay close.
-      node.style.setProperty("--spread-x", String(1 + 0.2 * shrunk));
-      node.toggleAttribute("data-strip", shrunk > 0.4);
-      setShrunk(shrunk > 0.5);
+      node.style.setProperty("--spread-x", String(1 / Math.sqrt(scale)));
+      const arrows = Math.min(1, Math.max(0, (scale - 0.62) / 0.13));
+      node.style.setProperty("--arrows", String(arrows));
+      node.toggleAttribute("data-strip", arrows < 0.5);
+      setShrunk(k > 0.5);
     };
     const onScroll = () => {
       frame ||= requestAnimationFrame(apply);
@@ -332,17 +375,32 @@ function useStrip(on: boolean) {
     return () => {
       cancelAnimationFrame(frame);
       (panel ?? window).removeEventListener("scroll", onScroll);
+      if (panel) panel.style.scrollSnapType = panel.style.scrollPaddingTop = "";
     };
-  }, [on, full]);
-  // Scroll just far enough to shrink the ring all the way, or back to the top.
+  }, [on, travel, height, smallest]);
+
+  // Shrink it all the way, or grow it back.
   const toggle = useCallback(() => {
-    const to = shrunk ? 0 : Math.ceil((full + GRIP) * (1 - STRIP));
-    const motion = lessMotion() ? "auto" : "smooth";
     const panel = scroller();
+    const mark = el.current?.previousElementSibling;
+    const offset =
+      panel && mark ? mark.getBoundingClientRect().top - panel.getBoundingClientRect().top + panel.scrollTop : 0;
+    const to = shrunk ? 0 : offset + travel;
+    const motion = lessMotion() ? "auto" : "smooth";
     if (panel) panel.scrollTo?.({ top: to, behavior: motion });
     else window.scrollTo?.({ top: to, behavior: motion });
-  }, [shrunk, full]);
-  return { ref, full, below: Math.max(0, view - (full + GRIP) * STRIP), shrunk, toggle };
+  }, [shrunk, travel]);
+  return {
+    ref,
+    factsRef,
+    box,
+    full,
+    // Tall enough under the ring for it to shrink all the way, however short the facts.
+    below: Math.max(0, view - height),
+    shrinks: travel > 4,
+    shrunk,
+    toggle,
+  };
 }
 
 /** A card's shape: a little taller than a photo. */
@@ -615,10 +673,11 @@ function Carousel({
           );
         })}
       </ul>
-      {/* The arrows fade out as the ring shrinks to a strip, where they'd be too small to tap. */}
       <div
-        style={{ opacity: "clamp(0, calc(1 - var(--shrunk, 0) * 2.5), 1)" }}
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-[1100] flex items-center justify-center gap-2 *:pointer-events-auto group-data-[strip]:*:pointer-events-none"
+        // Kept full size, and so easy to tap, as the ring shrinks a little (--spread undoes
+        // it); gone when it shrinks a lot (small phones), where they'd sit over the cards.
+        style={{ transform: "scale(var(--spread, 1))", opacity: "var(--arrows, 1)" }}
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-[1100] flex origin-bottom items-center justify-center gap-2 *:pointer-events-auto group-data-[strip]:*:pointer-events-none"
       >
         <Button
           variant="ghost"

@@ -191,8 +191,9 @@ export function App() {
                 />
               </Suspense>
             </TabsContent>
-            {/* The gallery scrolls as one page: the ring scrolls away above the facts. */}
-            <TabsContent value="gallery" className="min-h-0 overflow-y-auto overscroll-contain">
+            {/* The gallery scrolls as one page: the ring shrinks above the facts (StyleGallery). */}
+            {/* Clipped across: the shrunk ring is laid out wider than the screen. */}
+            <TabsContent value="gallery" className="min-h-0 overflow-x-clip overflow-y-auto overscroll-contain">
               <Suspense fallback={<Loading />}>
                 <div className="px-4 pt-3">
                   <StyleGallery
