@@ -40,6 +40,14 @@ function still() {
  * back. Opening and closing zoom quickly in and out. Only the one in view plays; videos
  * start muted, with a button for sound. Pinch zooms the page.
  */
+/**
+ * The tallest a picture shows, height over width: an Instagram portrait post (4:5). A
+ * phone photo or video from the camera roll is taller (3:4, 9:16), so it's cropped to
+ * this, keeping the middle, so it doesn't show long and thin with the cut small in it.
+ */
+export const TALLEST = 5 / 4;
+const CROPPED = { height: "100%", width: "auto", aspectRatio: `1 / ${TALLEST}` };
+
 export function MediaViewer({
   cut,
   media,
@@ -55,6 +63,12 @@ export function MediaViewer({
   const closeButton = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState(start);
   const [muted, setMuted] = useState(true);
+  // Pictures taller than TALLEST, by index: shown cropped to it (see `tall`).
+  const [tall, setTall] = useState<Set<number>>(() => new Set());
+  const measure = (i: number, width: number, height: number) => {
+    if (!width || height / width <= TALLEST || tall.has(i)) return;
+    setTall((prev) => new Set(prev).add(i));
+  };
   const [drag, setDrag] = useState(0);
   const [closing, setClosing] = useState(false);
   const closed = useRef(false);
@@ -216,7 +230,9 @@ export function MediaViewer({
                   autoPlay={i === start}
                   preload={Math.abs(i - start) <= 1 ? "auto" : "metadata"}
                   aria-label={mediaLabel(cut, m, i + 1)}
-                  className="max-h-full max-w-full rounded-2xl shadow-2xl"
+                  onLoadedMetadata={(e) => measure(i, e.currentTarget.videoWidth, e.currentTarget.videoHeight)}
+                  style={tall.has(i) ? CROPPED : undefined}
+                  className="max-h-full max-w-full rounded-2xl object-cover shadow-2xl"
                 />
               ) : (
                 <img
@@ -225,8 +241,10 @@ export function MediaViewer({
                   draggable={false}
                   decoding="async"
                   loading={Math.abs(i - start) <= 1 ? "eager" : "lazy"}
+                  onLoad={(e) => measure(i, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)}
+                  style={tall.has(i) ? CROPPED : undefined}
                   className={cn(
-                    "max-h-full max-w-full rounded-2xl shadow-2xl select-none",
+                    "max-h-full max-w-full rounded-2xl object-cover shadow-2xl select-none",
                     m.kind === "sketch" && "sketch-paper",
                   )}
                 />

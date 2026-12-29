@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { config } from "@/config";
 
-import { CLOSE_MS, MediaViewer } from "./MediaViewer";
+import { CLOSE_MS, MediaViewer, TALLEST } from "./MediaViewer";
 
 const MEDIA = [
   { kind: "photo" as const, url: "/a.jpg", poster: null },
@@ -55,6 +55,18 @@ describe("MediaViewer", () => {
       vi.unstubAllGlobals();
       vi.useRealTimers();
     }
+  });
+
+  it("crops a picture taller than an Instagram portrait to one, keeping the middle", () => {
+    render(<MediaViewer cut="Quiff" media={MEDIA} start={0} onClose={() => {}} />);
+    const [phone, post] = screen.getAllByRole("img");
+    Object.defineProperties(phone, { naturalWidth: { value: 1080 }, naturalHeight: { value: 1920 } });
+    Object.defineProperties(post, { naturalWidth: { value: 1080 }, naturalHeight: { value: 1350 } });
+    fireEvent.load(phone);
+    fireEvent.load(post);
+    expect(phone.style.aspectRatio).toBe(`1 / ${TALLEST}`);
+    expect(phone).toHaveClass("object-cover"); // the middle, cropped top and bottom
+    expect(post.style.aspectRatio).toBe(""); // 4:5 already: shown whole
   });
 
   it("shows the shop, the cut and which photo this is", () => {
