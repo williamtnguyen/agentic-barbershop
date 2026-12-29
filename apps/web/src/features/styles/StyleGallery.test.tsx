@@ -6,7 +6,17 @@ import type { Scan } from "@/features/consult/request";
 import type { GalleryStyle, PersonalFit } from "@/lib/api";
 import { hapticTick } from "@/lib/haptics";
 
-import { CARD_MS, cardSize, notched, ringSpot, shrunkBy, STRIP, StyleGallery, swipeBy } from "./StyleGallery";
+import {
+  CARD_MS,
+  cardSize,
+  notched,
+  ringSpot,
+  shrunkBy,
+  SMALLEST,
+  StyleGallery,
+  stripFor,
+  swipeBy,
+} from "./StyleGallery";
 
 const photo = (cut: string, n: number) => ({
   kind: "photo" as const,
@@ -228,13 +238,17 @@ describe("StyleGallery", () => {
       fireEvent.scroll(panel);
       await act(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
     };
+    // Snapping to the top or shrunk, nothing in between, with the facts' top as the second stop.
+    await vi.waitFor(() => expect(panel.style.scrollSnapType).toBe("y mandatory"));
+    expect(screen.getByText("Ask for:").closest(".snap-start")).not.toBeNull();
     await scrollTo(2000);
-    expect(strip.style.transform).toBe(`scale(${STRIP})`);
-    expect(strip).toHaveAttribute("data-strip"); // the arrows stop taking taps
+    expect(strip.style.transform).toBe(`scale(${SMALLEST})`); // jsdom has no heights: as small as it goes
     expect(screen.getByRole("button", { name: "Show the styles bigger" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next style" }).parentElement!.style.transform).toBe(
+      "scale(var(--spread, 1))", // the arrows keep their size
+    );
     await scrollTo(0);
     expect(strip.style.transform).toBe("scale(1)");
-    expect(strip).not.toHaveAttribute("data-strip");
   });
 
   it("has a grip under the ring that shrinks it to see more, and grows it back", async () => {
@@ -252,13 +266,17 @@ describe("StyleGallery", () => {
     expect(scrollTo.mock.calls[0][0].top).toBeGreaterThan(0);
   });
 
-  it("shrinks the ring as fast as the page scrolls, so the facts stay right under it", () => {
-    const full = 300;
-    expect(shrunkBy(0, full)).toBe(0);
-    // Scrolled 60 px: the ring is 60 px shorter, its bottom where the facts now start.
-    const scrolled = 60;
-    expect(full * (1 - (1 - STRIP) * shrunkBy(scrolled, full))).toBeCloseTo(full - scrolled);
-    expect(shrunkBy(5000, full)).toBe(1);
+  it("shrinks the ring just enough for the facts to show in full, and as fast as the page scrolls", () => {
+    // A 700 px screen, a 320 px ring: facts 480 px tall leave it 220 px.
+    expect(stripFor(700, 320, 480)).toEqual({ height: 220, scale: 220 / 320 });
+    expect(stripFor(700, 320, 300).scale).toBe(1); // they fit already: no shrinking
+    expect(stripFor(700, 320, 690).scale).toBe(SMALLEST); // never smaller than this
+    // Scrolled 60 of the 100 px it shrinks over: the ring is 60 px shorter, its bottom where
+    // the facts now start.
+    const { scale } = stripFor(700, 320, 480);
+    expect(320 * (1 - (1 - scale) * shrunkBy(60, 100))).toBeCloseTo(320 - 60);
+    expect(shrunkBy(5000, 100)).toBe(1);
+    expect(shrunkBy(50, 0)).toBe(0);
   });
 
   it("holds each style at the front a little while dragging, like a notch", () => {
