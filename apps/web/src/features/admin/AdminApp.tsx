@@ -21,6 +21,7 @@ import { AddedCuts } from "./AddedCuts";
 import { BoardClients } from "./BoardClients";
 import { LeaderboardCounts } from "./LeaderboardCounts";
 import { InstagramConnection } from "./InstagramConnection";
+import { PaymentsApiKey } from "./PaymentsApiKey";
 import { INSTAGRAM_OUTCOMES, type InstagramOutcome, StylePhotosPanel } from "./StylePhotosPanel";
 import { SchedulePanel } from "./SchedulePanel";
 import { loadSession, saveSession, timeLeft, useNow } from "@/lib/adminSession";
@@ -163,6 +164,7 @@ function Signed({ session, onSignOut }: { session: AdminSession; onSignOut: (exp
         {/* The leaderboard and client tools, and the Instagram connection: set up once, checked now and then. */}
         <TabsContent value="manage" className="min-h-0 overflow-y-auto overscroll-contain pt-4">
           <InstagramConnection token={session.token} onSignedOut={signedOut} />
+          <PaymentsApiKey token={session.token} onSignedOut={signedOut} />
           <AddedCuts token={session.token} onSignedOut={signedOut} />
           <BoardClients token={session.token} onSignedOut={signedOut} />
           <LeaderboardCounts token={session.token} onSignedOut={signedOut} />

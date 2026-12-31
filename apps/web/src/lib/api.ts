@@ -1206,3 +1206,24 @@ export async function joinWaitlist(input: {
     }),
   });
 }
+
+/** The owner's assistant's key to the payments API (docs/PAYMENTS_API.md); never the key itself. */
+export interface PaymentsApiKey {
+  active: boolean;
+  /** The key's last four characters, to tell keys apart. */
+  hint: string | null;
+  created: string | null;
+}
+
+export function getPaymentsApiKey(token: string): Promise<PaymentsApiKey> {
+  return request("/admin/payments-api-key", { headers: bearer(token) });
+}
+
+/** A new key, shown this once (only its hash is kept). Any old key stops working. */
+export function makePaymentsApiKey(token: string): Promise<PaymentsApiKey & { key: string }> {
+  return request("/admin/payments-api-key", { method: "POST", headers: bearer(token) });
+}
+
+export function revokePaymentsApiKey(token: string): Promise<PaymentsApiKey> {
+  return request("/admin/payments-api-key", { method: "DELETE", headers: bearer(token) });
+}

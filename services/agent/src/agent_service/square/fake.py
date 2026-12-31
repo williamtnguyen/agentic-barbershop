@@ -78,6 +78,7 @@ class FakeSquareGateway:
         self.hidden: set[str] = set()  # customer IDs that asked to be left off the leaderboard
         self.opened = date(2024, 1, 1)  # when the location was made
         self.payments: list[Payment] = []
+        self.payment_keys: dict[str, str] = {}  # idempotency key -> payment ID
 
     # --- services and availability -----------------------------------------
 
@@ -301,14 +302,25 @@ class FakeSquareGateway:
         return payment
 
     def record_payment(
-        self, booking: Booking, amount_cents: int, method: str, note: str
+        self,
+        booking: Booking,
+        amount_cents: int,
+        method: str,
+        note: str,
+        idempotency_key: str | None = None,
     ) -> Payment:
-        return self._add_payment(
+        if idempotency_key and idempotency_key in self.payment_keys:
+            return next(p for p in self.payments if p.id == self.payment_keys[idempotency_key])
+        payment = self._add_payment(
             amount_cents=amount_cents,
             customer_id=booking.customer_id,
             reference_id=booking.id,
             method=method,
+            note=note,
         )
+        if idempotency_key:
+            self.payment_keys[idempotency_key] = payment.id
+        return payment
 
     def take_card_payment(self, customer_id: str | None, amount_cents: int) -> Payment:
         """A card tapped in the Square app (for tests): no booking reference."""

@@ -85,9 +85,15 @@ class BookingBackend(Protocol):
         ...
 
     def record_payment(
-        self, booking: Booking, amount_cents: int, method: str, note: str
+        self,
+        booking: Booking,
+        amount_cents: int,
+        method: str,
+        note: str,
+        idempotency_key: str | None = None,
     ) -> Payment:
-        """Record money the owner got outside Square (cash, Venmo, Zelle) against a booking."""
+        """Record money the owner got outside Square (cash, Venmo, Zelle) against a booking.
+        The same `idempotency_key` twice records it once."""
         ...
 
     def refund_payment(self, payment: Payment, reason: str) -> None:

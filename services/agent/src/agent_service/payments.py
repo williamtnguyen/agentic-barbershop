@@ -25,7 +25,7 @@ from agent_service.square.times import day_range
 logger = logging.getLogger(__name__)
 
 # What the owner can record. A card goes through the Square app, which records it itself.
-METHODS = ("Venmo", "Zelle", "Cash", "Other")
+METHODS = ("Venmo", "Zelle", "Apple Cash", "Cash", "Other")
 UNDO_REASON = "Marked unpaid by the owner"
 
 
@@ -73,15 +73,26 @@ def payments_for(
     return {b.id: next((p for p in payments if _matches(p, b, backend)), None) for b in bookings}
 
 
+TXN = " · txn "  # how a payment's note names the transaction it was paid with
+
+
+def transaction_of(payment: Payment) -> str | None:
+    """The transaction a recorded payment names in its note (payments_api.py), if any."""
+    note = payment.note or ""
+    return note.split(TXN, 1)[1].strip() or None if TXN in note else None
+
+
 def mark_paid(
     backend: BookingBackend,
     booking: Booking,
     method: str,
     amount_cents: int,
     now: Clock = utc_now,
+    transaction_id: str | None = None,
+    idempotency_key: str | None = None,
 ) -> Payment:
     """Record that the client paid outside Square. Already paid: returns that payment, so a
-    double tap records nothing twice."""
+    double tap records nothing twice. A `transaction_id` (Venmo's, say) goes in the note."""
     if method not in METHODS:
         raise PaymentError(f"Choose how they paid: {', '.join(METHODS)}.")
     if amount_cents <= 0:
@@ -89,9 +100,10 @@ def mark_paid(
     existing = (payments_for(backend, [booking], now) or {}).get(booking.id)
     if existing is not None:
         return existing
-    return backend.record_payment(
-        booking, amount_cents, method, f"{method} for booking #{booking.reference}"
-    )
+    note = f"{method} for booking #{booking.reference}"
+    if transaction_id:
+        note += f"{TXN}{transaction_id}"
+    return backend.record_payment(booking, amount_cents, method, note, idempotency_key)
 
 
 def mark_unpaid(backend: BookingBackend, booking: Booking, now: Clock = utc_now) -> None:

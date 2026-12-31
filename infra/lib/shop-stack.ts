@@ -233,6 +233,8 @@ export class ShopStack extends Stack {
     data.grantReadWrite(fn, "leaderboard/added.json");
     // The Instagram connection (instagram.py), saved when the owner connects.
     data.grantReadWrite(fn, "instagram/*");
+    // The hash of the owner's assistant's payments API key (payments_api.py).
+    data.grantReadWrite(fn, "payments-api/*");
     fn.addEnvironment("DATA_BUCKET", data.bucketName);
     fn.addEnvironment("LEADERBOARD_JOB_FUNCTION", leaderboardFn.functionName);
     leaderboardFn.grantInvoke(fn);

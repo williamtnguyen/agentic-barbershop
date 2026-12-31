@@ -32,6 +32,15 @@ from agent_service.instagram import (
 from agent_service.leaderboard import freeze
 from agent_service.leaderboard_store import MemoryStore, S3Store, Store
 from agent_service.payments import UnpaidPolicy
+from agent_service.payments_api import (
+    CALLS_PER_MINUTE,
+    FAILURES_PER_MINUTE,
+    KeyStore,
+    MemoryKeyStore,
+    RateLimiter,
+    S3KeyStore,
+)
+from agent_service.payments_api import router as payments_api_router
 from agent_service.settings import get_settings
 from agent_service.square.backend import BookingBackend
 from agent_service.square_webhook import router as square_webhook_router
@@ -238,6 +247,19 @@ def create_app(
 
     app.state.get_instagram_tokens = get_instagram_tokens
 
+    app.state.payments_key_store = None
+
+    def get_payments_key_store() -> KeyStore:
+        """The payments API key's hash: the data bucket, else memory."""
+        if app.state.payments_key_store is None:
+            bucket = get_settings().data_bucket
+            app.state.payments_key_store = S3KeyStore(bucket) if bucket else MemoryKeyStore()
+        return app.state.payments_key_store
+
+    app.state.get_payments_key_store = get_payments_key_store
+    app.state.payments_calls = RateLimiter(CALLS_PER_MINUTE)
+    app.state.payments_failures = RateLimiter(FAILURES_PER_MINUTE)
+
     def get_consult_model() -> "Model":
         if app.state.consult_model is None:
             app.state.consult_model = build_model(get_settings())
@@ -293,6 +315,7 @@ def create_app(
 
     app.include_router(booking_router)
     app.include_router(admin_router)
+    app.include_router(payments_api_router)
     app.include_router(consult_router)
     app.include_router(consult_photos_router)
     app.include_router(square_webhook_router)
