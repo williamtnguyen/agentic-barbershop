@@ -597,6 +597,13 @@ def a_booking() -> Booking:
             {"source_id": "EXTERNAL", "external_details": {"type": "SOCIAL", "source": "Zelle"}},
         ),
         (
+            "Apple Cash",
+            {
+                "source_id": "EXTERNAL",
+                "external_details": {"type": "SOCIAL", "source": "Apple Cash"},
+            },
+        ),
+        (
             "Other",
             {"source_id": "EXTERNAL", "external_details": {"type": "OTHER", "source": "Other"}},
         ),
@@ -624,6 +631,20 @@ def test_records_money_taken_outside_square_against_the_booking(method, source):
     assert sent["location_id"] == LOCATION
     assert sent["autocomplete"] is True
     assert {k: sent[k] for k in source} == source
+
+
+def test_a_recorded_payment_keeps_its_note_and_takes_a_retry_key():
+    gateway, client = make_gateway()
+    client.payments.create.return_value = SimpleNamespace(
+        payment=square_payment(source_type="EXTERNAL", reference_id="BK1", note="Venmo · txn 42")
+    )
+
+    first = gateway.record_payment(a_booking(), 3000, "Venmo", "Venmo · txn 42", "key-1")
+    gateway.record_payment(a_booking(), 3000, "Venmo", "note")
+
+    assert first.note == "Venmo · txn 42"
+    keys = [c.kwargs["idempotency_key"] for c in client.payments.create.call_args_list]
+    assert keys[0] == "key-1" and keys[1] != "key-1"  # a fresh one when none is given
 
 
 def test_reads_payments_with_how_they_were_paid():

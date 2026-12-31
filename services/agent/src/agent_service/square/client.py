@@ -49,7 +49,7 @@ _BOOKING_NAMESPACE = uuid.UUID("6f1c2a3e-7d5b-4c8e-9a0f-2b3c4d5e6f70")
 
 # How Square files money taken outside it: peer-to-peer apps are "SOCIAL"
 # (developer.squareup.com/reference/square/objects/ExternalPaymentDetails).
-_EXTERNAL_TYPES = {"Venmo": "SOCIAL", "Zelle": "SOCIAL"}
+_EXTERNAL_TYPES = {"Venmo": "SOCIAL", "Zelle": "SOCIAL", "Apple Cash": "SOCIAL"}
 
 
 class SquareError(Exception):
@@ -455,7 +455,12 @@ class SquareGateway:
             raise _square_error(error) from error
 
     def record_payment(
-        self, booking: Booking, amount_cents: int, method: str, note: str
+        self,
+        booking: Booking,
+        amount_cents: int,
+        method: str,
+        note: str,
+        idempotency_key: str | None = None,
     ) -> Payment:
         money = {"amount": amount_cents, "currency": "USD"}
         if method == "Cash":
@@ -473,7 +478,8 @@ class SquareGateway:
             }
         try:
             response = self._client.payments.create(
-                idempotency_key=str(uuid.uuid4()),
+                # The same key twice records one payment (Square answers with the first).
+                idempotency_key=idempotency_key or str(uuid.uuid4()),
                 amount_money=money,
                 location_id=self.location_id,
                 reference_id=booking.id,
@@ -516,6 +522,7 @@ class SquareGateway:
             customer_id=payment.customer_id,
             reference_id=payment.reference_id,
             method=method,
+            note=payment.note,
         )
 
     def find_customer_by_phone(self, phone: str) -> Customer | None:

@@ -241,7 +241,7 @@ describe("ShopStack", () => {
     expect(writes.length).toBeGreaterThan(0);
     for (const st of writes) {
       const resources = JSON.stringify(st.Resource);
-      expect(resources).toMatch(/style-photos\/\*|styles\/\*|leaderboard\/added\.json|instagram\/\*/);
+      expect(resources).toMatch(/style-photos\/\*|styles\/\*|leaderboard\/added\.json|instagram\/\*|payments-api\/\*/);
       expect(resources).not.toContain("counts.json");
       expect(resources).not.toContain("leaderboard/*");
       expect(resources).not.toMatch(/"\/\*"/); // never the whole bucket
@@ -294,6 +294,7 @@ describe("style photos", () => {
     expect(policies).toContain("/style-photos/*");
     expect(policies).toContain("/styles/*");
     expect(policies).toContain("/instagram/*");
+    expect(policies).toContain("/payments-api/*");
   });
 
   it("lets a browser PUT a video to the data bucket on a signed link, and nothing else", () => {

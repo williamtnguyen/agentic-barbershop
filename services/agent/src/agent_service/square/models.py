@@ -89,6 +89,9 @@ class Payment(BaseModel):
     reference_id: str | None = None
     # How it was paid: "Card", "Cash", or the app it came through ("Venmo").
     method: str = "Card"
+    # The note on the payment: this app's say which booking, and the transaction it was
+    # paid with when the reconciling API recorded it (payments_api.py).
+    note: str | None = None
 
     @property
     def counts(self) -> bool:

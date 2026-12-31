@@ -53,6 +53,7 @@ from agent_service.leaderboard import (
     sort_key,
 )
 from agent_service.payments import METHODS, PaymentError, mark_paid, mark_unpaid, payments_for
+from agent_service.payments_api import KeyInfo, Keys, NewKey, key_info, make_key, revoke_key
 from agent_service.square.client import SquareError, normalize_phone
 from agent_service.square.models import Customer, Payment
 from agent_service.square.profiles import duplicate_groups, main_profile
@@ -314,6 +315,25 @@ def undo_payment(booking_id: str, backend: Backend, now: Now) -> Response:
         logger.exception("undoing a payment failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, PAYMENTS_DOWN) from error
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/payments-api-key", dependencies=[Admin])
+def payments_api_key(store: Keys) -> KeyInfo:
+    """Whether the assistant's payments API key is on (never the key itself)."""
+    return key_info(store)
+
+
+@router.post("/payments-api-key", dependencies=[Admin])
+def new_payments_api_key(store: Keys, now: Now) -> NewKey:
+    """A new key for the payments API, shown this once. Any old key stops working."""
+    return make_key(store, now())
+
+
+@router.delete("/payments-api-key", dependencies=[Admin])
+def revoke_payments_api_key(store: Keys) -> KeyInfo:
+    """Turn the payments API off: the key stops working at once."""
+    revoke_key(store)
+    return key_info(store)
 
 
 class ProfileView(BaseModel):

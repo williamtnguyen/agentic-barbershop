@@ -52,7 +52,10 @@ async function openManage(user: ReturnType<typeof userEvent.setup>) {
 }
 
 /** Instagram, not connected (the Manage tab asks on opening). */
-const NO_INSTAGRAM = { "/admin/instagram": () => ({ body: { ready: true, connected: false, username: null } }) };
+const NO_INSTAGRAM = {
+  "/admin/instagram": () => ({ body: { ready: true, connected: false, username: null } }),
+  "/admin/payments-api-key": () => ({ body: { active: false, hint: null, created: null } }),
+};
 
 async function signIn(password = "correct horse battery") {
   const user = userEvent.setup();
@@ -350,6 +353,41 @@ describe("AdminApp", () => {
     await openManage(user);
     expect(screen.getByText("Clients and connections")).toBeInTheDocument();
     expect(screen.getByText("Add cuts booked outside the app")).toBeInTheDocument();
+  });
+
+  it("makes the assistant's payments key, shows it once, and revokes it", async () => {
+    let active = false;
+    const KEY = "shop_pay_example-not-a-real-key-wxyz";
+    const off = { active: false, hint: null, created: null };
+    const on = { active: true, hint: "wxyz", created: "2026-11-19T09:00:00-08:00" };
+    mockApi({
+      ...NO_INSTAGRAM,
+      "/admin/session": session,
+      "/admin/schedule": () => ({ body: { days: [{ date: "2026-11-19", bookings: [] }] } }),
+      "/admin/clients/duplicates": () => ({ body: { clients: [] } }),
+      "/admin/leaderboard": () => ({ body: { until: "2026-10-01", built_at: null, clients: 2 } }),
+      "/admin/payments-api-key": (_, init) => {
+        if (init?.method === "POST") active = true;
+        if (init?.method === "DELETE") active = false;
+        return { body: init?.method === "POST" ? { ...on, key: KEY } : active ? on : off };
+      },
+    });
+    render(<AdminApp />);
+    const user = await signIn();
+    await openManage(user);
+    const card = screen.getByRole("region", { name: "Payments key" });
+    expect(await within(card).findByText(/^Off\./)).toBeInTheDocument();
+
+    await user.click(within(card).getByRole("button", { name: "Make a key" }));
+    expect(await within(card).findByLabelText("New key")).toHaveTextContent(KEY);
+    expect(within(card).getByText(/On: key ending wxyz, made Nov 19, 2026/)).toBeInTheDocument();
+    await user.click(within(card).getByRole("button", { name: "Copy key" }));
+    expect(await navigator.clipboard.readText()).toBe(KEY);
+
+    await user.click(within(card).getByRole("button", { name: "Revoke" }));
+    await user.click(within(card).getByRole("button", { name: "Tap again to revoke" }));
+    expect(await within(card).findByText(/^Off\./)).toBeInTheDocument();
+    expect(within(card).queryByLabelText("New key")).toBeNull();
   });
 
   it("shows whether the Instagram connection still works, and offers to connect again when it doesn't", async () => {

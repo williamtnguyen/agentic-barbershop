@@ -186,6 +186,7 @@ Each line is roughly one small PR.
 - [x] Gallery tab (after Consultation, /gallery): a roundabout of every style with a sketch or photos to show, sized to fill the screen, with shadows and a reflection; it turns on a spring, one style a swipe (two at most for a hard flick), or by tapping a side card or a name; the card in front plays its sketch then the shop's photos and videos (muted, with story bars; still for reduced motion or data saver), with "See all cuts" and "Book"; the cards can't be saved, dragged or focused; each style's page has all its photos and videos, up close on a tap
 - [x] Gallery facts: the roundabout stays put at the top while the style in front's facts scroll under it, with Photos and Book first, under its name: what to ask for, the face shapes it suits (the consult's own ratings, [docs/consult/STYLE_FIT.md](docs/consult/STYLE_FIT.md)), the hair it holds in, the length it needs on top, whether it needs thick hair and weeks between cuts; a nudge to scan for personal ratings opens the consult. Photos opens the style's photos and videos, and Back returns to the same style
 - [x] Gallery for you: once the client has scanned (kept in memory while the tab is open, never stored), each style is rated for their own face and hair: great, good, okay or not ideal for them, with why, a heads-up (hair too fine, a hairline it shows, hair that won't hold it), their face shape and hair marked, and how long to grow the top first
+- [x] Payments API for the owner's assistant ([docs/PAYMENTS_API.md](docs/PAYMENTS_API.md)): list unpaid appointments (no phone or email), mark one paid with its Venmo, Zelle, Apple Cash or cash transaction (a repeat changes nothing; one transaction pays one appointment unless allowed) and undo a mark; its own key, made and revoked on the admin page (only the hash kept), rate limited, every change logged, no client messages
 - [ ] Front desk hands style questions to the consult ("what cut suits me?" over chat or text)
 - [ ] Client profile memory; feedback after the cut ("clients with a similar face loved this")
 
@@ -196,7 +197,8 @@ Each line is roughly one small PR.
 No local setup: everything runs in a cloud Linux machine and opens in your browser.
 
 Full step-by-step, what's testable at each stage and where keys go: [docs/DEVELOPING.md](docs/DEVELOPING.md). AWS accounts and
-sign-in: [docs/AWS.md](docs/AWS.md). Texting: [docs/TEXTING.md](docs/TEXTING.md).
+sign-in: [docs/AWS.md](docs/AWS.md). Texting: [docs/TEXTING.md](docs/TEXTING.md). Payments API:
+[docs/PAYMENTS_API.md](docs/PAYMENTS_API.md).
 
 1. On GitHub: **Code → Codespaces → Create codespace on main**. The first start installs
    everything (a few minutes).
