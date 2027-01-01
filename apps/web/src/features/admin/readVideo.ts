@@ -28,31 +28,50 @@ export async function readVideo(file: File): Promise<PickedVideo> {
   return { file, contentType, url, poster: await still(url).catch(() => null) };
 }
 
+/**
+ * A still from half a second in. iPhones won't load a video that isn't playing, so it
+ * starts it (muted, off screen) to get a frame, then seeks; if seeking never lands, it
+ * takes whatever frame it has.
+ */
 function still(url: string): Promise<string | null> {
   return new Promise((resolve) => {
     const video = document.createElement("video");
+    let done = false;
     const give = (value: string | null) => {
+      if (done) return;
+      done = true;
       clearTimeout(timer);
+      clearTimeout(fallback);
+      video.pause();
       video.removeAttribute("src");
+      video.load?.();
       resolve(value);
     };
-    const timer = setTimeout(() => give(null), 5000);
-    video.muted = true;
-    video.playsInline = true;
-    video.preload = "auto";
-    video.onloadedmetadata = () => {
-      video.currentTime = Math.min(0.5, (video.duration || 1) / 2);
-    };
-    video.onseeked = () => {
-      const scale = Math.min(1, LONG_EDGE / Math.max(video.videoWidth, video.videoHeight));
+    const draw = () => {
       if (!video.videoWidth) return give(null);
+      const scale = Math.min(1, LONG_EDGE / Math.max(video.videoWidth, video.videoHeight));
       const canvas = document.createElement("canvas");
       canvas.width = Math.round(video.videoWidth * scale);
       canvas.height = Math.round(video.videoHeight * scale);
       canvas.getContext("2d")!.drawImage(video, 0, 0, canvas.width, canvas.height);
       give(canvas.toDataURL("image/jpeg", 0.85).split(",")[1] || null);
     };
+    const timer = setTimeout(() => give(null), 10000);
+    let fallback: ReturnType<typeof setTimeout> | undefined;
+    video.muted = true;
+    video.setAttribute("muted", "");
+    video.playsInline = true;
+    video.setAttribute("playsinline", "");
+    video.preload = "auto";
+    video.onloadeddata = () => {
+      video.pause();
+      video.currentTime = Math.min(0.5, (video.duration || 1) / 2);
+      fallback = setTimeout(draw, 1500); // a seek that never lands
+    };
+    video.onseeked = draw;
     video.onerror = () => give(null);
     video.src = url;
+    video.load?.();
+    video.play?.()?.catch?.(() => {}); // only so an iPhone loads it; paused at the first frame
   });
 }

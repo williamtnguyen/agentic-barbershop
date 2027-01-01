@@ -2,6 +2,7 @@ import { CalendarDays, Camera, Check, Clock, Images, Play, Scissors, Sprout } fr
 import { useEffect, useRef, useState } from "react";
 
 import { Loading } from "@/components/loading";
+import { LoopVideo } from "@/components/loop-video";
 import { Button } from "@/components/ui/button";
 import { messageOf, Notice } from "@/features/booking/shared";
 import {
@@ -273,18 +274,13 @@ function growth(months: number | null) {
   return `Grow it out about ${months} ${months === 1 ? "month" : "months"} first`;
 }
 
-/** One photo or video of a cut. Videos play muted on a loop, like a reel. */
+/** One photo or video of a cut. Videos play muted on a loop while on screen, like a reel. */
 function Shot({ cut, item, n, className }: { cut: string; item: Media; n?: number; className?: string }) {
   return item.kind === "video" ? (
-    <video
+    <LoopVideo
       src={item.url}
-      poster={item.poster ?? undefined}
-      autoPlay
-      muted
-      loop
-      playsInline
-      preload="metadata"
-      aria-label={mediaLabel(cut, item, n)}
+      poster={item.poster}
+      label={mediaLabel(cut, item, n)}
       className={cn("object-cover", className)}
     />
   ) : (
@@ -326,13 +322,13 @@ function MediaRow({ cut, media }: { cut: string; media: Media[] }) {
               className="relative block w-full overflow-hidden rounded-xl bg-muted"
             >
               {m.kind === "video" && !m.poster ? (
-                <Shot cut={cut} item={m} n={i + 1} className="aspect-[4/5] w-full" />
+                <Shot cut={cut} item={m} n={i + 1} className="aspect-[3/4] w-full" />
               ) : (
                 <img
                   src={m.kind === "video" ? m.poster! : m.url}
                   alt=""
                   loading="lazy"
-                  className={cn("aspect-[4/5] w-full object-cover", m.kind === "sketch" && "sketch-paper")}
+                  className={cn("aspect-[3/4] w-full object-cover", m.kind === "sketch" && "sketch-paper")}
                 />
               )}
               {m.kind === "video" && (
@@ -586,7 +582,7 @@ function BaseCards({
                 .join(", ")}
               onClick={() => onPick(i)}
               className={cn(
-                "relative block aspect-[4/5] w-full overflow-hidden rounded-2xl text-left ring-offset-2 ring-offset-background transition-shadow",
+                "relative block aspect-[3/4] w-full overflow-hidden rounded-2xl text-left ring-offset-2 ring-offset-background transition-shadow",
                 i === open && "ring-2 ring-foreground",
                 hasPicture ? "bg-muted" : "bg-[color-mix(in_oklab,var(--chart)_16%,var(--card))]",
               )}
