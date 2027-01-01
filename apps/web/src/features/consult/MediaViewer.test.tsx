@@ -57,16 +57,17 @@ describe("MediaViewer", () => {
     }
   });
 
-  it("crops a picture taller than an Instagram portrait to one, keeping the middle", () => {
+  it("crops a picture taller than 3:4 to 3:4, keeping the middle", () => {
     render(<MediaViewer cut="Quiff" media={MEDIA} start={0} onClose={() => {}} />);
-    const [phone, post] = screen.getAllByRole("img");
-    Object.defineProperties(phone, { naturalWidth: { value: 1080 }, naturalHeight: { value: 1920 } });
-    Object.defineProperties(post, { naturalWidth: { value: 1080 }, naturalHeight: { value: 1350 } });
-    fireEvent.load(phone);
+    const [reel, post] = screen.getAllByRole("img");
+    Object.defineProperties(reel, { naturalWidth: { value: 1080 }, naturalHeight: { value: 1920 } });
+    Object.defineProperties(post, { naturalWidth: { value: 1080 }, naturalHeight: { value: 1440 } });
+    fireEvent.load(reel);
     fireEvent.load(post);
-    expect(phone.style.aspectRatio).toBe(`1 / ${TALLEST}`);
-    expect(phone).toHaveClass("object-cover"); // the middle, cropped top and bottom
-    expect(post.style.aspectRatio).toBe(""); // 4:5 already: shown whole
+    expect(TALLEST).toBe(4 / 3);
+    expect(reel.style.aspectRatio).toBe("3 / 4");
+    expect(reel).toHaveClass("object-cover"); // the middle, cropped top and bottom
+    expect(post.style.aspectRatio).toBe(""); // 3:4 already: shown whole
   });
 
   it("shows the shop, the cut and which photo this is", () => {

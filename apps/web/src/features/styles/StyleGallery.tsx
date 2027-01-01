@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Images, Play } from "lucide-react";
 import { type PointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Loading } from "@/components/loading";
+import { LoopVideo } from "@/components/loop-video";
 import { Button } from "@/components/ui/button";
 import { messageOf, Notice } from "@/features/booking/shared";
 import { type Media, MediaViewer } from "@/features/consult/MediaViewer";
@@ -740,9 +741,6 @@ function Card({ style, playing, onOpen }: { style: GalleryStyle; playing: boolea
     const timer = setTimeout(next, playsOn ? VIDEO_MOST_MS : CARD_MS);
     return () => clearTimeout(timer);
   }, [live, at, frames, next, blocked]);
-  const play = useCallback((video: HTMLVideoElement | null) => {
-    video?.play()?.catch(() => setBlocked(video.dataset.url ?? null));
-  }, []);
 
   return (
     <div className="relative size-full overflow-hidden rounded-3xl bg-muted shadow-[0_30px_50px_-20px_rgb(0_0_0/0.6),0_10px_20px_-10px_rgb(0_0_0/0.35)]">
@@ -757,26 +755,17 @@ function Card({ style, playing, onOpen }: { style: GalleryStyle; playing: boolea
             )}
           >
             {f.kind === "video" && live && i === at ? (
-              <video
-                ref={play}
-                data-url={f.url}
+              <LoopVideo
                 src={f.url}
-                poster={f.poster ?? undefined}
-                muted
-                autoPlay
-                playsInline
+                poster={f.poster}
+                play="now"
+                loop={false}
                 onEnded={next}
-                disablePictureInPicture
+                onBlocked={() => setBlocked(f.url)}
                 className="pointer-events-none size-full object-cover"
               />
             ) : f.kind === "video" && !f.poster ? (
-              <video
-                src={f.url}
-                muted
-                playsInline
-                preload="metadata"
-                className="pointer-events-none size-full object-cover"
-              />
+              <LoopVideo src={f.url} play="never" className="pointer-events-none size-full object-cover" />
             ) : (
               <img
                 src={f.kind === "video" ? f.poster! : f.url}
@@ -877,7 +866,7 @@ function StylePage({ style, onBack, onBook }: { style: GalleryStyle; onBack: () 
                   className="relative block aspect-[3/4] w-full overflow-hidden rounded-2xl bg-muted outline-none [-webkit-touch-callout:none] focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
                   {m.kind === "video" && !m.poster ? (
-                    <video src={m.url} muted playsInline preload="metadata" className="size-full object-cover" />
+                    <LoopVideo src={m.url} play="never" className="size-full object-cover" />
                   ) : (
                     <img
                       src={m.kind === "video" ? m.poster! : m.url}

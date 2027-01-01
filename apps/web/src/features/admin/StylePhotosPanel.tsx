@@ -886,7 +886,7 @@ function StyleEditor({
                           <img
                             src={p.poster}
                             alt={`${style.name}, video ${i + 1}`}
-                            className="aspect-[4/5] w-24 rounded-xl object-cover"
+                            className="aspect-[3/4] w-24 rounded-xl object-cover"
                           />
                         ) : (
                           <video
@@ -895,7 +895,7 @@ function StyleEditor({
                             playsInline
                             preload="metadata"
                             aria-label={`${style.name}, video ${i + 1}`}
-                            className="aspect-[4/5] w-24 rounded-xl bg-muted object-cover"
+                            className="aspect-[3/4] w-24 rounded-xl bg-muted object-cover"
                           />
                         )}
                         <Play
@@ -907,7 +907,7 @@ function StyleEditor({
                       <img
                         src={p.url}
                         alt={`${style.name}, photo ${i + 1}`}
-                        className="aspect-[4/5] w-24 rounded-xl object-cover"
+                        className="aspect-[3/4] w-24 rounded-xl object-cover"
                       />
                     )}
                     {p.source === "instagram" && (
@@ -966,7 +966,7 @@ function StyleEditor({
           type="button"
           onClick={() => file.current?.click()}
           className={cn(
-            "grid aspect-[4/5] w-32 shrink-0 place-items-center overflow-hidden rounded-[14px] text-sm text-muted-foreground",
+            "grid aspect-[3/4] w-32 shrink-0 place-items-center overflow-hidden rounded-[14px] text-sm text-muted-foreground",
             picked ? "" : "border-[1.5px] border-dashed border-muted-foreground/40",
           )}
           aria-label={picked ? "Choose a different photo or video" : "Choose a photo or video"}

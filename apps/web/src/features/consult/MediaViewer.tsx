@@ -41,12 +41,12 @@ function still() {
  * start muted, with a button for sound. Pinch zooms the page.
  */
 /**
- * The tallest a picture shows, height over width: an Instagram portrait post (4:5). A
- * phone photo or video from the camera roll is taller (3:4, 9:16), so it's cropped to
- * this, keeping the middle, so it doesn't show long and thin with the cut small in it.
+ * The tallest a picture shows, height over width: 3:4, the shape of most of the shop's
+ * posts and of a phone photo. A taller one (a 9:16 video from the camera roll, a reel) is
+ * cropped to this, keeping the middle, so it doesn't show long and thin with the cut small.
  */
-export const TALLEST = 5 / 4;
-const CROPPED = { height: "100%", width: "auto", aspectRatio: `1 / ${TALLEST}` };
+export const TALLEST = 4 / 3;
+const CROPPED = { height: "100%", width: "auto", aspectRatio: "3 / 4" };
 
 export function MediaViewer({
   cut,
@@ -222,8 +222,13 @@ export function MediaViewer({
               {m.kind === "video" ? (
                 <video
                   data-index={i}
-                  src={m.url}
+                  // iOS draws nothing for a video with no poster until it plays: ask for its first frame.
+                  src={m.poster ? m.url : `${m.url}#t=0.001`}
                   poster={m.poster ?? undefined}
+                  // The attribute too: iOS decides from it whether a video may start by itself.
+                  ref={(v) => {
+                    if (v) v.toggleAttribute("muted", muted);
+                  }}
                   muted={muted}
                   loop
                   playsInline
